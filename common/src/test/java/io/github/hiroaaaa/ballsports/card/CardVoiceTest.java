@@ -9,7 +9,7 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
-import net.minecraft.nbt.NbtCompound;
+import net.minecraft.nbt.CompoundTag;
 import org.junit.jupiter.api.Test;
 import static io.github.hiroaaaa.ballsports.card.CardRound.Action.*;
 import static io.github.hiroaaaa.ballsports.card.CardRoundTest.round;
@@ -371,12 +371,12 @@ class CardVoiceTest {
         assertTrue(rules.voices());
         rules.cycle(CardRules.VOICES);
         assertFalse(rules.voices());
-        NbtCompound tag = new NbtCompound();
+        CompoundTag tag = new CompoundTag();
         rules.write(tag);
         CardRules loaded = new CardRules();
         loaded.read(tag);
         assertFalse(loaded.voices());
-        loaded.read(new NbtCompound());
+        loaded.read(new CompoundTag());
         assertTrue(loaded.voices());
     }
 }

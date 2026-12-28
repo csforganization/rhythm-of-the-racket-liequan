@@ -7,9 +7,9 @@ import io.github.hiroaaaa.ballsports.sport.baseball.PracticeActors;
 import io.github.hiroaaaa.ballsports.sport.baseball.core.Batting;
 import io.github.hiroaaaa.ballsports.sport.baseball.core.MaidBatPose;
 import io.github.hiroaaaa.ballsports.sport.baseball.core.Practice;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.util.math.MathHelper;
+import net.minecraft.client.Minecraft;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.util.Mth;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -26,7 +26,7 @@ public final class MaidBaseballAnimation {
 
 	public static void register() {
 		BallSportsServices.client().registerS2C(PracticeActors.POSE, buf -> {
-			UUID id = buf.readUuid();
+			UUID id = buf.readUUID();
 			MaidBaseballAnimation frame = new MaidBaseballAnimation();
 			frame.entityId = buf.readVarInt();
 			frame.yaw = buf.readFloat();
@@ -35,10 +35,14 @@ public final class MaidBaseballAnimation {
 			double start = buf.readDouble();
 			float elapsed = buf.readFloat();
 			frame.pitch = buf.readInt();
-			MinecraftClient mc = MinecraftClient.getInstance();
+			Minecraft mc = Minecraft.getInstance();
 			mc.execute(() -> {
-				if (mc.world == null) return;
-				frame.received = mc.world.getTime();
+				if (mc.level == null) return;
+				if (frame.pitch == 0) {
+					POSES.remove(id);
+					return;
+				}
+				frame.received = mc.level.getGameTime();
 				MaidBaseballAnimation previous = POSES.get(id);
 				frame.swing = previous == null || previous.entityId != frame.entityId ? new Practice.SwingClock() : previous.swing;
 				frame.swing.sync(start, elapsed, frame.received);
@@ -47,15 +51,15 @@ public final class MaidBaseballAnimation {
 		});
 		BallSportsServices.client().registerClientDisconnect(POSES::clear);
 		BallSportsServices.client().registerEndClientTick(mc -> {
-			if (mc.world == null) return;
+			if (mc.level == null) return;
 			POSES.entrySet().removeIf(entry -> {
 				MaidBaseballAnimation frame = entry.getValue();
-				if (mc.world.getTime()-frame.received > Batting.END + 6) return true;
-				net.minecraft.entity.Entity actor = mc.world.getEntityById(frame.entityId);
-				if (actor instanceof LivingEntity && actor.getUuid().equals(entry.getKey()) && frame.pitch < 0
-						&& ((LivingEntity) actor).getMainHandStack().isOf(Baseball.BAT)) {
+				if (mc.level.getGameTime()-frame.received > Batting.END + 6) return true;
+				net.minecraft.world.entity.Entity actor = mc.level.getEntity(frame.entityId);
+				if (actor instanceof LivingEntity && actor.getUUID().equals(entry.getKey()) && frame.pitch < 0
+						&& ((LivingEntity) actor).getMainHandItem().is(Baseball.BAT)) {
 					LivingEntity batter = (LivingEntity) actor;
-					batter.bodyYaw = batter.prevBodyYaw = frame.yaw;
+					batter.yBodyRot = batter.yBodyRotO = frame.yaw;
 				}
 				return false;
 			});
@@ -63,11 +67,7 @@ public final class MaidBaseballAnimation {
 	}
 
 	private float age(LivingEntity entity) {
-		return entity.getWorld().getTime()-received + MinecraftClient.getInstance().getRenderTickCounter().getTickDelta(false);
-	}
-
-	private static boolean holdingBall(LivingEntity e) {
-		return e.getMainHandStack().isOf(Baseball.BALL) || e.getOffHandStack().isOf(Baseball.BALL);
+		return entity.level().getGameTime()-received + Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(false);
 	}
 
 	private double load(LivingEntity e) {
@@ -76,36 +76,41 @@ public final class MaidBaseballAnimation {
 	}
 
 	public static float leg(LivingEntity e) {
-		MaidBaseballAnimation a = POSES.get(e.getUuid());
-		return a == null || a.pitch <= 0 || !holdingBall(e) ? 0 : (float) a.load(e)*1.05F;
+		MaidBaseballAnimation a = POSES.get(e.getUUID());
+		return a == null || a.entityId != e.getId() || a.pitch <= 0 || !Baseball.holdsPitch(e) ? 0 : (float) a.load(e)*1.05F;
 	}
 
 	public static MaidBatPose bat(LivingEntity e) {
-		MaidBaseballAnimation a = POSES.get(e.getUuid());
-		if (a == null || a.pitch >= 0 || a.entityId != e.getId() || e.getVelocity().horizontalLength() > 0.06)
+		MaidBaseballAnimation a = POSES.get(e.getUUID());
+		if (a == null || a.pitch >= 0 || a.entityId != e.getId() || e.getDeltaMovement().horizontalDistance() > 0.06)
 			return MaidBatPose.carry();
 		return MaidBatPose.swing(a.x,a.y,a.swing.elapsed(a.received + (double) a.age(e)));
 	}
 
 	public static BonePose sample(LivingEntity e) {
-		MaidBaseballAnimation a = POSES.get(e.getUuid());
-		if (a == null) return null;
+		MaidBaseballAnimation a = POSES.get(e.getUUID());
+		if (a == null || a.entityId != e.getId()) return null;
 		BonePose p = new BonePose();
 		if (a.pitch >= 0) {
-			if (!holdingBall(e) || a.pitch == 0) return null;
+			if (!Baseball.holdsPitch(e) || a.pitch == 0) return null;
 			double t = a.pitch + a.age(e);
+			if (t >= Practice.WINDUP + Practice.RECOVERY) return null;
 			float load = (float) a.load(e);
 			float throwArm = (float) (Batting.smooth((t-17)/6)*(1-Batting.smooth((t-23)/Practice.RECOVERY)));
-			p.rightArmRotX = 0.65F*load - 2.62F*throwArm;
-			p.rightArmRotZ = 1.72F*load + 0.32F*throwArm;
-			p.rightForeArmRotX = -1.32F*load;
-			p.leftArmRotX = -1.45F*load;
-			p.leftForeArmRotX = -0.58F*load;
-			p.bodyRotY = 0.63F*load - 0.55F*throwArm;
+			boolean left = Baseball.throwsLeft(e);
+			float pitch = 0.65F*load - 2.62F*throwArm;
+			float roll = 1.72F*load + 0.32F*throwArm;
+			p.rightArmRotX = left ? -1.45F*load : pitch;
+			p.leftArmRotX = left ? pitch : -1.45F*load;
+			p.rightArmRotZ = left ? 0 : roll;
+			p.leftArmRotZ = left ? -roll : 0;
+			p.rightForeArmRotX = (left ? -0.58F : -1.32F)*load;
+			p.leftForeArmRotX = (left ? -1.32F : -0.58F)*load;
+			p.bodyRotY = (left ? -1 : 1)*(0.63F*load - 0.55F*throwArm);
 			p.bodyRotX = 0.36F*throwArm;
 			return p;
 		}
-		if (!e.getMainHandStack().isOf(Baseball.BAT)) return null;
+		if (!e.getMainHandItem().is(Baseball.BAT)) return null;
 		double t = a.swing.elapsed(a.received + (double) a.age(e));
 		Batting.Pose pose = Batting.pose(a.x,a.y,t,1);
 		MaidBatPose bat = bat(e);
@@ -116,7 +121,7 @@ public final class MaidBaseballAnimation {
 		p.rightArmRotY = bat.rightYaw;
 		p.leftArmRotY = bat.leftYaw;
 		p.hasHeadOverride = true;
-		p.headWorldRotY = MathHelper.clamp((float) Math.toRadians(-Batting.SIDE),-1.48F,1.48F);
+		p.headWorldRotY = Mth.clamp((float) Math.toRadians(-Batting.SIDE),-1.48F,1.48F);
 		return p;
 	}
 }

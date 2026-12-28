@@ -3,7 +3,7 @@ package io.github.hiroaaaa.ballsports.sport.volleyball.core;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 import io.github.hiroaaaa.ballsports.sport.volleyball.VolleyCourt;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.core.BlockPos;
 import io.github.hiroaaaa.ballsports.core.match.volleyball.*;
 import io.github.hiroaaaa.ballsports.core.match.NetPlane.Result;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongDifficulty;
@@ -13,13 +13,13 @@ import static io.github.hiroaaaa.ballsports.core.match.volleyball.VolleyballRule
 class VolleyballRuleConfigTest {
 
     @Test void rotatedDeckAndMarkings() {
-        net.minecraft.util.math.BlockPos origin = new net.minecraft.util.math.BlockPos(-25,70,92);
+        net.minecraft.core.BlockPos origin = new net.minecraft.core.BlockPos(-25,70,92);
         for (boolean x : new boolean[]{false,true}) {
-            java.util.Set<net.minecraft.util.math.BlockPos> tiles = new java.util.HashSet<>();
+            java.util.Set<net.minecraft.core.BlockPos> tiles = new java.util.HashSet<>();
             int anchors=0;
             for (int u=-INDOOR.halfDeckLength();u<=INDOOR.halfDeckLength();u++) {
                 for (int w=-INDOOR.halfDeckWidth();w<=INDOOR.halfDeckWidth();w++) {
-                    net.minecraft.util.math.BlockPos p = io.github.hiroaaaa.ballsports.sport.volleyball.VolleyCourt.tile(origin,x,u,w);
+                    net.minecraft.core.BlockPos p = io.github.hiroaaaa.ballsports.sport.volleyball.VolleyCourt.tile(origin,x,u,w);
                     assertEquals(x ? -u : w,p.getX()-origin.getX());
                     assertEquals(x ? w : u,p.getZ()-origin.getZ());
                     assertTrue(tiles.add(p));
@@ -58,10 +58,10 @@ class VolleyballRuleConfigTest {
     @Test void beachFoundationPrecedesEverySandTile() {
         for (boolean x : new boolean[]{true,false}) {
             java.util.Map<BlockPos,VolleyCourt.Layer> deck = new java.util.HashMap<>();
-            VolleyCourt.deck(BlockPos.ORIGIN,x,BEACH,(pos,layer,panel) -> {
+            VolleyCourt.deck(BlockPos.ZERO,x,BEACH,(pos,layer,panel) -> {
                 assertNull(deck.put(pos,layer));
                 if (layer != VolleyCourt.Layer.SANDSTONE)
-                    assertEquals(VolleyCourt.Layer.SANDSTONE,deck.get(pos.down()));
+                    assertEquals(VolleyCourt.Layer.SANDSTONE,deck.get(pos.below()));
             });
             assertEquals(25*15*2,deck.size());
             assertEquals(23*13,java.util.Collections.frequency(deck.values(),VolleyCourt.Layer.SAND));
@@ -81,7 +81,7 @@ class VolleyballRuleConfigTest {
             assertEquals(Result.OVER,BEACH.sweep(x,0,-1,2.5,-1,1,2.5,1));
             assertNotEquals(Result.OVER,BEACH.sweep(x,0,-1,2,-1,1,2,1));
             io.github.hiroaaaa.ballsports.sport.volleyball.VolleyCourt c =
-                    new io.github.hiroaaaa.ballsports.sport.volleyball.VolleyCourt(net.minecraft.util.math.Vec3d.ZERO,x,BEACH);
+                    new io.github.hiroaaaa.ballsports.sport.volleyball.VolleyCourt(net.minecraft.world.phys.Vec3.ZERO,x,BEACH);
             assertEquals(8,c.u(c.at(8,0,4)));
             assertEquals(4,c.w(c.at(8,0,4)));
         }

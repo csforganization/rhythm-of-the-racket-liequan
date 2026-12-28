@@ -259,11 +259,11 @@ public class PingPongEquipmentPhysicsTest {
 								float[] n = io.github.hiroaaaa.ballsports.sport.pingpong.client.PaddleBakedModel.computeQuadNormal(
 										x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3);
 								assertTrue(n[3] > 1.0e-6F, "Quad normal must be non-degenerate");
-								net.minecraft.util.math.Direction resolved =
+								net.minecraft.core.Direction resolved =
 										io.github.hiroaaaa.ballsports.sport.pingpong.client.PaddleBakedModel.resolveQuadDirection(
 												n[0], n[1], n[2], dir);
 								assertEquals(resolved, dir, "Emitted Direction must match geometric outward normal");
-								float dirDot = n[0] * dir.getOffsetX() + n[1] * dir.getOffsetY() + n[2] * dir.getOffsetZ();
+								float dirDot = n[0] * dir.getStepX() + n[1] * dir.getStepY() + n[2] * dir.getStepZ();
 								assertTrue(dirDot > 0.0F, "Geometric normal must agree with BakedQuad Direction");
 
 								float[] qUv = io.github.hiroaaaa.ballsports.sport.pingpong.client.PaddleBakedModel.interpolateQuadUv(
@@ -290,25 +290,25 @@ public class PingPongEquipmentPhysicsTest {
 								float minQy = Math.min(Math.min(y0, y1), Math.min(y2, y3));
 								float maxQy = Math.max(Math.max(y0, y1), Math.max(y2, y3));
 
-								if (dir == net.minecraft.util.math.Direction.SOUTH
+								if (dir == net.minecraft.core.Direction.SOUTH
 										&& minQy >= io.github.hiroaaaa.ballsports.sport.pingpong.client.PaddleBakedModel.RUBBER_CUT_Y - 1.0e-3F
 										&& cz > 0.525F) {
 									frontRubberQuads[0]++;
 									assertTrue(n[2] > 0.9F, "Front rubber quad must face +Z");
 								}
-								if (dir == net.minecraft.util.math.Direction.NORTH
+								if (dir == net.minecraft.core.Direction.NORTH
 										&& minQy >= io.github.hiroaaaa.ballsports.sport.pingpong.client.PaddleBakedModel.RUBBER_CUT_Y - 1.0e-3F
 										&& cz < 0.475F) {
 									backRubberQuads[0]++;
 									assertTrue(n[2] < -0.9F, "Back rubber quad must face -Z");
 								}
-								if (maxQy <= 0.201F && dir == net.minecraft.util.math.Direction.DOWN) {
+								if (maxQy <= 0.201F && dir == net.minecraft.core.Direction.DOWN) {
 									handleBotQuads[0]++;
 									assertTrue(n[1] < -0.9F, "Handle bottom cap must face -Y");
 								}
 								if (minQy >= 0.199F && maxQy <= 6.221F
-										&& dir != net.minecraft.util.math.Direction.UP
-										&& dir != net.minecraft.util.math.Direction.DOWN) {
+										&& dir != net.minecraft.core.Direction.UP
+										&& dir != net.minecraft.core.Direction.DOWN) {
 									handleSideQuads[0]++;
 									float radialDot = n[0] * (cx - 0.5F) + n[2] * (cz - 0.5F);
 									assertTrue(radialDot > 0.0F,

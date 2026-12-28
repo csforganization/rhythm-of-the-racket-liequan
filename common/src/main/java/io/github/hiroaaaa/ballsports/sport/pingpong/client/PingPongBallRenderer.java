@@ -2,44 +2,44 @@ package io.github.hiroaaaa.ballsports.sport.pingpong.client;
 
 import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.sport.pingpong.entity.PingPongBallEntity;
-import net.minecraft.client.render.OverlayTexture;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.render.entity.EntityRenderer;
-import net.minecraft.client.render.entity.EntityRendererFactory;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.RotationAxis;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import io.github.hiroaaaa.ballsports.core.client.render.SportsGeometry;
+import io.github.hiroaaaa.ballsports.core.client.render.SportsEntityRenderer;
+import net.minecraft.client.renderer.entity.EntityRendererProvider;
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.resources.Identifier;
+import com.mojang.math.Axis;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * 乒乓球 3D 球体渲染：以真实细分球面（8 纬环 × 16 经段）+ 真实三维自旋滚转绘制乒乓球实体，
  * 从任意视角观看均为立体的光滑小球，并可清晰看出上旋/下旋/侧旋时的表面赤道纹滚动。
  */
-public class PingPongBallRenderer extends EntityRenderer<PingPongBallEntity> {
+public class PingPongBallRenderer extends SportsEntityRenderer<PingPongBallEntity> {
 
 	private static final Identifier TEXTURE = BallSportsMod.id("textures/entity/pingpong_ball.png");
 	private static final float VISUAL_RADIUS = 0.095F;
 	private static final int LAT_RINGS = 8;
 	private static final int LON_SEGMENTS = 16;
 
-	public PingPongBallRenderer(EntityRendererFactory.Context context) {
+	public PingPongBallRenderer(EntityRendererProvider.Context context) {
 		super(context);
 		this.shadowRadius = 0.09F;
-		this.shadowOpacity = 0.30F;
+		this.shadowStrength = 0.30F;
 	}
 
 	@Override
-	public boolean shouldRender(PingPongBallEntity entity, net.minecraft.client.render.Frustum frustum,
+	public boolean shouldRender(PingPongBallEntity entity, net.minecraft.client.renderer.culling.Frustum frustum,
 								double x, double y, double z) {
 		return entity != null && entity.shouldRender(x, y, z);
 	}
 
 	@Override
-	public void render(PingPongBallEntity entity, float yaw, float tickDelta, MatrixStack matrices,
-					   VertexConsumerProvider vertexConsumers, int light) {
-		matrices.push();
+	public void render(PingPongBallEntity entity, float yaw, float tickDelta, PoseStack matrices,
+					   SportsGeometry vertexConsumers, int light) {
+		matrices.pushPose();
 
 		float ballScale = entity.getBallScale();
 		boolean highlight = entity.isHighlightGlow();
@@ -50,15 +50,17 @@ public class PingPongBallRenderer extends EntityRenderer<PingPongBallEntity> {
 		// 实体坐标原点在碰撞箱底部，球心抬高 0.10 * ballScale 格对齐物理包络
 		matrices.translate(0.0, 0.10 * ballScale, 0.0);
 
-		Vec3d spin = entity.isHiddenServeStealth() ? Vec3d.ZERO : entity.getSpin();
-		float spinPhase = entity.age + tickDelta;
-		matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees((float) (spin.z * spinPhase * 6.0)));
-		matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees((float) (spin.x * spinPhase * 6.0)));
-		matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees((float) (spin.y * spinPhase * 6.0)));
+		Vec3 spin = entity.isHiddenServeStealth() ? Vec3.ZERO : entity.getSpin();
+		float spinPhase = entity.tickCount + tickDelta;
+		matrices.mulPose(Axis.ZP.rotationDegrees((float) (spin.z * spinPhase * 6.0)));
+		matrices.mulPose(Axis.XP.rotationDegrees((float) (spin.x * spinPhase * 6.0)));
+		matrices.mulPose(Axis.YP.rotationDegrees((float) (spin.y * spinPhase * 6.0)));
 
-		MatrixStack.Entry entry = matrices.peek();
-		VertexConsumer vc = vertexConsumers.getBuffer(RenderLayer.getEntitySolid(TEXTURE));
+		vertexConsumers.mesh(matrices, RenderTypes.entityCutout(TEXTURE), (entry, vc) -> drawBall(entry, vc, renderLight, visualRadius));
+		matrices.popPose();
+	}
 
+	private static void drawBall(PoseStack.Pose entry, VertexConsumer vc, int renderLight, float visualRadius) {
 		for (int lat = 0; lat < LAT_RINGS; lat++) {
 			double theta0 = Math.PI * lat / LAT_RINGS;
 			double theta1 = Math.PI * (lat + 1) / LAT_RINGS;
@@ -97,23 +99,15 @@ public class PingPongBallRenderer extends EntityRenderer<PingPongBallEntity> {
 				emitSphereVertex(vc, entry, visualRadius, nx01, ny01, nz01, u1, v0, renderLight);
 			}
 		}
-
-		matrices.pop();
-		super.render(entity, yaw, tickDelta, matrices, vertexConsumers, light);
 	}
 
-	private static void emitSphereVertex(VertexConsumer vc, MatrixStack.Entry entry, float radius,
+	private static void emitSphereVertex(VertexConsumer vc, PoseStack.Pose entry, float radius,
 										 float nx, float ny, float nz, float u, float v, int light) {
-		vc.vertex(entry, nx * radius, ny * radius, nz * radius)
-				.color(255, 255, 255, 255)
-				.texture(u, v)
-				.overlay(OverlayTexture.DEFAULT_UV)
-				.light(light)
-				.normal(entry, nx, ny, nz);
-	}
-
-	@Override
-	public Identifier getTexture(PingPongBallEntity entity) {
-		return TEXTURE;
+		vc.addVertex(entry, nx * radius, ny * radius, nz * radius)
+				.setColor(255, 255, 255, 255)
+				.setUv(u, v)
+				.setOverlay(OverlayTexture.NO_OVERLAY)
+				.setLight(light)
+				.setNormal(entry, nx, ny, nz);
 	}
 }

@@ -40,8 +40,12 @@ public final class MahjongTableLayout {
     public static final float TILE_H = 0.104F;
     public static final float TILE_D = 0.046F;
     public static final float HAND_TILT_DEG = -20.0F;
+    public static final float OVERHEAD_HAND_TILT_DEG = -80.0F;
 
     public static final float HAND_Z = 0.735F;
+    // A fixed pivot keeps the hand clear of the wall and the crosshair on the same slot as the view tilts.
+    public static final float HAND_CENTER_Y = FELT_TOP_Y + 0.004F + TILE_H * 0.5F * (float) Math.cos(Math.toRadians(HAND_TILT_DEG));
+    public static final float HAND_CENTER_Z = HAND_Z + TILE_H * 0.5F * (float) Math.sin(Math.toRadians(HAND_TILT_DEG));
     public static final float HAND_GAP = 0.003F;
     public static final float DRAWN_GAP = 0.022F;
     public static final float WALL_Z = 0.596F;
@@ -371,6 +375,14 @@ public final class MahjongTableLayout {
                                                 boolean hasDrawn,
                                                 float handShiftX,
                                                 boolean allowCenterConsole) {
+        return raycastTableTarget(tableCenterX, tableBottomY, tableCenterZ, viewerSeat,
+            eyeX, eyeY, eyeZ, dirX, dirY, dirZ, closedCount, hasDrawn, handShiftX, allowCenterConsole, HAND_TILT_DEG);
+    }
+
+    public static RaycastHit raycastTableTarget(double tableCenterX, double tableBottomY, double tableCenterZ,
+                                                int viewerSeat, double eyeX, double eyeY, double eyeZ,
+                                                double dirX, double dirY, double dirZ, int closedCount, boolean hasDrawn,
+                                                float handShiftX, boolean allowCenterConsole, float handTiltDeg) {
         double dirLen = Math.sqrt(dirX * dirX + dirY * dirY + dirZ * dirZ);
         if (dirLen < 1.0E-6) {
             return RaycastHit.none();
@@ -393,21 +405,18 @@ public final class MahjongTableLayout {
             toSeatLocalXZ(viewerSeat, relOx, relOz, localO);
             toSeatLocalXZ(viewerSeat, ndx, ndz, localD);
 
-            // 精确匹配实体立牌绕底边 (FELT_TOP_Y + 0.004, HAND_Z) 旋转 HAND_TILT_DEG 的 OBB 逆变换
-            double pivotY = FELT_TOP_Y + 0.004;
-            double pivotZ = HAND_Z;
-            double alpha = Math.toRadians(HAND_TILT_DEG);
+            double alpha = Math.toRadians(handTiltDeg);
             double cosA = Math.cos(alpha);
             double sinA = Math.sin(alpha);
-            double oyp = relOy - pivotY;
-            double ozp = localO[1] - pivotZ;
+            double oyp = relOy - HAND_CENTER_Y;
+            double ozp = localO[1] - HAND_CENTER_Z;
             double rotOy = oyp * cosA + ozp * sinA;
             double rotOz = -oyp * sinA + ozp * cosA;
             double rotDy = ndy * cosA + localD[1] * sinA;
             double rotDz = -ndy * sinA + localD[1] * cosA;
 
-            double minY = -0.004;
-            double maxY = TILE_H + 0.060;
+            double minY = -TILE_H * 0.5 - 0.004;
+            double maxY = TILE_H * 0.5 + 0.060 * cosA;
             double minZ = -TILE_D * 0.50;
             double maxZ = TILE_D * 0.50;
             double halfW = TILE_W * 0.5 + 0.0005;

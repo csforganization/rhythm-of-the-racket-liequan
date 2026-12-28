@@ -7,6 +7,75 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class TableTopDownMathTest {
+    @Test void overheadZoomOutAndFitDoNotChangeNormalFov() {
+        TableTopDownMath.ZoomState zoom = new TableTopDownMath.ZoomState();
+        zoom.adjustByScroll(-1);
+        assertFalse(zoom.isZoomed());
+        for (int i=0;i<10;i++) zoom.adjustByScroll(-1, true);
+        assertEquals(TableTopDownMath.MIN_OVERHEAD_ZOOM, zoom.targetZoom());
+        assertTrue(zoom.isZoomed());
+        for (int i=0;i<20;i++) zoom.step(.05);
+        assertTrue(zoom.applyToFov(70)>70);
+        assertTrue(zoom.applyToFov(110)<=120);
+        assertTrue(zoom.applyToFov(145)>145);
+        zoom.reset();
+        assertEquals(70, zoom.applyToFov(70));
+        double normal = TableTopDownMath.overviewFov(.72,.72,2.05,78,0,1.5,.66);
+        assertTrue(normal>30 && normal<70);
+        assertTrue(TableTopDownMath.overviewFov(.72,.72,1.2,78,0,1.5,.66)>normal);
+        assertTrue(TableTopDownMath.overviewFov(.72,.72,2.05,78,0,.55,.66)>normal);
+    }
+
+    @Test void lowCeilingFitsBothBoardViewsIncludingDiagonalCorners() {
+        double height = .83;
+        double vertical = 1 - 80.0 / 247;
+        double horizontal = 1073.0 / 741 * .52;
+        for (float base : new float[] {68.6F, 90F}) {
+            double desired = base == 90F ? 1.81 : 1.62;
+            assertEquals(base, TableTopDownMath.boardPitch(base, desired, desired));
+            float pitch = TableTopDownMath.boardPitch(base, height, desired);
+            assertTrue(pitch >= base && pitch <= 90);
+            double radians = Math.toRadians(pitch);
+            for (double extent : new double[] {1.04, 1.04 * Math.sqrt(2)}) {
+                double fov = TableTopDownMath.overviewFov(extent, extent, height, pitch,
+                        0, horizontal / .9, vertical, 145);
+                assertTrue(fov > 115 && fov <= 145);
+                double tangent = Math.tan(Math.toRadians(fov / 2));
+                for (double z : new double[] {-extent, extent}) {
+                    double depth = height / Math.sin(radians) + z * Math.cos(radians);
+                    assertTrue(depth > 0);
+                    assertTrue(extent / (depth * tangent) <= horizontal + 1e-6);
+                    assertTrue(Math.abs(z) * Math.sin(radians) / (depth * tangent) <= vertical + 1e-6);
+                }
+            }
+        }
+    }
+
+    @Test void lowCeilingMahjongKeepsAllCornersInPortraitAndLandscape() {
+        double height = 2 - MahjongTableLayout.FELT_TOP_Y - TableTopDownMath.DEFAULT_CEILING_MARGIN - .055;
+        double pitch = TableTopDownMath.MAHJONG_BASE_PITCH;
+        double sin = Math.sin(Math.toRadians(pitch)), cos = Math.cos(Math.toRadians(pitch));
+        double half = MahjongTableLayout.TABLE_HALF;
+        for (double aspect : new double[] {720.0 / 985, 1073.0 / 741}) {
+            for (int degrees = 0; degrees < 90; degrees++) {
+                double a = Math.toRadians(degrees);
+                double extent = half * (Math.cos(a) + Math.sin(a));
+                double fov = TableTopDownMath.overviewFov(extent, extent, height, pitch, .16, aspect, .66, 145);
+                double tangent = Math.tan(Math.toRadians(fov * .5));
+                for (double x : new double[] {-half, half}) {
+                    for (double z : new double[] {-half, half}) {
+                        double right = x * Math.cos(a) - z * Math.sin(a);
+                        double toward = x * Math.sin(a) + z * Math.cos(a) - .16;
+                        double depth = height / sin - toward * cos;
+                        assertTrue(depth > 0);
+                        assertTrue(Math.abs(right) < depth * tangent * aspect);
+                        assertTrue(Math.abs(toward) * sin < depth * tangent);
+                    }
+                }
+            }
+        }
+    }
+
     @Test void xiangqiDragAndScrollStayIndependent() {
         TableTopDownMath.Drag drag = new TableTopDownMath.Drag();
         TableTopDownMath.ZoomState zoom = new TableTopDownMath.ZoomState();

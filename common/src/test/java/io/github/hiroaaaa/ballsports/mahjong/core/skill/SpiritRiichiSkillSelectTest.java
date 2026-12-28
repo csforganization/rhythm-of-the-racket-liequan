@@ -7,8 +7,8 @@ import io.github.hiroaaaa.ballsports.mahjong.network.C2SMahjongActionPacket;
 import io.github.hiroaaaa.ballsports.mahjong.network.MahjongClientView;
 import io.github.hiroaaaa.ballsports.mahjong.network.S2CMahjongTableSyncPacket;
 import io.netty.buffer.Unpooled;
-import net.minecraft.network.PacketByteBuf;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.core.BlockPos;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashSet;
@@ -132,9 +132,9 @@ class SpiritRiichiSkillSelectTest {
         skills.chooseSkill(0, CLEAR_MIRROR.ordinal());
         skills.chooseSkill(0, READY);
         skills.chooseSkill(1, RANDOM.ordinal());
-        PacketByteBuf buf = new PacketByteBuf(Unpooled.buffer());
+        FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
         try {
-            S2CMahjongTableSyncPacket.createForSeat(BlockPos.ORIGIN, game, 0, 3, "NORMAL",
+            S2CMahjongTableSyncPacket.createForSeat(BlockPos.ZERO, game, 0, 3, "NORMAL",
                     humans, humans, new String[]{"A","B","C","D"}, false).write(buf);
             MahjongClientView v = S2CMahjongTableSyncPacket.read(buf).getView();
             assertTrue(v.ready(0));
@@ -143,7 +143,7 @@ class SpiritRiichiSkillSelectTest {
             assertFalse(v.ready(1));
             assertTrue(v.selected(1));
             assertFalse(v.selected(2));
-            C2SMahjongActionPacket.selectSkill(BlockPos.ORIGIN, 0, UNREADY).write(buf);
+            C2SMahjongActionPacket.selectSkill(BlockPos.ZERO, 0, UNREADY).write(buf);
             assertEquals(UNREADY, C2SMahjongActionPacket.read(buf).skillArgs().get(0).intValue());
             assertEquals(0, buf.readableBytes());
         } finally {

@@ -23,7 +23,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.stream.Stream;
 import javax.imageio.ImageIO;
-import net.minecraft.util.math.Direction;
+import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -33,8 +33,8 @@ public class TableImmersionRefactorTest {
     @Test
     void xiangqiSeatSwapRotatesYaw180AndPreservesTopDownView() {
         for (Direction facing : new Direction[]{Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST}) {
-            float yaw0 = TableTopDownMath.xiangqiSeatFacingYaw(facing.getOffsetX(), facing.getOffsetZ(), 0);
-            float yaw1 = TableTopDownMath.xiangqiSeatFacingYaw(facing.getOffsetX(), facing.getOffsetZ(), 1);
+            float yaw0 = TableTopDownMath.xiangqiSeatFacingYaw(facing.getStepX(), facing.getStepZ(), 0);
+            float yaw1 = TableTopDownMath.xiangqiSeatFacingYaw(facing.getStepX(), facing.getStepZ(), 1);
             assertEquals(180.0F, Math.abs(TableTopDownMath.normalizeYaw(yaw1 - yaw0)), 1.0E-3F);
         }
 
@@ -72,7 +72,7 @@ public class TableImmersionRefactorTest {
         int ty = 64;
         int tz = 30;
         for (Direction facing : new Direction[]{Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST}) {
-            float topDownYaw = TableTopDownMath.xiangqiSeatFacingYaw(facing.getOffsetX(), facing.getOffsetZ(), 0);
+            float topDownYaw = TableTopDownMath.xiangqiSeatFacingYaw(facing.getStepX(), facing.getStepZ(), 0);
             TableTopDownMath.Pose overhead = TableTopDownMath.computeTopDownPose(
                     tx + 0.5D, ty + XiangqiVfx.BOARD_TOP_Y, tz + 0.5D, topDownYaw,
                     TableTopDownMath.XIANGQI_DESIRED_HEIGHT, Double.POSITIVE_INFINITY,
@@ -87,9 +87,9 @@ public class TableImmersionRefactorTest {
                     assertTrue(ox < XiangqiVfx.TABLE_WIDTH * 0.52D && oz < XiangqiVfx.TABLE_DEPTH * 0.52D);
 
                     // 1. Seated first-person eye ray directly toward intersection center
-                    double eyeX = (tx + 0.5D) - facing.getOffsetX() * XiangqiSeatEntity.SEAT_RADIUS;
+                    double eyeX = (tx + 0.5D) - facing.getStepX() * XiangqiSeatEntity.SEAT_RADIUS;
                     double eyeY = ty + XiangqiSeatEntity.SEAT_Y_OFFSET + 1.12D;
-                    double eyeZ = (tz + 0.5D) - facing.getOffsetZ() * XiangqiSeatEntity.SEAT_RADIUS;
+                    double eyeZ = (tz + 0.5D) - facing.getStepZ() * XiangqiSeatEntity.SEAT_RADIUS;
                     int[] pickedFp = XiangqiBoardPicking.pickCellFromRay(
                             eyeX, eyeY, eyeZ,
                             wp[0] - eyeX, (ty + XiangqiBoardPicking.PICK_PLANE_Y_OFFSET) - eyeY, wp[2] - eyeZ,

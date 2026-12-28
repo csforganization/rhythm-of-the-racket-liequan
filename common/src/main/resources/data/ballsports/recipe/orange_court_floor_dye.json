@@ -1,12 +1,8 @@
 {
 	"type": "minecraft:crafting_shapeless",
 	"ingredients": [
-		{
-			"tag": "ballsports:court_floors"
-		},
-		{
-			"item": "minecraft:orange_dye"
-		}
+		"#ballsports:court_floors",
+		"minecraft:orange_dye"
 	],
 	"result": {
 		"id": "ballsports:orange_court_floor",

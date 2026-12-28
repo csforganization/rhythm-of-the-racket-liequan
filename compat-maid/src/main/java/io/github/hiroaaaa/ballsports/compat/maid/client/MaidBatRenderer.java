@@ -1,95 +1,105 @@
 package io.github.hiroaaaa.ballsports.compat.maid.client;
 
 import com.github.tartaricacid.simplebedrockmodel.client.bedrock.model.BedrockPart;
-import com.github.tartaricacid.touhoulittlemaid.client.model.bedrock.BedrockModel;
-import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
-import com.github.tartaricacid.touhoulittlemaid.geckolib3.geo.animated.ILocationModel;
-import com.github.tartaricacid.touhoulittlemaid.geckolib3.util.RenderUtils;
-import io.github.hiroaaaa.ballsports.sport.baseball.Baseball;
-import io.github.hiroaaaa.ballsports.sport.baseball.client.MaidBaseballAnimation;
+import com.github.tartaricacid.touhoulittlemaid.client.model.bedrock.EntityMaidModel;
+import com.github.tartaricacid.touhoulittlemaid.client.renderer.entity.gecko.GeckoMaidRenderData;
+import com.github.tartaricacid.touhoulittlemaid.client.renderer.entity.state.EntityMaidRenderState;
+import com.github.tartaricacid.touhoulittlemaid.geckolib3.geo.render.built.GeoLocatorType;
 import io.github.hiroaaaa.ballsports.sport.baseball.core.BaseballPhysics.V;
 import io.github.hiroaaaa.ballsports.sport.baseball.core.MaidBatPose;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.OverlayTexture;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.render.model.json.ModelTransformationMode;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.item.ItemStack;
-import net.minecraft.util.Arm;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.world.entity.HumanoidArm;
+import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 public final class MaidBatRenderer {
 	private MaidBatRenderer() {}
 
-	static MaidBatPose pose(LivingEntity e) {
-		return e instanceof EntityMaid && e.getMainHandStack().isOf(Baseball.BAT) ? MaidBaseballAnimation.bat(e) : null;
-	}
-
-	public static boolean applies(LivingEntity e, Arm arm, ItemStack stack) {
-		return arm == Arm.RIGHT && e instanceof EntityMaid && stack.isOf(Baseball.BAT) && e.getMainHandStack().isOf(Baseball.BAT);
-	}
-
-	private static void chain(MatrixStack m, BedrockPart bone) {
+	private static void chain(PoseStack m, BedrockPart bone) {
 		if (bone.getParent() != null) chain(m,bone.getParent());
 		bone.translateAndRotate(m);
 	}
 
-	private static V point(MatrixStack m, float x, float y, float z, boolean geo) {
-		Vector3f p = m.peek().getPositionMatrix().transformPosition(new Vector3f(x,y,z));
-		return geo ? new V(p.x,p.y,-p.z) : new V(-p.x,1.5-p.y,-p.z);
+	static V palmOffset(EntityMaidModel model, boolean right) {
+		HumanoidArm arm = right ? HumanoidArm.RIGHT : HumanoidArm.LEFT;
+		if (!model.hasArmPositioningModel(arm)) return new V(right ? 1 : -1,-7.5,0).scale(1.0/16);
+		PoseStack local = new PoseStack();
+		model.translateToPositioningHand(arm,local);
+		Vector3f p = local.last().pose().transformPosition(new Vector3f(0,0.0625F,-0.125F));
+		return new V(-p.x,-p.y,-p.z);
 	}
 
-	public static void bedrock(LivingEntity e, BedrockModel<?> model, MatrixStack m, VertexConsumerProvider buffers, int light) {
-		MaidBatPose pose = MaidBaseballAnimation.bat(e);
-		MatrixStack hand = new MatrixStack();
-		V wrist = pose.wrist(0.44,0.25);
-		if (model.getRightArm() != null) {
-			chain(hand,model.getRightArm());
-			if (model.hasArmPositioningModel(Arm.RIGHT)) {
-				model.translateToPositioningHand(Arm.RIGHT,hand);
-				wrist = point(hand,0,0.0625F,-0.125F,false);
-			} else wrist = point(hand,-1/16F,7/16F,0,false);
-		}
-		MatrixStack head = new MatrixStack();
-		V center = new V(0,1.375,0);
-		if (model.getHead() != null) {
-			chain(head,model.getHead());
-			center = point(head,0,-0.25F,0,false);
-		}
-		draw(e,pose,pose.safeGrip(wrist,center),false,m,buffers,light);
+	private static V palm(EntityMaidModel model, boolean right) {
+		BedrockPart arm = right ? model.getRightArm() : model.getLeftArm();
+		if (arm == null) return null;
+		PoseStack hand = new PoseStack();
+		chain(hand,arm);
+		V offset = palmOffset(model,right);
+		Vector3f p = hand.last().pose().transformPosition(new Vector3f((float)-offset.x,(float)-offset.y,(float)-offset.z));
+		return new V(-p.x,1.5-p.y,-p.z);
 	}
 
-	public static void gecko(LivingEntity e, ILocationModel model, MatrixStack m, VertexConsumerProvider buffers, int light) {
-		MaidBatPose pose = MaidBaseballAnimation.bat(e);
-		MatrixStack hand = new MatrixStack();
-		if (RenderUtils.prepMatrixForLocator(hand,model.rightHandBones())) return;
-		V wrist = point(hand,0,-0.0625F,-0.1F,true);
-		MatrixStack head = new MatrixStack();
-		V center = new V(0,1.375,0);
-		if (!model.headBones().isEmpty()) {
-			RenderUtils.prepMatrixForLocator(head,model.headBones());
-			center = point(head,0,0.25F,0,true);
-		}
-		draw(e,pose,pose.safeGrip(wrist,center),true,m,buffers,light);
+	public static void bedrock(EntityMaidRenderState state, EntityMaidModel model, PoseStack m, SubmitNodeCollector nodes) {
+		MaidSportsFrame frame = MaidSportsFrame.of(state);
+		draw(state,frame.bat,palm(model,!frame.carryLeft),frame.bat.carrying ? null : palm(model,false),false,m,nodes);
 	}
 
-	private static void draw(LivingEntity e, MaidBatPose pose, V grip, boolean geo,
-			MatrixStack m, VertexConsumerProvider buffers, int light) {
+	private static V palm(GeckoMaidRenderData data, GeoLocatorType type, PoseStack root, Matrix4f inverse) {
+		// Some models expose several outfit locators for a single hand.
+		V[] result = new V[1];
+		data.visit(type,root,hand -> {
+			if (result[0] != null) return;
+			Vector3f p = hand.last().pose().getTranslation(new Vector3f());
+			inverse.transformPosition(p);
+			if (p.isFinite()) result[0] = new V(p.x,p.y,-p.z);
+		});
+		return result[0];
+	}
+
+	public static void gecko(EntityMaidRenderState state, GeckoMaidRenderData data, PoseStack m, SubmitNodeCollector nodes) {
+		MaidSportsFrame frame = MaidSportsFrame.of(state);
+		// External locators may use their own stack. Supply the same root to both paths
+		// and remove that root exactly once before resolving the grip in model space.
+		Matrix4f inverse = new Matrix4f(m.last().pose()).invert();
+		if (!inverse.isFinite()) return;
+		V main = palm(data,frame.carryLeft ? GeoLocatorType.LEFT_HAND : GeoLocatorType.RIGHT_HAND,m,inverse);
+		V other = frame.bat.carrying ? null : palm(data,GeoLocatorType.LEFT_HAND,m,inverse);
+		if (frame.showcase != null) {
+			if (main == null) main = frame.showcase.missingPalm(frame.carryLeft);
+			if (other == null && !frame.bat.carrying) other = frame.showcase.missingPalm(true);
+		}
+		draw(state,frame.bat,main,other,true,m,nodes);
+	}
+
+	private static void draw(EntityMaidRenderState state, MaidBatPose pose, V right, V left, boolean geo,
+			PoseStack m, SubmitNodeCollector nodes) {
+		if (right == null) return;
 		// Bedrock layers inherit the flipped living-model axes. Gecko layers use a feet origin.
 		int sign = geo ? 1 : -1;
-		V n = pose.axis;
-		m.push();
+		V grip = right, n = pose.axis;
+		MaidSportsFrame frame = MaidSportsFrame.of(state);
+		if (frame.carryLeft) n = new V(-n.x,n.y,n.z);
+		if (left != null) {
+			V span = right.add(left.scale(-1));
+			if (span.length() < 0.25 && span.unit().dot(n) > 0.75) {
+				grip = left.add(span.scale(0.5));
+				n = span.unit();
+			}
+		}
+		m.pushPose();
 		try {
 			m.translate(sign*grip.x,geo ? grip.y : 1.5-grip.y,-grip.z);
-			m.multiply(new Quaternionf().rotationTo(0,1,0,(float)n.x*sign,(float)n.y*sign,(float)-n.z));
-			m.scale(MaidBatPose.SCALE,MaidBatPose.SCALE,MaidBatPose.SCALE);
+			m.mulPose(new Quaternionf().rotationTo(0,1,0,(float)n.x*sign,(float)n.y*sign,(float)-n.z));
+			float scale = "geckolib:winefox_mini".equals(state.modelId) ? 0.42F : MaidBatPose.SCALE;
+			if (frame.externalBatScale > 0) scale = frame.externalBatScale;
+			m.scale(scale,scale,scale);
 			m.translate(0,9.0/16,0);
-			MinecraftClient.getInstance().getItemRenderer().renderItem(e.getMainHandStack(), ModelTransformationMode.NONE,
-					light, OverlayTexture.DEFAULT_UV,m,buffers,e.getWorld(),0);
+			frame.batItem.submit(m, nodes, state.lightCoords, OverlayTexture.NO_OVERLAY, state.outlineColor);
 		} finally {
-			m.pop();
+			m.popPose();
 		}
 	}
 }

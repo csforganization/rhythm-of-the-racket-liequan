@@ -1,5 +1,9 @@
 # Credits & Third-Party Assets
 
+## Rhythm of the Racket
+
+Liequan is an independently maintained Fabric port of [Rhythm of the Racket by HIROaaaa](https://github.com/HIROaaaa/rhythm-of-the-racket/tree/94b51de191d79fd6c57acbecd8135f26da4f83d3). The original MIT license and copyright notice are included in this distribution.
+
 ## Mahjong Tile Artwork (CC0 1.0 Public Domain)
 - **Source**: [FluffyStuff/riichi-mahjong-tiles](https://github.com/FluffyStuff/riichi-mahjong-tiles) (`Export/Regular/`)
 - **License**: CC0 1.0 Universal (Public Domain Dedication)

@@ -12,10 +12,10 @@ import io.github.hiroaaaa.ballsports.mahjong.network.S2CMahjongTableSyncPacket;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongMaidBridge;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableLayout;
 import io.netty.buffer.Unpooled;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.network.PacketByteBuf;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.core.BlockPos;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
@@ -63,7 +63,7 @@ class MahjongMaidCompatTest {
             pos, "sichuan", 1, "EXPERT",
             MahjongRuleSettings.DealerRule.DICE_ROLL.ordinal(), false, false, false, true, 250
         );
-        PacketByteBuf c2sBuf = new PacketByteBuf(Unpooled.buffer());
+        FriendlyByteBuf c2sBuf = new FriendlyByteBuf(Unpooled.buffer());
         setRule.write(c2sBuf);
         C2SMahjongActionPacket decodedRule = C2SMahjongActionPacket.read(c2sBuf);
         c2sBuf.release();
@@ -80,7 +80,7 @@ class MahjongMaidCompatTest {
         assertEquals(250, decodedRule.getAiActionSpeedPercent());
 
         C2SMahjongActionPacket declarePkt = C2SMahjongActionPacket.declareTenpai(pos, 15);
-        PacketByteBuf decBuf = new PacketByteBuf(Unpooled.buffer());
+        FriendlyByteBuf decBuf = new FriendlyByteBuf(Unpooled.buffer());
         declarePkt.write(decBuf);
         C2SMahjongActionPacket decodedDeclare = C2SMahjongActionPacket.read(decBuf);
         decBuf.release();
@@ -88,19 +88,19 @@ class MahjongMaidCompatTest {
         assertEquals(15, decodedDeclare.getDeclaredTenpaiTile());
 
         C2SMahjongActionPacket invitePkt = C2SMahjongActionPacket.inviteMaids(pos);
-        PacketByteBuf invBuf = new PacketByteBuf(Unpooled.buffer());
+        FriendlyByteBuf invBuf = new FriendlyByteBuf(Unpooled.buffer());
         invitePkt.write(invBuf);
         assertEquals(C2SMahjongActionPacket.OP_INVITE_MAIDS, C2SMahjongActionPacket.read(invBuf).getOperation());
         invBuf.release();
 
         C2SMahjongActionPacket dismissPkt = C2SMahjongActionPacket.dismissMaids(pos);
-        PacketByteBuf disBuf = new PacketByteBuf(Unpooled.buffer());
+        FriendlyByteBuf disBuf = new FriendlyByteBuf(Unpooled.buffer());
         dismissPkt.write(disBuf);
         assertEquals(C2SMahjongActionPacket.OP_DISMISS_MAIDS, C2SMahjongActionPacket.read(disBuf).getOperation());
         disBuf.release();
 
         C2SMahjongActionPacket forceEndPkt = C2SMahjongActionPacket.forceEndRound(pos);
-        PacketByteBuf feBuf = new PacketByteBuf(Unpooled.buffer());
+        FriendlyByteBuf feBuf = new FriendlyByteBuf(Unpooled.buffer());
         forceEndPkt.write(feBuf);
         assertEquals(C2SMahjongActionPacket.OP_FORCE_END_ROUND, C2SMahjongActionPacket.read(feBuf).getOperation());
         feBuf.release();
@@ -143,7 +143,7 @@ class MahjongMaidCompatTest {
         MahjongMaidBridge mockBridge = new MahjongMaidBridge() {
             @Override public boolean isAvailable() { return true; }
             @Override public boolean isMaidEntity(Entity entity) { return false; }
-            @Override public boolean canInviteMaid(Entity entity, PlayerEntity requester) { return false; }
+            @Override public boolean canInviteMaid(Entity entity, Player requester) { return false; }
             @Override public String getMaidDisplayName(Entity entity) { return ""; }
             @Override public double getMaidSeatYOffset(Entity entity) { return io.github.hiroaaaa.ballsports.core.util.SeatGeometry.origin(0.020D, 1.0D); }
             @Override public void onMaidSeated(Entity entity, BlockPos tablePos, int seat) {}
@@ -161,7 +161,7 @@ class MahjongMaidCompatTest {
                 occ, human, names
             );
             S2CMahjongTableSyncPacket s2c = new S2CMahjongTableSyncPacket(built, false);
-            PacketByteBuf s2cBuf = new PacketByteBuf(Unpooled.buffer());
+            FriendlyByteBuf s2cBuf = new FriendlyByteBuf(Unpooled.buffer());
             s2c.write(s2cBuf);
             MahjongClientView view = S2CMahjongTableSyncPacket.read(s2cBuf).getView();
             s2cBuf.release();

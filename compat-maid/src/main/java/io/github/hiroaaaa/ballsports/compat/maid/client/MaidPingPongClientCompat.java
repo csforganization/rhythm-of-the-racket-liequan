@@ -5,11 +5,11 @@ import com.github.tartaricacid.touhoulittlemaid.client.gui.widget.button.MaidTab
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongCompat;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongConfigContainer;
 import io.github.hiroaaaa.ballsports.core.registry.ModItems;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
-import net.neoforged.neoforge.common.NeoForge;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import com.github.tartaricacid.touhoulittlemaid.util.GuiTools;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 
 /**
@@ -18,21 +18,22 @@ import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
  */
 public final class MaidPingPongClientCompat {
 
-	private static final Identifier SIDE = Identifier.of("touhou_little_maid", "textures/gui/maid_gui_side.png");
+	private static final Identifier SIDE = Identifier.fromNamespaceAndPath("touhou_little_maid", "textures/gui/maid_gui_side.png");
 
 	private static void addSportsTab(MaidContainerGuiEvent.Init event) {
 		int id = event.getGui().getMaid().getId();
+		int containerId = event.getGui().getMenu().containerId;
 		MaidTabButton tab = new MaidTabButton(event.getLeftPos() + 169, event.getTopPos() + 5,
-				107, "main", button -> MaidPingPongCompat.openSports(id)) {
+				107, "main", button -> MaidPingPongCompat.openSports(id, containerId)) {
 			@Override
-			public void renderWidget(DrawContext context, int mouseX, int mouseY, float delta) {
-				if (!this.active) context.drawTexture(SIDE, getX(), getY(), 107, 21, 24, 26);
-				context.drawItem(ModItems.PINGPONG_GUIDEBOOK.getDefaultStack(), getX() + 4, getY() + 6);
+			public void extractContents(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+				if (!this.active) GuiTools.guiBlit(context, SIDE, getX(), getY(), 107, 21, 24, 26);
+				context.item(ModItems.PINGPONG_GUIDEBOOK.getDefaultInstance(), getX() + 4, getY() + 6);
 			}
 
 			@Override
-			public void renderTooltip(DrawContext context, MinecraftClient client, int mouseX, int mouseY) {
-				context.drawTooltip(client.textRenderer, Text.translatable("gui.ballsports.maid.difficulty.title"), mouseX, mouseY);
+			public void renderTooltip(GuiGraphicsExtractor context, Minecraft client, int mouseX, int mouseY) {
+				context.setTooltipForNextFrame(client.font, Component.translatable("gui.ballsports.maid.difficulty.title"), mouseX, mouseY);
 			}
 		};
 		tab.active = !(event.getGui() instanceof MaidPingPongConfigGui);
@@ -47,7 +48,7 @@ public final class MaidPingPongClientCompat {
             com.github.tartaricacid.touhoulittlemaid.client.resource.models.MaidModels.getInstance()
                 .getInfo(id).map(info -> info.getRenderEntityScale()).orElse(1.0F);
 		MaidVoiceClient.register();
-		NeoForge.EVENT_BUS.addListener(MaidPingPongClientCompat::addSportsTab);
+		MaidContainerGuiEvent.INIT.register(MaidPingPongClientCompat::addSportsTab);
 		BallSportsServices.client().registerHandledScreen(MaidPingPongConfigContainer.TYPE, MaidPingPongConfigGui::new);
 	}
 }

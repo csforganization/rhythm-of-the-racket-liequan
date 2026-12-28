@@ -2,9 +2,9 @@
 	"type": "minecraft:crafting_shaped",
 	"category": "misc",
 	"key": {
-		"D": { "item": "minecraft:dark_oak_planks" },
-		"G": { "item": "minecraft:gold_ingot" },
-		"P": { "tag": "minecraft:planks" }
+		"D": "minecraft:dark_oak_planks",
+		"G": "minecraft:gold_ingot",
+		"P": "#minecraft:planks"
 	},
 	"pattern": [
 		"DDD",

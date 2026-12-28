@@ -18,6 +18,7 @@ public final class TableTopDownMath {
     public static final float XIANGQI_BASE_PITCH = 78.0F;
     public static final double MIN_SAFE_HEIGHT = 0.45D;
     public static final double MIN_ZOOM = 1.0D;
+    public static final double MIN_OVERHEAD_ZOOM = 0.55D;
     public static final double MAX_ZOOM = 2.2D;
     public static final double ZOOM_STEP = 0.15D;
     public static final double ZOOM_SMOOTH_RATE = 14.0D;
@@ -239,8 +240,13 @@ public final class TableTopDownMath {
         }
 
         public void applyFocusDelta(double dx, double dz) {
-            focusX = clamp(focusX + dx, -0.72D, 0.72D);
-            focusZ = clamp(focusZ + dz, -0.45D, 0.82D);
+            applyFocusDelta(dx, dz, 1.5D);
+        }
+
+        public void applyFocusDelta(double dx, double dz, double limit) {
+            if (!Double.isFinite(dx) || !Double.isFinite(dz)) return;
+            focusX = clamp(focusX + dx, -limit, limit);
+            focusZ = clamp(focusZ + dz, -limit, limit);
         }
     }
 
@@ -258,15 +264,19 @@ public final class TableTopDownMath {
         }
 
         public boolean isZoomed() {
-            return targetZoom > MIN_ZOOM + 1.0e-4D || currentZoom > MIN_ZOOM + 1.0e-4D;
+            return Math.abs(targetZoom - 1) > 1.0e-4D || Math.abs(currentZoom - 1) > 1.0e-4D;
         }
 
         public boolean adjustByScroll(double delta) {
+            return adjustByScroll(delta, false);
+        }
+
+        public boolean adjustByScroll(double delta, boolean overhead) {
             if (!Double.isFinite(delta) || delta == 0.0D) {
                 return false;
             }
             double dir = delta > 0.0D ? 1.0D : -1.0D;
-            double next = clamp(targetZoom + dir * ZOOM_STEP, MIN_ZOOM, MAX_ZOOM);
+            double next = clamp(targetZoom + dir * ZOOM_STEP, overhead ? MIN_OVERHEAD_ZOOM : MIN_ZOOM, MAX_ZOOM);
             targetZoom = Math.round(next * 100.0D) / 100.0D;
             return true;
         }
@@ -281,7 +291,7 @@ public final class TableTopDownMath {
             if (Math.abs(targetZoom - currentZoom) <= 1.0e-4D) {
                 currentZoom = targetZoom;
             }
-            currentZoom = clamp(currentZoom, MIN_ZOOM, MAX_ZOOM);
+            currentZoom = clamp(currentZoom, MIN_OVERHEAD_ZOOM, MAX_ZOOM);
             return currentZoom;
         }
 
@@ -291,11 +301,40 @@ public final class TableTopDownMath {
         }
 
         public double applyToFov(double baseFovDeg) {
-            if (!Double.isFinite(baseFovDeg) || baseFovDeg <= 0.0D || currentZoom <= MIN_ZOOM + 1.0e-5D) {
+            if (!Double.isFinite(baseFovDeg) || baseFovDeg <= 0.0D || Math.abs(currentZoom - 1) <= 1.0e-5D) {
                 return baseFovDeg;
+            }
+            if (currentZoom < 1) {
+                double widest = Math.max(120, baseFovDeg + 5);
+                return Math.min(widest, Math.toDegrees(2 * Math.atan(Math.tan(Math.toRadians(baseFovDeg * .5)) / currentZoom)));
             }
             return Math.max(10.0D, baseFovDeg / currentZoom);
         }
+    }
+
+    /** Shorten the tilt as well as the distance: the near edge must stay in front of the camera. */
+    public static float boardPitch(float pitch, double height, double desiredHeight) {
+        if (height >= desiredHeight) return pitch;
+        double fraction = height / desiredHeight;
+        return (float) (90 - (90 - pitch) * fraction * fraction);
+    }
+
+    public static double overviewFov(double halfWidth, double halfDepth, double height, double pitch,
+                                      double bias, double aspect, double usableHeight) {
+        return overviewFov(halfWidth, halfDepth, height, pitch, bias, aspect, usableHeight, 115);
+    }
+
+    /** Fit the near and far edges independently since the near edge projects larger in a tilted view. */
+    public static double overviewFov(double halfWidth, double halfDepth, double height, double pitch,
+                                      double bias, double aspect, double usableHeight, double maxFov) {
+        double angle = Math.toRadians(pitch);
+        double sin = Math.sin(angle), cos = Math.cos(angle);
+        double distance = height / sin;
+        double near = halfDepth - bias, far = halfDepth + bias;
+        double nearest = Math.max(.01, distance - near * cos);
+        double vertical = Math.max(near / nearest, far / (distance + far * cos)) * sin / usableHeight;
+        double horizontal = halfWidth / (nearest * Math.max(.1, aspect) * .9);
+        return Math.min(maxFov, Math.toDegrees(2 * Math.atan(Math.max(vertical, horizontal))));
     }
 
     /**
@@ -350,31 +389,12 @@ public final class TableTopDownMath {
         double backX = -fwdX;
         double backZ = -fwdZ;
 
-        double backDist = lookBiasTowardSeat + h / Math.tan(pitchRad);
-
-        if (!mahjongAimPan) {
-            double camX = centerX + backX * backDist;
-            double camY = feltY + h;
-            double camZ = centerZ + backZ * backDist;
-            return new Pose(camX, camY, camZ, normalizeYaw(seatFacingYawDeg), pitch, h);
-        }
-
-        // Mahjong top-down: keep player seat at screen bottom while gently panning & aiming at focus point
-        double targetX = centerX + rightX * focusLocalX + backX * (lookBiasTowardSeat + focusLocalZ);
-        double targetY = feltY + 0.055D;
-        double targetZ = centerZ + rightZ * focusLocalX + backZ * (lookBiasTowardSeat + focusLocalZ);
-
-        double camX = centerX + rightX * (focusLocalX * 0.84D) + backX * (backDist + focusLocalZ * 0.50D);
-        double camY = feltY + h;
-        double camZ = centerZ + rightZ * (focusLocalX * 0.84D) + backZ * (backDist + focusLocalZ * 0.50D);
-
-        double dx = targetX - camX;
-        double dy = targetY - camY;
-        double dz = targetZ - camZ;
-        double horiz = Math.max(1.0E-4D, Math.hypot(dx, dz));
-        float aimYaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
-        float aimPitch = clampFloat((float) Math.toDegrees(Math.atan2(-dy, horiz)), 45.0F, 88.0F);
-        return new Pose(camX, camY, camZ, normalizeYaw(aimYaw), aimPitch, h);
+        // Translate camera and target together. Looking past the camera must never flip yaw at the near edge.
+        double aimHeight = mahjongAimPan ? 0.055D : 0.0D;
+        double backDist = lookBiasTowardSeat + focusLocalZ + (h - aimHeight) / Math.tan(pitchRad);
+        double camX = centerX + rightX * focusLocalX + backX * backDist;
+        double camZ = centerZ + rightZ * focusLocalX + backZ * backDist;
+        return new Pose(camX, feltY + h, camZ, normalizeYaw(seatFacingYawDeg), pitch, h);
     }
 
     public static double[] lookDirectionFromYawPitch(float yawDeg, float pitchDeg) {

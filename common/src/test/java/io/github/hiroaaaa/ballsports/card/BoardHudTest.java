@@ -49,6 +49,34 @@ class BoardHudTest {
         }
     }
 
+    @Test void boardOverviewLeavesRoomForSeatsChatAndControls() {
+        for (int w:new int[]{320,358,640,854,1920}) for (int h:new int[]{240,247,319,320,480,720,1080}) {
+            Layout l=new Layout(w,h);
+            double side=w*(1-Layout.boardWidthFraction(w,h))*.5;
+            assertTrue(side>=(l.seats[0].x+l.seats[0].w)*l.scale);
+            double bottom=h*(1-Layout.boardHeightFraction(h))*.5;
+            assertTrue(bottom>=19+(h>=320?29:19));
+        }
+    }
+
+    @Test void partyRulesKeepNativeTextBetweenScoreControlsAndChat() {
+        for (int w:new int[]{320,321,427,480,640,854,1280,1920}) for (int h:new int[]{240,267,360,480,720,1080}) {
+            Layout l=new Layout(w,h);
+            int score=Math.round((l.top.y+l.top.h)*l.scale);
+            int left=w/2-l.partyWidth()/2;
+            assertTrue(l.partyWidth()>=160 && l.partyWidth()<=340);
+            assertTrue(left>=(l.seats[0].x+l.seats[0].w)*l.scale);
+            assertTrue(left+l.partyWidth()<=l.feed.x*l.scale+1);
+            int intro=16+12*(2+1+6);
+            assertTrue(l.partyRulesY(intro,true)>score);
+            assertTrue(l.partyRulesY(intro,true)+intro<=l.partyBottom()-30);
+            assertTrue(l.partyBottom()<h-52);
+            int watching=3+12*6;
+            assertTrue(l.partyRulesY(watching,false)>score);
+            assertTrue(l.partyRulesY(watching,false)+watching<=h-130);
+        }
+    }
+
     @Test void timedFeed() {
         Feed f=new Feed();
         for (int i=0;i<6;i++) f.add(Event.RENT,1,i,i);

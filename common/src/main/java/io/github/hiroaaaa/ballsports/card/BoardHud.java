@@ -38,7 +38,7 @@ public final class BoardHud {
         return end <= 0 ? ellipsis : text.substring(0, end) + ellipsis;
     }
 
-    /** Whether the bottom key-hint bar draws a solid panel background (false: clean floating text only). */
+    /** Ordinary board hints float over the table. Party controls have a separate strip. */
     public static boolean keysBarHasBackground() { return false; }
 
     /** Whether to emit the legacy actionbar view-mode toast (suppressed when TableHud draws the bottom key bar). */
@@ -52,10 +52,23 @@ public final class BoardHud {
         public final Rect[] seats=new Rect[4];
         public final Rect top,notice,hover,feed,keys,actions,board;
         public final float scale;
+        private static float scaleFor(int width,int height) {
+            return Math.min(1,Math.min(width/640f,height/360f));
+        }
+        /** Leave the side panels clear without allocating HUD rectangles in the camera loop. */
+        public static double boardWidthFraction(int width,int height) {
+            float s=scaleFor(width,height-Math.min(52,height/4));
+            return Math.max(.5,1-312*s/Math.max(1,width));
+        }
+        public static double boardHeightFraction(int height) {
+            // Reserve both the key strip and two or three chat lines below the near edge.
+            int margin = height >= 320 ? 50 : 40;
+            return Math.max(.5, Math.min(.74, 1 - 2.0 * margin / Math.max(1,height)));
+        }
         public Layout(int width,int height) {
             // Keep the vanilla hotbar and survival meters below the tabletop controls.
             height-=Math.min(52,height/4);
-            scale=Math.min(1,Math.min(width/640f,height/360f));
+            scale=scaleFor(width,height);
             int w=Math.max(640,Math.round(width/scale)),h=Math.max(360,Math.round(height/scale));
             for (int i=0;i<4;i++) seats[i]=new Rect(4,4+60*i,148,58);
             hover=new Rect(4,h-116,148,90);
@@ -65,6 +78,16 @@ public final class BoardHud {
             actions=new Rect(w-152,74,148,134);
             feed=new Rect(w-152,h-110,148,84);
             board=new Rect(156,72,w-312,h-98);
+        }
+
+        // These positions are in native GUI pixels, outside the scaled board transform.
+        public int partyWidth() { return Math.min(340,(int)(board.w*scale)-4); }
+        public int partyBottom() { return Math.round((keys.y+keys.h)*scale)-1; }
+        public int partyRulesY(int height,boolean intro) {
+            int belowScore=Math.round((top.y+top.h)*scale)+5;
+            if (!intro) return belowScore;
+            // Leave room for two lines of controls, even if the title wraps.
+            return Math.max(belowScore,Math.min(Math.round((board.y+6)*scale),partyBottom()-30-height));
         }
     }
 

@@ -1,0 +1,32 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_green_court_floor": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "ballsports:green_court_floor"
+          }
+        ]
+      }
+    },
+    "has_the_recipe": {
+      "trigger": "minecraft:recipe_unlocked",
+      "conditions": {
+        "recipe": "ballsports:badminton_court"
+      }
+    }
+  },
+  "requirements": [
+    [
+      "has_the_recipe",
+      "has_green_court_floor"
+    ]
+  ],
+  "rewards": {
+    "recipes": [
+      "ballsports:badminton_court"
+    ]
+  }
+}

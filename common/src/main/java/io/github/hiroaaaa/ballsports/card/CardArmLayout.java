@@ -6,6 +6,8 @@ package io.github.hiroaaaa.ballsports.card;
  */
 public final class CardArmLayout {
     public static final double HAND_FOV = 70.0;
+    public static final int MAX_CARD_WIDTH = Math.round(47 * CardDisplay.HUD_SCALE);
+    private static final double MAX_HAND_HEIGHT = 9.0 * MAX_CARD_WIDTH;
     private static final double TAN_HALF_FOV = Math.tan(Math.toRadians(HAND_FOV * 0.5));
 
     private CardArmLayout() {}
@@ -33,8 +35,9 @@ public final class CardArmLayout {
 
     public static Pose leftArm(int width, int height, double aspect,
                                int fanCenterX, int fanBottomY, boolean slim) {
-        double sx = clamp(fanCenterX - width * 0.04, width * 0.14, width * 0.42);
-        double sy = clamp(fanBottomY + Math.max(4.0, height * 0.015), height * 0.72, height * 0.93);
+        double h = Math.min(height, MAX_HAND_HEIGHT);
+        double sx = clamp(fanCenterX - Math.min(width * 0.04, h * 0.08), width * 0.14, width * 0.42);
+        double sy = clamp(fanBottomY + Math.max(4.0, h * 0.015), height - h * 0.28, height - h * 0.07);
         return buildPose(width, height, aspect, sx, sy, 1.02, -58.0f, 28.0f, -32.0f, slim);
     }
 
@@ -43,18 +46,20 @@ public final class CardArmLayout {
                                 boolean hovering, float pick, float flick, boolean slim) {
         double p = clamp(pick, 0.0, 1.0);
         double f = clamp(flick, 0.0, 1.0);
+        double h = Math.min(height, MAX_HAND_HEIGHT);
         double baseX;
         double baseY;
         if (hovering) {
-            double clearMargin = Math.max(26.0, width * 0.052);
-            baseX = clamp(hoveredX + cardWidth + clearMargin, width * 0.25, width * 0.92);
-            baseY = clamp(hoveredY + cardWidth * 1.52 + 5.0 * p, height * 0.54, height * 0.93);
+            double clearMargin = Math.max(26.0, Math.min(width * 0.052, h * 0.10));
+            baseX = clamp(hoveredX + cardWidth + clearMargin, Math.min(width * 0.25, h * 0.48), width * 0.92);
+            baseY = clamp(hoveredY + cardWidth * 1.52 + 5.0 * p, height - h * 0.46, height - h * 0.07);
         } else {
             baseX = clamp(mx + width * 0.08, width * 0.74, width * 0.90);
-            baseY = clamp(my + height * 0.06, height * 0.76, height * 0.90);
+            // Keep the wrist above the view hint and action buttons when the pointer rests below the cards.
+            baseY = clamp(my + h * 0.06, height - h * 0.26, height - h * 0.20);
         }
         double sx = CardLayout.mix(baseX, width * 0.56, f);
-        double sy = CardLayout.mix(baseY, height * 0.65, f);
+        double sy = CardLayout.mix(baseY, height - h * 0.35, f);
         double depth = CardLayout.mix(hovering ? 1.04 : 1.00, 0.92, f) - 0.03 * p;
         float rxDeg = (float) (-58.0 - 4.0 * f);
         float ryDeg = (float) (-28.0 - 4.0 * f);
@@ -65,6 +70,9 @@ public final class CardArmLayout {
     private static Pose buildPose(int width, int height, double aspect,
                                   double sx, double sy, double depth,
                                   float rxDeg, float ryDeg, float rzDeg, boolean slim) {
+        // Once the fan reaches its size limit, keep the projected hands proportional
+        // to the cards. Moving the wrist along its viewing ray preserves the aim.
+        depth *= Math.max(1.0, height / MAX_HAND_HEIGHT);
         double safeAspect = Math.max(0.5, aspect);
         double halfH = depth * TAN_HALF_FOV;
         double halfW = halfH * safeAspect;

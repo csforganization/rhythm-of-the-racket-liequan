@@ -15,26 +15,28 @@ import io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiVoice;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiSeatEntity;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiTableBlockEntity;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.sound.SoundInstance;
-import net.minecraft.client.sound.SoundManager;
-import net.minecraft.entity.Entity;
-import net.minecraft.util.Identifier;
-import net.neoforged.bus.api.EventPriority;
-import net.neoforged.neoforge.client.event.sound.PlaySoundEvent;
-import net.neoforged.neoforge.client.event.sound.PlaySoundSourceEvent;
-import net.neoforged.neoforge.client.event.sound.PlayStreamingSourceEvent;
-import net.neoforged.neoforge.client.event.sound.SoundEvent;
-import net.neoforged.neoforge.common.NeoForge;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.resources.sounds.SoundInstance;
+import net.minecraft.client.sounds.SoundManager;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.resources.Identifier;
+import cn.sh1rocu.touhoulittlemaid.api.event.PlaySoundEvent;
+import cn.sh1rocu.touhoulittlemaid.api.event.PlaySoundSourceEvent;
+import net.fabricmc.fabric.api.event.Event;
 
-final class MaidVoiceClient {
+public final class MaidVoiceClient {
 	private static final MaidVoiceRules.Channels<Entity, SoundInstance> VOICES = new MaidVoiceRules.Channels<>();
 
 	static void register() {
 		// Run after TLM applies its per-maid and global frequency settings.
-		NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, false, PlaySoundEvent.class, MaidVoiceClient::onPlay);
-		NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, false, PlaySoundSourceEvent.class, MaidVoiceClient::onSource);
-		NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, false, PlayStreamingSourceEvent.class, MaidVoiceClient::onSource);
+		Identifier phase = Identifier.fromNamespaceAndPath("ballsports", "sports_voice");
+		PlaySoundEvent.CALLBACK.addPhaseOrdering(Event.DEFAULT_PHASE, phase);
+		PlaySoundEvent.CALLBACK.register(phase, MaidVoiceClient::onPlay);
+		PlaySoundSourceEvent.CALLBACK.register(MaidVoiceClient::onSource);
+	}
+
+	public static boolean retired(SoundInstance sound) {
+		return VOICES.retired(sound);
 	}
 
 	private static void onPlay(PlaySoundEvent event) {
@@ -47,7 +49,7 @@ final class MaidVoiceClient {
 		} else {
 			return;
 		}
-		Identifier id = sound.getId();
+		Identifier id = sound.getIdentifier();
 		boolean allowMahjongSilent = maid instanceof EntityMaid
 				&& maid.getVehicle() instanceof MahjongSeatEntity
 				&& id != null
@@ -68,8 +70,8 @@ final class MaidVoiceClient {
 		boolean inXiangqiRound = false;
 		if (maid.getVehicle() instanceof XiangqiSeatEntity) {
 			XiangqiSeatEntity xqSeat = (XiangqiSeatEntity) maid.getVehicle();
-			if (maid.getWorld() != null && LoadedBlocks.entity(maid.getWorld(), xqSeat.getTablePos()) instanceof XiangqiTableBlockEntity) {
-				XiangqiTableBlockEntity xqTable = (XiangqiTableBlockEntity) LoadedBlocks.entity(maid.getWorld(), xqSeat.getTablePos());
+			if (maid.level() != null && LoadedBlocks.entity(maid.level(), xqSeat.getTablePos()) instanceof XiangqiTableBlockEntity) {
+				XiangqiTableBlockEntity xqTable = (XiangqiTableBlockEntity) LoadedBlocks.entity(maid.level(), xqSeat.getTablePos());
 				inXiangqiRound = xqTable.playing();
 			}
 		}
@@ -93,14 +95,14 @@ final class MaidVoiceClient {
 		if (!inModActivity && !sports) {
 			return;
 		}
-		SoundManager manager = MinecraftClient.getInstance().getSoundManager();
-		if (!VOICES.start(maid, sound, sports, manager::isPlaying, manager::stop)) {
+		SoundManager manager = Minecraft.getInstance().getSoundManager();
+		if (!VOICES.start(maid, sound, sports, manager::isActive, manager::stop)) {
 			event.setSound(null);
 		}
 	}
 
 	// A superseded Ogg or TTS stream may finish decoding after SoundManager.stop.
-	private static void onSource(SoundEvent.SoundSourceEvent event) {
+	private static void onSource(PlaySoundSourceEvent event) {
 		if (event.getSound() != null && event.getChannel() != null && VOICES.retired(event.getSound())) {
 			event.getChannel().stop();
 		}

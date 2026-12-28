@@ -1,6 +1,6 @@
 package io.github.hiroaaaa.ballsports.compat.maid.core;
 
-import net.minecraft.util.math.random.Random;
+import net.minecraft.util.RandomSource;
 
 /**
  * 高阶难度反套路战术记忆：记录最近 3 拍落点区域、击球类型与当前节奏模式，
@@ -29,7 +29,7 @@ public final class MaidTacticalMemory {
 		this.shotsInMode = 0;
 	}
 
-	public void record(double u, double w, int kind, Random rng) {
+	public void record(double u, double w, int kind, RandomSource rng) {
 		if (this.count > 0 && this.histKind[0] == kind) {
 			this.consecutiveSameKind++;
 		} else {

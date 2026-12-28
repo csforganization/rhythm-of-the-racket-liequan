@@ -6,10 +6,10 @@ import com.google.common.collect.ImmutableMap;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiBindings;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiSeatEntity;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiTableBlockEntity;
-import net.minecraft.entity.ai.brain.MemoryModuleType;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * Brain task keeping bound Touch Little Maid entities seated at their Xiangqi table
@@ -23,30 +23,30 @@ public final class MaidXiangqiBehavior extends MaidCheckRateTask {
     }
 
     @Override
-    protected boolean isTimeLimitExceeded(long time) {
+    protected boolean timedOut(long time) {
         return false;
     }
 
     @Override
-    protected boolean shouldRun(ServerWorld world, EntityMaid maid) {
-        return super.shouldRun(world, maid) && shouldKeepRunning(world, maid, world.getTime());
+    protected boolean checkExtraStartConditions(ServerLevel world, EntityMaid maid) {
+        return super.checkExtraStartConditions(world, maid) && canStillUse(world, maid, world.getGameTime());
     }
 
     @Override
-    protected boolean shouldKeepRunning(ServerWorld world, EntityMaid maid, long time) {
+    protected boolean canStillUse(ServerLevel world, EntityMaid maid, long time) {
         return maid.isAlive() && MaidSportsMovement.hasSportsTask(maid) && MaidSportsMovement.atXiangqi(maid);
     }
 
     @Override
-    protected void finishRunning(ServerWorld world, EntityMaid maid, long time) {
+    protected void stop(ServerLevel world, EntityMaid maid, long time) {
         setNextCheckTickCount(0);
         maid.getNavigation().stop();
         if (maid.getVehicle() instanceof XiangqiSeatEntity) {
             maid.stopRiding();
         }
-        XiangqiTableBlockEntity table = XiangqiBindings.find(world, maid.getUuid());
+        XiangqiTableBlockEntity table = XiangqiBindings.find(world, maid.getUUID());
         if (table != null && !table.playing()) {
-            int seat = table.seatOf(maid.getUuid());
+            int seat = table.seatOf(maid.getUUID());
             if (seat >= 0 && table.isMaidSeat(seat)) {
                 table.unbindMaid(seat);
             }
@@ -55,21 +55,21 @@ public final class MaidXiangqiBehavior extends MaidCheckRateTask {
     }
 
     @Override
-    protected void keepRunning(ServerWorld world, EntityMaid maid, long time) {
-        XiangqiTableBlockEntity table = XiangqiBindings.find(world, maid.getUuid());
+    protected void tick(ServerLevel world, EntityMaid maid, long time) {
+        XiangqiTableBlockEntity table = XiangqiBindings.find(world, maid.getUUID());
         if (table == null) {
             return;
         }
-        int seat = table.seatOf(maid.getUuid());
+        int seat = table.seatOf(maid.getUUID());
         if (seat < 0) {
             return;
         }
         MaidSportsMovement.playing(maid);
-        maid.getBrain().forget(MemoryModuleType.WALK_TARGET);
-        maid.getBrain().forget(MemoryModuleType.LOOK_TARGET);
+        maid.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
+        maid.getBrain().eraseMemory(MemoryModuleType.LOOK_TARGET);
 
-        BlockPos pos = table.getPos();
-        if (maid.hasVehicle() && maid.getVehicle() instanceof XiangqiSeatEntity) {
+        BlockPos pos = table.getBlockPos();
+        if (maid.isPassenger() && maid.getVehicle() instanceof XiangqiSeatEntity) {
             maid.getNavigation().stop();
             return;
         }
@@ -77,12 +77,12 @@ public final class MaidXiangqiBehavior extends MaidCheckRateTask {
         if (maid.isMaidInSittingPose()) {
             maid.setInSittingPose(false);
         }
-        Vec3d chair = table.chairPos(seat);
-        double distSq = maid.squaredDistanceTo(chair);
+        Vec3 chair = table.chairPos(seat);
+        double distSq = maid.distanceToSqr(chair);
         if (distSq <= 1.6D) {
             maid.getNavigation().stop();
-        } else if (time % 10 == 0 || maid.getNavigation().isIdle() && time % 4 == 0) {
-            maid.getNavigation().startMovingTo(chair.x, chair.y, chair.z, 0.86D);
+        } else if (time % 10 == 0 || maid.getNavigation().isDone() && time % 4 == 0) {
+            maid.getNavigation().moveTo(chair.x, chair.y, chair.z, 0.86D);
         }
     }
 }

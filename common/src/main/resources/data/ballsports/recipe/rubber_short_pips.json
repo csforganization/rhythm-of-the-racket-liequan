@@ -1,20 +1,16 @@
 {
-  "type": "minecraft:crafting_shaped",
-  "category": "equipment",
-  "pattern": [
-    "GGG",
-    "KKK"
-  ],
-  "key": {
-    "G": {
-      "item": "minecraft:glowstone_dust"
-    },
-    "K": {
-      "item": "minecraft:dried_kelp"
-    }
-  },
-  "result": {
-    "id": "ballsports:rubber_short_pips",
-    "count": 2
-  }
+	"type": "minecraft:crafting_shaped",
+	"category": "equipment",
+	"pattern": [
+		"GGG",
+		"KKK"
+	],
+	"key": {
+		"G": "minecraft:glowstone_dust",
+		"K": "minecraft:dried_kelp"
+	},
+	"result": {
+		"id": "ballsports:rubber_short_pips",
+		"count": 2
+	}
 }

@@ -1,21 +1,22 @@
 package io.github.hiroaaaa.ballsports.sport.pingpong.item;
 
+import net.minecraft.world.item.component.TooltipDisplay;
 import io.github.hiroaaaa.ballsports.core.match.MatchBallHelper;
 import io.github.hiroaaaa.ballsports.sport.pingpong.entity.PingPongBallEntity;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.tooltip.TooltipType;
-import net.minecraft.sound.SoundCategory;
-import net.minecraft.sound.SoundEvents;
-import net.minecraft.text.Text;
-import net.minecraft.util.Hand;
-import net.minecraft.util.TypedActionResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.world.World;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.core.BlockPos;
+import net.minecraft.util.Mth;
+import net.minecraft.world.level.Level;
 
 import java.util.List;
 import java.util.UUID;
@@ -40,12 +41,12 @@ public class PingPongBallItem extends Item {
 	public static final double MIN_TOSS_SPEED = 0.20;
 	public static final double MAX_TOSS_SPEED = 0.32;
 
-	public PingPongBallItem(Settings settings) {
+	public PingPongBallItem(Properties settings) {
 		super(settings);
 	}
 
 	@Override
-	public int getMaxUseTime(ItemStack stack, LivingEntity user) {
+	public int getUseDuration(ItemStack stack, LivingEntity user) {
 		// 上限给足，让玩家能一直举着球调整位置
 		return 72000;
 	}
@@ -54,87 +55,88 @@ public class PingPongBallItem extends Item {
 	 * 举球蓄力动作：使用原版 {@code UseAction.BOW} 呈现举球准备姿态，松手时触发 {@link #onStoppedUsing} 抛出。
 	 */
 	@Override
-	public net.minecraft.util.UseAction getUseAction(ItemStack stack) {
-		return net.minecraft.util.UseAction.BOW;
+	public net.minecraft.world.item.ItemUseAnimation getUseAnimation(ItemStack stack) {
+		return net.minecraft.world.item.ItemUseAnimation.BOW;
 	}
 
 	@Override
-	public void appendTooltip(ItemStack stack, TooltipContext context, List<Text> tooltip, TooltipType type) {
-		super.appendTooltip(stack, context, tooltip, type);
+	public void appendHoverText(ItemStack stack, TooltipContext context, TooltipDisplay display, java.util.function.Consumer<Component> tooltip, TooltipFlag type) {
+		super.appendHoverText(stack, context, display, tooltip, type);
 		MatchBallHelper.appendMatchBallTooltip(stack, tooltip);
 	}
 
 	@Override
-	public void inventoryTick(ItemStack stack, World world, Entity entity, int slot, boolean selected) {
-		if (!world.isClient && entity != null && ((entity.age + slot) % 10 == 0) && MatchBallHelper.isMatchBall(stack)) {
+	public void inventoryTick(ItemStack stack, net.minecraft.server.level.ServerLevel world, Entity entity, net.minecraft.world.entity.EquipmentSlot slot) {
+		if (!world.isClientSide() && entity != null && ((entity.tickCount + (slot == null ? 0 : slot.ordinal())) % 10 == 0) && MatchBallHelper.isMatchBall(stack)) {
 			MatchBallHelper.tickValidateHeldStack(stack, world, entity);
 		}
 	}
 
 	@Override
-	public TypedActionResult<ItemStack> use(World world, PlayerEntity user, Hand hand) {
-		ItemStack stack = user.getStackInHand(hand);
-		if (!world.isClient && MatchBallHelper.isMatchBall(stack)) {
+	public InteractionResult use(Level world, Player user, InteractionHand hand) {
+		ItemStack stack = user.getItemInHand(hand);
+		if (!world.isClientSide() && MatchBallHelper.isMatchBall(stack)) {
 			MatchBallHelper.tickValidateHeldStack(stack, world, user);
 			if (stack.isEmpty()) {
-				return TypedActionResult.fail(stack);
+				return InteractionResult.FAIL;
 			}
 		}
-		if (!world.isClient
-				&& !io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.checkServeAllowed(user, user.getPos())) {
-			return TypedActionResult.fail(stack);
+		if (!world.isClientSide()
+				&& !io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.checkServeAllowed(user, user.position())) {
+			return InteractionResult.FAIL;
 		}
 		// 开始蓄力：只举个球在手里，等松手（onStoppedUsing）才真正抛出去
-		user.setCurrentHand(hand);
-		return TypedActionResult.consume(stack);
+		user.startUsingItem(hand);
+		return InteractionResult.CONSUME;
 	}
 
 	@Override
-	public void onStoppedUsing(ItemStack stack, World world, net.minecraft.entity.LivingEntity user, int remainingUseTicks) {
-		if (!(user instanceof PlayerEntity)) {
-			return;
+	public boolean releaseUsing(ItemStack stack, Level world, net.minecraft.world.entity.LivingEntity user, int remainingUseTicks) {
+		if (!(user instanceof Player)) {
+			return false;
 		}
 		// 【Java 8 兼容】显式强转代替 instanceof 模式匹配
-		PlayerEntity player = (PlayerEntity) user;
-		int usedTicks = this.getMaxUseTime(stack, user) - remainingUseTicks;
+		Player player = (Player) user;
+		int usedTicks = this.getUseDuration(stack, user) - remainingUseTicks;
 		double speed = tossSpeedFor(usedTicks);
 
-		if (!world.isClient) {
+		if (!world.isClientSide()) {
 			boolean isMatchBall = MatchBallHelper.isMatchBall(stack);
 			BlockPos matchBoardPos = MatchBallHelper.getBoardPos(stack);
 			UUID matchSession = MatchBallHelper.getSessionUuid(stack);
 			if (isMatchBall && !MatchBallHelper.isValidHeldMatchBall(world, player, stack)) {
 				stack.setCount(0);
-				return;
+				return false;
 			}
-			if (!io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.checkServeAllowed(player, player.getPos())) {
-				return;
+			if (!io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.checkServeAllowed(player, player.position())) {
+				return false;
 			}
 			PingPongBallEntity ball = PingPongBallEntity.toss(world, player, speed);
 			if (isMatchBall && ball != null) {
 				ball.setMatchBallInfo(true, matchBoardPos, matchSession);
 			}
 			world.playSound(null, player.getX(), player.getY(), player.getZ(),
-					SoundEvents.ENTITY_SNOWBALL_THROW, SoundCategory.PLAYERS,
+					SoundEvents.SNOWBALL_THROW, SoundSource.PLAYERS,
 					0.45F + 0.25F * (float) chargeRatio(usedTicks),
 					1.35F - 0.35F * (float) chargeRatio(usedTicks));
 
 			// 抛出时消耗物品（比赛球/非创造模式），回合结束后球实体会自动飞回物品栏；保留 4 tick 冷却防连发。
-			if (isMatchBall || !player.getAbilities().creativeMode) {
-				stack.decrement(1);
+			if (isMatchBall || !player.getAbilities().instabuild) {
+				stack.shrink(1);
 			}
-			player.getItemCooldownManager().set(this, 4);
+			player.getCooldowns().addCooldown(this.getDefaultInstance(), 4);
 		}
+		return true;
 	}
 
 	/** 按住时长 → 上抛初速度（线性映射并在上下限间夹紧）。 */
 	public static double tossSpeedFor(int usedTicks) {
-		return MathHelper.lerp(chargeRatio(usedTicks), MIN_TOSS_SPEED, MAX_TOSS_SPEED);
+		return Mth.lerp(chargeRatio(usedTicks), MIN_TOSS_SPEED, MAX_TOSS_SPEED);
 	}
 
 	/** 蓄力进度 0~1，HUD 用它画进度条。 */
 	public static double chargeRatio(int usedTicks) {
 		double ratio = (double) (usedTicks - MIN_CHARGE_TICKS) / (FULL_CHARGE_TICKS - MIN_CHARGE_TICKS);
-		return MathHelper.clamp(ratio, 0.0, 1.0);
+		return Mth.clamp(ratio, 0.0, 1.0);
 	}
 }

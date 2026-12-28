@@ -1,9 +1,10 @@
 package io.github.hiroaaaa.ballsports.sport.billiards.item;
 
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.tooltip.TooltipType;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
+import net.minecraft.world.item.component.TooltipDisplay;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.ChatFormatting;
 
 import java.util.List;
 
@@ -13,7 +14,7 @@ import java.util.List;
  */
 public class BilliardsRestCueItem extends BilliardsCueItem {
 
-	public BilliardsRestCueItem(Settings settings) {
+	public BilliardsRestCueItem(Properties settings) {
 		super(settings);
 	}
 
@@ -38,8 +39,8 @@ public class BilliardsRestCueItem extends BilliardsCueItem {
 	}
 
 	@Override
-	public void appendTooltip(ItemStack stack, TooltipContext context, List<Text> tooltip, TooltipType type) {
-		tooltip.add(Text.translatable("item.ballsports.billiards_rest_cue.tip1").formatted(Formatting.GOLD));
-		tooltip.add(Text.translatable("item.ballsports.billiards_rest_cue.tip2").formatted(Formatting.GRAY));
+	public void appendHoverText(ItemStack stack, TooltipContext context, TooltipDisplay display, java.util.function.Consumer<Component> tooltip, TooltipFlag type) {
+		tooltip.accept(Component.translatable("item.ballsports.billiards_rest_cue.tip1").withStyle(ChatFormatting.GOLD));
+		tooltip.accept(Component.translatable("item.ballsports.billiards_rest_cue.tip2").withStyle(ChatFormatting.GRAY));
 	}
 }

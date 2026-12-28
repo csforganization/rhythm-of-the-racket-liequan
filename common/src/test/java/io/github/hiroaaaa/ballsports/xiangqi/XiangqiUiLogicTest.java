@@ -14,12 +14,49 @@ import java.nio.file.Paths;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.Set;
-import net.minecraft.util.math.Direction;
+import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 public class XiangqiUiLogicTest {
+    @Test
+    void panReachesEveryIntersectionFromBothSeatsAtEveryTableFacing() {
+        XiangqiBoard board = new XiangqiBoard();
+        board.resetStandard();
+        double radius = Math.hypot(XiangqiVfx.BOARD_WIDTH, XiangqiVfx.BOARD_DEPTH) * .5;
+        for (Direction facing : new Direction[]{Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST}) {
+            for (int seat=0;seat<2;seat++) {
+                float yaw = TableTopDownMath.xiangqiSeatFacingYaw(facing.getStepX(), facing.getStepZ(), seat);
+                TableTopDownMath.State state = new TableTopDownMath.State();
+                double sign = seat == 0 ? 1 : -1;
+                for (int row=0;row<10;row++) for (int col=0;col<9;col++) {
+                    double x = sign * (col-4) * XiangqiVfx.CELL_STEP_X;
+                    double z = sign * (4.5-row) * XiangqiVfx.CELL_STEP_Z;
+                    state.applyFocusDelta(x-state.focusX(), z-state.focusZ(), radius);
+                    TableTopDownMath.Pose pose = TableTopDownMath.computeTopDownPose(
+                            10.5, 64+XiangqiBoardPicking.PICK_PLANE_Y_OFFSET, 20.5, yaw,
+                            2.05, 66, .25, 78, 0, state.focusX(), state.focusZ(), false);
+                    double[] dir = TableTopDownMath.lookDirectionFromYawPitch(pose.yaw,pose.pitch);
+                    assertArrayEquals(new int[]{col,row}, XiangqiBoardPicking.pickCellFromRay(board,
+                            pose.x,pose.y,pose.z,dir[0],dir[1],dir[2],10,64,20,facing));
+                }
+            }
+        }
+    }
+
+    @Test
+    void shallowRaysHitTheVisiblePieceFaceAndIgnoreEmptyAir() {
+        XiangqiBoard board = new XiangqiBoard();
+        board.resetStandard();
+        double[] dest = XiangqiVfx.boardCellWorldPos(0,0,0,Direction.NORTH,1,9);
+        double eyeY = .94;
+        assertArrayEquals(new int[]{1,9}, XiangqiBoardPicking.pickCellFromRay(board,
+                .5,eyeY,1.66,dest[0]-.5,dest[1]+XiangqiVfx.PIECE_HEIGHT-eyeY,dest[2]-1.66,
+                0,0,0,Direction.NORTH));
+        assertNull(XiangqiBoardPicking.pickCellFromRay(board,.5,eyeY,1.66,0,1,-1,0,0,0,Direction.NORTH));
+        assertNull(XiangqiBoardPicking.worldHitToCell(Double.NaN,0,0,0,Direction.NORTH));
+    }
 
     @Test
     void xiangqiVfxRoutingCoversAllPresetsWithinParticleBudgets() {
@@ -70,8 +107,8 @@ public class XiangqiUiLogicTest {
     @Test
     void topDownYawRotates180DegreesBetweenRedAndBlackAndClampsCeiling() {
         for (Direction facing : new Direction[]{Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST}) {
-            float redYaw = TableTopDownMath.xiangqiSeatFacingYaw(facing.getOffsetX(), facing.getOffsetZ(), 0);
-            float blackYaw = TableTopDownMath.xiangqiSeatFacingYaw(facing.getOffsetX(), facing.getOffsetZ(), 1);
+            float redYaw = TableTopDownMath.xiangqiSeatFacingYaw(facing.getStepX(), facing.getStepZ(), 0);
+            float blackYaw = TableTopDownMath.xiangqiSeatFacingYaw(facing.getStepX(), facing.getStepZ(), 1);
             float diff = Math.abs(TableTopDownMath.normalizeYaw(blackYaw - redYaw));
             assertEquals(180.0F, diff, 1.0E-3F, "Red and Black top-down yaw must differ by 180 deg for " + facing);
 
@@ -96,7 +133,7 @@ public class XiangqiUiLogicTest {
         for (Direction facing : new Direction[]{Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST}) {
             // Test center cell ray directly from Red and Black top-down camera poses
             for (int seat = 0; seat < 2; seat++) {
-                float yaw = TableTopDownMath.xiangqiSeatFacingYaw(facing.getOffsetX(), facing.getOffsetZ(), seat);
+                float yaw = TableTopDownMath.xiangqiSeatFacingYaw(facing.getStepX(), facing.getStepZ(), seat);
                 TableTopDownMath.Pose pose = TableTopDownMath.computeTopDownPose(
                         tx + 0.5D, ty + 0.98D, tz + 0.5D, yaw,
                         TableTopDownMath.XIANGQI_DESIRED_HEIGHT, Double.POSITIVE_INFINITY,
@@ -125,10 +162,10 @@ public class XiangqiUiLogicTest {
             }
 
             // First-person seated pose looking down at board center (~38 deg pitch)
-            float redYaw = TableTopDownMath.xiangqiSeatFacingYaw(facing.getOffsetX(), facing.getOffsetZ(), 0);
-            double camX = (tx + 0.5D) - facing.getOffsetX() * 1.28D;
+            float redYaw = TableTopDownMath.xiangqiSeatFacingYaw(facing.getStepX(), facing.getStepZ(), 0);
+            double camX = (tx + 0.5D) - facing.getStepX() * 1.28D;
             double camY = ty + 1.85D;
-            double camZ = (tz + 0.5D) - facing.getOffsetZ() * 1.28D;
+            double camZ = (tz + 0.5D) - facing.getStepZ() * 1.28D;
             double[] sample = XiangqiVfx.boardCellWorldPos(tx, ty, tz, facing, 4, 4);
             double[] screen = projectToScreen(camX, camY, camZ, redYaw, 35.0F, fov, w, h,
                     sample[0], ty + XiangqiBoardPicking.PICK_PLANE_Y_OFFSET, sample[2]);

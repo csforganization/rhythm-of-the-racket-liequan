@@ -1,17 +1,22 @@
 package io.github.hiroaaaa.ballsports.mahjong.world;
 
-import net.minecraft.block.entity.BlockEntity;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.EntityDimensions;
-import net.minecraft.entity.EntityType;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.data.DataTracker;
-import net.minecraft.entity.data.TrackedData;
-import net.minecraft.entity.data.TrackedDataHandlerRegistry;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.World;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.server.level.ServerLevel;
+import io.github.hiroaaaa.ballsports.core.util.GameData;
+import net.minecraft.world.level.storage.ValueOutput;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityDimensions;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.level.Level;
 
 /**
  * 通用隐形麻将座位实体（兼容 PlayerEntity 与任何 LivingEntity / 车万女仆）。
@@ -19,54 +24,55 @@ import net.minecraft.world.World;
  */
 public class MahjongSeatEntity extends Entity {
 
-    private static final TrackedData<BlockPos> TABLE_POS =
-        DataTracker.registerData(MahjongSeatEntity.class, TrackedDataHandlerRegistry.BLOCK_POS);
-    private static final TrackedData<Integer> SEAT_INDEX =
-        DataTracker.registerData(MahjongSeatEntity.class, TrackedDataHandlerRegistry.INTEGER);
+    private static final EntityDataAccessor<BlockPos> TABLE_POS =
+        SynchedEntityData.defineId(MahjongSeatEntity.class, EntityDataSerializers.BLOCK_POS);
+    private static final EntityDataAccessor<Integer> SEAT_INDEX =
+        SynchedEntityData.defineId(MahjongSeatEntity.class, EntityDataSerializers.INT);
 
     private boolean suppressingDismountCallback = false;
+    private boolean retiring;
 
-    public MahjongSeatEntity(EntityType<? extends MahjongSeatEntity> type, World world) {
+    public MahjongSeatEntity(EntityType<? extends MahjongSeatEntity> type, Level world) {
         super(type, world);
-        this.noClip = true;
+        this.noPhysics = true;
         this.setNoGravity(true);
         this.setInvisible(true);
         this.setInvulnerable(true);
     }
 
     public static MahjongSeatEntity create(EntityType<? extends MahjongSeatEntity> type,
-                                           World world,
+                                           Level world,
                                            BlockPos tablePos,
                                            int seatIndex) {
         MahjongSeatEntity seat = new MahjongSeatEntity(type, world);
         seat.setTablePos(tablePos);
         seat.setSeatIndex(seatIndex);
-        Vec3d pos = seatWorldPos(tablePos, seatIndex);
+        Vec3 pos = seatWorldPos(tablePos, seatIndex);
         float yaw = seatFacingYaw(seatIndex);
-        seat.refreshPositionAndAngles(pos.x, pos.y, pos.z, yaw, 0.0F);
-        seat.setHeadYaw(yaw);
+        seat.snapTo(pos.x, pos.y, pos.z, yaw, 0.0F);
+        seat.setYHeadRot(yaw);
         return seat;
     }
 
     /**
      * 计算指定座位的世界坐标（位于 3x3 桌边外侧居中）。
      */
-    public static Vec3d seatWorldPos(BlockPos tableCenter, int seatIndex) {
+    public static Vec3 seatWorldPos(BlockPos tableCenter, int seatIndex) {
         double cx = tableCenter.getX() + 0.5;
         double cy = tableCenter.getY() + MahjongTableLayout.SEAT_ENTITY_OFFSET_Y;
         double cz = tableCenter.getZ() + 0.5;
         double r = MahjongTableLayout.SEAT_RADIUS;
         switch (seatIndex & 3) {
             case 0:
-                return new Vec3d(cx, cy, cz + r); // 南边（+Z），面朝北
+                return new Vec3(cx, cy, cz + r); // 南边（+Z），面朝北
             case 1:
-                return new Vec3d(cx + r, cy, cz); // 东边（+X），面朝西
+                return new Vec3(cx + r, cy, cz); // 东边（+X），面朝西
             case 2:
-                return new Vec3d(cx, cy, cz - r); // 北边（-Z），面朝南
+                return new Vec3(cx, cy, cz - r); // 北边（-Z），面朝南
             case 3:
-                return new Vec3d(cx - r, cy, cz); // 西边（-X），面朝东
+                return new Vec3(cx - r, cy, cz); // 西边（-X），面朝东
             default:
-                return new Vec3d(cx, cy, cz + r);
+                return new Vec3(cx, cy, cz + r);
         }
     }
 
@@ -87,68 +93,72 @@ public class MahjongSeatEntity extends Entity {
 
     // Never serialize seat anchor into chunk NBT; serialize only non-player riders as root entities.
     @Override
-    public boolean shouldSave() {
+    public boolean shouldBeSaved() {
         Entity rider = getFirstPassenger();
         return io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper.shouldSerializeSeatEntity(
-                rider, rider instanceof net.minecraft.entity.player.PlayerEntity);
+                rider, rider instanceof net.minecraft.world.entity.player.Player);
     }
 
     @Override
-    public boolean saveNbt(NbtCompound tag) {
-        return saveSelfNbt(tag);
+    public boolean save(ValueOutput tag) {
+        return saveAsPassenger(tag);
     }
 
     @Override
-    public boolean saveSelfNbt(NbtCompound tag) {
+    public boolean saveAsPassenger(ValueOutput tag) {
         Entity rider = getFirstPassenger();
         return io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper.shouldSerializeSeatEntity(
-                rider, rider instanceof net.minecraft.entity.player.PlayerEntity)
-                && rider.saveSelfNbt(tag);
+                rider, rider instanceof net.minecraft.world.entity.player.Player)
+                && rider.saveAsPassenger(tag);
     }
 
     @Override
-    public Vec3d updatePassengerForDismount(LivingEntity rider) {
+    public Vec3 getDismountLocationForPassenger(LivingEntity rider) {
         return io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper.findSafeStandPos(
-                getWorld(), getTablePos(), getPos(), rider);
+                level(), getTablePos(), position(), rider);
     }
 
     @Override
-    protected void initDataTracker(DataTracker.Builder builder) {
-        builder.add(TABLE_POS, BlockPos.ORIGIN);
-        builder.add(SEAT_INDEX, 0);
+    protected void defineSynchedData(SynchedEntityData.Builder builder) {
+        builder.define(TABLE_POS, BlockPos.ZERO);
+        builder.define(SEAT_INDEX, 0);
     }
 
     public BlockPos getTablePos() {
-        return this.dataTracker.get(TABLE_POS);
+        return this.entityData.get(TABLE_POS);
     }
 
     public void setTablePos(BlockPos pos) {
-        this.dataTracker.set(TABLE_POS, pos == null ? BlockPos.ORIGIN : pos);
+        this.entityData.set(TABLE_POS, pos == null ? BlockPos.ZERO : pos);
     }
 
     public int getSeatIndex() {
-        return this.dataTracker.get(SEAT_INDEX);
+        return this.entityData.get(SEAT_INDEX);
     }
 
     public void setSeatIndex(int seatIndex) {
-        this.dataTracker.set(SEAT_INDEX, seatIndex & 3);
+        this.entityData.set(SEAT_INDEX, seatIndex & 3);
     }
 
     @Override
     public void tick() {
-        if (!getWorld().isClient && !getWorld().isChunkLoaded(getBlockPos())) return;
+        if (!level().isClientSide() && !level().hasChunkAt(blockPosition())) return;
         super.tick();
-        if (!this.getWorld().isClient) {
-            BlockPos tablePos = getTablePos();
-            if (tablePos == null || !this.getWorld().isChunkLoaded(tablePos)) {
+        if (!this.level().isClientSide()) {
+            if (retiring) {
+                discard();
                 return;
             }
-            BlockEntity be = this.getWorld().getBlockEntity(tablePos);
+            BlockPos tablePos = getTablePos();
+            if (tablePos == null || !this.level().hasChunkAt(tablePos)) {
+                return;
+            }
+            BlockEntity be = this.level().getBlockEntity(tablePos);
             if (!(be instanceof MahjongTableBlockEntity)) {
                 this.discard();
                 return;
             }
-            if (!this.hasPassengers()) {
+            if (!this.isVehicle()) {
                 ((MahjongTableBlockEntity) be).onSeatEntityEmpty(getSeatIndex(), this.getId());
                 this.discard();
                 return;
@@ -162,12 +172,12 @@ public class MahjongSeatEntity extends Entity {
     }
 
     @Override
-    protected Vec3d getPassengerAttachmentPos(Entity passenger, EntityDimensions dimensions, float scaleFactor) {
+    protected Vec3 getPassengerAttachmentPoint(Entity passenger, EntityDimensions dimensions, float scaleFactor) {
         double yOffset = 0.0D;
         if (MahjongMaidBridge.tryIsMaid(passenger)) {
             yOffset = MahjongMaidBridge.tryGetMaidSeatYOffset(passenger);
         }
-        return new Vec3d(0.0D, yOffset * scaleFactor, 0.0D);
+        return new Vec3(0.0D, yOffset * scaleFactor, 0.0D);
     }
 
     public void suppressDismountCallback() {
@@ -176,28 +186,29 @@ public class MahjongSeatEntity extends Entity {
 
     @Override
     protected boolean canAddPassenger(Entity passenger) {
-        return this.getPassengerList().isEmpty();
+        return !retiring && this.getPassengers().isEmpty();
     }
 
     @Override
     protected void removePassenger(Entity passenger) {
         super.removePassenger(passenger);
-        if (!this.getWorld().isClient) {
+        if (!this.level().isClientSide()) {
             if (!this.suppressingDismountCallback) {
                 BlockPos tablePos = getTablePos();
-                BlockEntity be = (tablePos != null && this.getWorld().isChunkLoaded(tablePos))
-                        ? this.getWorld().getBlockEntity(tablePos)
+                BlockEntity be = (tablePos != null && this.level().hasChunkAt(tablePos))
+                        ? this.level().getBlockEntity(tablePos)
                         : null;
                 if (be instanceof MahjongTableBlockEntity) {
-                    ((MahjongTableBlockEntity) be).onOccupantDismounted(getSeatIndex(), passenger.getUuid());
+                    ((MahjongTableBlockEntity) be).onOccupantDismounted(getSeatIndex(), passenger.getUUID());
                 }
             }
-            this.discard();
+            // ServerPlayer sends the final passenger list after this callback. Retire the seat in tick().
+            retiring = true;
         }
     }
 
     @Override
-    public boolean canHit() {
+    public boolean isPickable() {
         return false;
     }
 
@@ -207,21 +218,29 @@ public class MahjongSeatEntity extends Entity {
     }
 
     @Override
-    protected void readCustomDataFromNbt(NbtCompound nbt) {
+    protected void readAdditionalSaveData(ValueInput input) {
+        CompoundTag nbt = GameData.read(input);
         if (nbt.contains("TableX")) {
-            setTablePos(new BlockPos(nbt.getInt("TableX"), nbt.getInt("TableY"), nbt.getInt("TableZ")));
+            setTablePos(new BlockPos(nbt.getIntOr("TableX", 0), nbt.getIntOr("TableY", 0), nbt.getIntOr("TableZ", 0)));
         }
         if (nbt.contains("SeatIdx")) {
-            setSeatIndex(nbt.getInt("SeatIdx"));
+            setSeatIndex(nbt.getIntOr("SeatIdx", 0));
         }
     }
 
     @Override
-    protected void writeCustomDataToNbt(NbtCompound nbt) {
+    protected void addAdditionalSaveData(ValueOutput output) {
+        CompoundTag nbt = new CompoundTag();
         BlockPos p = getTablePos();
         nbt.putInt("TableX", p.getX());
         nbt.putInt("TableY", p.getY());
         nbt.putInt("TableZ", p.getZ());
         nbt.putInt("SeatIdx", getSeatIndex());
+        GameData.write(output, nbt);
+    }
+
+    @Override
+    public boolean hurtServer(ServerLevel world, DamageSource source, float amount) {
+        return false;
     }
 }

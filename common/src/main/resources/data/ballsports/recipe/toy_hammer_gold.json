@@ -6,8 +6,8 @@
 		"GGG"
 	],
 	"key": {
-		"G": { "item": "minecraft:gold_ingot" },
-		"H": { "item": "ballsports:toy_hammer_red" }
+		"G": "minecraft:gold_ingot",
+		"H": "ballsports:toy_hammer_red"
 	},
 	"result": {
 		"id": "ballsports:toy_hammer_gold"

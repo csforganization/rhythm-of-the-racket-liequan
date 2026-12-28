@@ -1,0 +1,6 @@
+{
+  "sources": [
+    { "type": "minecraft:single", "resource": "ballsports:block/whac_machine_cabinet", "sprite": "ballsports:item/whac_machine_cabinet" },
+    { "type": "minecraft:single", "resource": "ballsports:block/whac_machine_trim", "sprite": "ballsports:item/whac_machine_trim" }
+  ]
+}

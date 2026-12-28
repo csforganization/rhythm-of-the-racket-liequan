@@ -9,12 +9,34 @@ import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiSide;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiSeats;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiVault;
 import java.util.Map;
+import java.util.Random;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 public class XiangqiTableLogicTest {
+
+    @Test
+    void aiUndoDecisionLastsUntilTheNextHumanMove() {
+        Random choices = new Random(0L) {
+            private int calls;
+
+            @Override
+            public boolean nextBoolean() {
+                assertTrue(calls < 2);
+                return calls++ == 1;
+            }
+        };
+        XiangqiSeats.UndoReply reply = XiangqiSeats.UndoReply.NONE.answer(choices);
+        assertEquals(XiangqiSeats.UndoReply.DECLINED, reply);
+        assertEquals(reply, reply.answer(choices));
+        assertEquals(reply, reply.afterMove(false).answer(choices));
+        reply = reply.afterMove(true).answer(choices);
+        assertEquals(XiangqiSeats.UndoReply.ACCEPTED, reply);
+        assertEquals(reply, reply.answer(choices));
+        assertEquals(XiangqiSeats.UndoReply.NONE, reply.afterMove(true));
+    }
 
     @Test
     void hostAssignmentTransferSwapAndRemoveValidation() {
@@ -54,21 +76,25 @@ public class XiangqiTableLogicTest {
 
     @Test
     void antiDupeEscrowPaysWinnerRefundsDrawAndPreventsMaidMinting() {
-        assertTrue(XiangqiVault.safe("minecraft:emerald", false));
-        assertFalse(XiangqiVault.safe("minecraft:emerald", true));
-        assertFalse(XiangqiVault.safe("minecraft:nether_star", false));
-
         UUID p1 = UUID.randomUUID();
         UUID p2 = UUID.randomUUID();
         UUID[] owners = new UUID[]{p1, p2};
 
         // 2-human win pot
         XiangqiVault pvp = new XiangqiVault();
+        assertFalse(pvp.matches(owners, 4));
         assertTrue(pvp.deposit(p1, 4));
+        assertFalse(pvp.matches(owners, 4));
         assertFalse(pvp.deposit(p1, 4)); // duplicate deposit rejected
         assertFalse(pvp.deposit(p2, 2)); // mismatched stake rejected
         assertTrue(pvp.deposit(p2, 4));
+        assertTrue(pvp.matches(owners, 4));
+        assertFalse(pvp.matches(owners, 1));
+        assertFalse(pvp.matches(new UUID[]{p1, UUID.randomUUID()}, 4));
+        assertFalse(pvp.matches(new UUID[]{p1, p1}, 4));
+        assertFalse(pvp.matches(new UUID[]{p1, null}, 4));
         assertTrue(pvp.start(2));
+        assertFalse(pvp.matches(owners, 4));
         Map<UUID, Integer> winClaims = pvp.finish(owners, XiangqiSide.RED);
         assertEquals(8, winClaims.get(p1).intValue());
         assertEquals(0, winClaims.get(p2).intValue());

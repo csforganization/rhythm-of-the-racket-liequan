@@ -8,12 +8,13 @@ import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongData;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongDifficulty;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongDrillMode;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongExtension;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.widget.ButtonWidget;
-import net.minecraft.entity.player.PlayerInventory;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.network.chat.Component;
+import net.minecraft.ChatFormatting;
+import net.minecraft.resources.Identifier;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -23,19 +24,19 @@ import java.util.List;
  */
 public class MaidPingPongConfigGui extends AbstractMaidContainerGui<MaidPingPongConfigContainer> {
 
-	private static final Identifier BG = Identifier.of(TouhouLittleMaid.MOD_ID, "textures/gui/default_task_config.png");
+	private static final Identifier BG = Identifier.fromNamespaceAndPath(TouhouLittleMaid.MOD_ID, "textures/gui/default_task_config.png");
 
 	private MaidPingPongDifficulty currentDifficulty;
 	private MaidPingPongDrillMode currentDrillMode;
-	private ButtonWidget drillBtn;
-	private ButtonWidget inheritBtn;
+	private Button drillBtn;
+	private Button inheritBtn;
 	private boolean inherited;
 	private boolean business;
-	private final List<ButtonWidget> diffButtons = new ArrayList<ButtonWidget>();
+	private final List<Button> diffButtons = new ArrayList<Button>();
 
-	public MaidPingPongConfigGui(MaidPingPongConfigContainer container, PlayerInventory inv, Text title) {
+	public MaidPingPongConfigGui(MaidPingPongConfigContainer container, Inventory inv, Component title) {
 		super(container, inv, title);
-		MaidPingPongData data = this.getMaid().getOrCreateData(MaidPingPongExtension.PINGPONG_DATA, MaidPingPongData.DEFAULT);
+		MaidPingPongData data = this.getMaid().getAttachedOrElse(MaidPingPongExtension.PINGPONG_DATA, MaidPingPongData.DEFAULT);
 		this.currentDifficulty = data.difficulty();
 		this.business = data.business();
 		this.inherited = !data.isDifficultyConfigured();
@@ -45,53 +46,53 @@ public class MaidPingPongConfigGui extends AbstractMaidContainerGui<MaidPingPong
 	@Override
 	protected void initAdditionWidgets() {
 		this.diffButtons.clear();
-		int startLeft = this.x + 92;
-		int row1Y = this.y + 49;
-		int row2Y = this.y + 70;
+		int startLeft = this.leftPos + 92;
+		int row1Y = this.topPos + 49;
+		int row2Y = this.topPos + 70;
 		MaidPingPongDifficulty[] all = MaidPingPongDifficulty.values();
 		for (int i = 0; i < all.length; i++) {
 			final MaidPingPongDifficulty diff = all[i];
 			int bx = startLeft + (i % 3) * 52;
 			int by = i < 3 ? row1Y : row2Y;
-			Text label = diff == MaidPingPongDifficulty.GODLIKE
-					? diff.label().copy().formatted(Formatting.DARK_RED, Formatting.BOLD)
+			Component label = diff == MaidPingPongDifficulty.GODLIKE
+					? diff.label().copy().withStyle(ChatFormatting.DARK_RED, ChatFormatting.BOLD)
 					: diff.label();
-			ButtonWidget btn = ButtonWidget.builder(label, b -> this.selectDifficulty(diff))
-					.dimensions(bx, by, 49, 18)
+			Button btn = Button.builder(label, b -> this.selectDifficulty(diff))
+					.bounds(bx, by, 49, 18)
 					.build();
 			btn.active = this.inherited || diff != this.currentDifficulty;
 			this.diffButtons.add(btn);
-			this.addDrawableChild(btn);
+			this.addRenderableWidget(btn);
 		}
-		this.inheritBtn = this.addDrawableChild(ButtonWidget.builder(
-				Text.translatable("gui.ballsports.maid.difficulty.inherit"), b -> this.selectDifficulty(null))
-				.dimensions(startLeft + 104, row2Y, 49, 18).build());
+		this.inheritBtn = this.addRenderableWidget(Button.builder(
+				Component.translatable("gui.ballsports.maid.difficulty.inherit"), b -> this.selectDifficulty(null))
+				.bounds(startLeft + 104, row2Y, 49, 18).build());
 		this.inheritBtn.active = !this.inherited;
-		this.addDrawableChild(ButtonWidget.builder(businessLabel(), button -> {
+		this.addRenderableWidget(Button.builder(businessLabel(), button -> {
 			this.business = !this.business;
 			button.setMessage(businessLabel());
 			this.syncConfig();
-		}).dimensions(startLeft, this.y + 118, 154, 18).build());
-		this.drillBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> {
+		}).bounds(startLeft, this.topPos + 118, 154, 18).build());
+		this.drillBtn = this.addRenderableWidget(Button.builder(Component.empty(), b -> {
 			this.currentDrillMode = this.currentDrillMode.next();
 			this.syncConfig();
 			this.refreshDrillLabel();
-		}).dimensions(startLeft, this.y + 140, 104, 18).build());
-		this.addDrawableChild(ButtonWidget.builder(Text.translatable("gui.ballsports.maid.speed.button"), b -> {
-			if (this.client != null) {
+		}).bounds(startLeft, this.topPos + 140, 104, 18).build());
+		this.addRenderableWidget(Button.builder(Component.translatable("gui.ballsports.maid.speed.button"), b -> {
+			if (this.minecraft != null) {
 				io.github.hiroaaaa.ballsports.core.client.SportSettingsEntry entry =
 						io.github.hiroaaaa.ballsports.core.client.SportSettingsRegistry.bySport(io.github.hiroaaaa.ballsports.core.match.SportType.PINGPONG);
 				if (entry != null) {
-					this.client.setScreen(new io.github.hiroaaaa.ballsports.core.client.SportSettingsScreen(
+					this.minecraft.gui.setScreen(new io.github.hiroaaaa.ballsports.core.client.SportSettingsScreen(
 							this, entry, io.github.hiroaaaa.ballsports.core.client.SportSettingsScreen.TAB_RULES));
 				}
 			}
-		}).dimensions(startLeft + 108, this.y + 140, 46, 18).build());
+		}).bounds(startLeft + 108, this.topPos + 140, 46, 18).build());
 		this.refreshDrillLabel();
 	}
 
-	private Text businessLabel() {
-		return Text.translatable("gui.ballsports.maid.business." + (this.business ? "on" : "off"));
+	private Component businessLabel() {
+		return Component.translatable("gui.ballsports.maid.business." + (this.business ? "on" : "off"));
 	}
 
 	private void selectDifficulty(MaidPingPongDifficulty difficulty) {
@@ -107,43 +108,50 @@ public class MaidPingPongConfigGui extends AbstractMaidContainerGui<MaidPingPong
 
 	private void syncConfig() {
 		if (this.maid != null) {
-			this.maid.setData(MaidPingPongExtension.PINGPONG_DATA,
-					(this.inherited ? MaidPingPongData.inherited(this.currentDrillMode)
-							: new MaidPingPongData(this.currentDifficulty, this.currentDrillMode)).withBusiness(this.business));
-			MaidPingPongCompat.sendConfig(this.maid.getId(), this.inherited ? null : this.currentDifficulty, this.currentDrillMode, this.business);
+			MaidPingPongCompat.sendConfig(this.maid.getId(), this.menu.containerId, this.inherited ? null : this.currentDifficulty, this.currentDrillMode, this.business);
 		}
 	}
 
 	private void refreshDrillLabel() {
 		if (this.drillBtn != null) {
-			this.drillBtn.setMessage(Text.translatable("gui.ballsports.maid.drill.button",
-					this.currentDrillMode.label().copy().formatted(Formatting.DARK_AQUA)));
+			Component full = Component.translatable("gui.ballsports.maid.drill.button",
+					this.currentDrillMode.label().copy().withStyle(ChatFormatting.DARK_AQUA));
+			Component caption = this.font.width(full) <= this.drillBtn.getWidth() - 8 ? full
+					: Component.translatable("gui.ballsports.maid.drill.short." + this.currentDrillMode.key);
+			this.drillBtn.setMessage(caption);
+			this.drillBtn.setTooltip(Tooltip.create(full));
 		}
 	}
 
 	@Override
-	protected void drawBackground(DrawContext context, float delta, int mouseX, int mouseY) {
-		super.drawBackground(context, delta, mouseX, mouseY);
-		context.drawTexture(BG, this.x + 80, this.y + 28, 0, 0, this.backgroundWidth, 137);
+	public void extractBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+		super.extractBackground(context, mouseX, mouseY, delta);
+		int x = this.leftPos + 80;
+		int y = this.topPos + 28;
+		com.github.tartaricacid.touhoulittlemaid.util.GuiTools.guiBlit(context, BG, x, y, 0, 0, 176, 137);
+		// Keep the native bevel. The default illustration overlaps the two live difficulty readouts.
+		context.fill(x + 4, y + 4, x + 172, y + 133, 0xFFC6C6C6);
+		context.fill(x + 12, y + 16, x + 166, y + 17, 0xFF999999);
+		context.fill(x + 12, y + 17, x + 166, y + 18, 0xFFEEEEEE);
 	}
 
 	@Override
-	protected void renderAddition(DrawContext context, int mouseX, int mouseY, float delta) {
-		Text titleText = Text.translatable("gui.ballsports.maid.difficulty.title");
-		context.drawText(this.textRenderer, titleText, this.x + 92, this.y + 36, 0x3F3F3F, false);
+	protected void renderAddition(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+		Component titleText = Component.translatable("gui.ballsports.maid.difficulty.title");
+		context.text(this.font, titleText, this.leftPos + 92, this.topPos + 36, 0xFF3F3F3F, false);
 
-		Formatting activeColor = this.currentDifficulty == MaidPingPongDifficulty.GODLIKE
-				? Formatting.DARK_RED
-				: Formatting.DARK_PURPLE;
-		Text activeLine = Text.translatable("gui.ballsports.maid.difficulty.current",
-				this.currentDifficulty.label().copy().formatted(activeColor, Formatting.BOLD));
-		context.drawText(this.textRenderer, activeLine, this.x + 92, this.y + 93, 0x222222, false);
-		String source = this.handler.hasTableOverride() ? "table" : this.inherited ? "global" : "personal";
-		Text billiards = Text.translatable("gui.ballsports.maid.difficulty.billiards." + source,
-				this.handler.effectiveBilliardsDifficulty().label().copy().formatted(Formatting.DARK_AQUA));
-		context.drawText(this.textRenderer, billiards, this.x + 92, this.y + 105, 0x222222, false);
-		if (mouseX >= this.x + 92 && mouseX < this.x + 246 && mouseY >= this.y + 93 && mouseY < this.y + 104) {
-			context.drawOrderedTooltip(this.textRenderer, this.textRenderer.wrapLines(this.currentDifficulty.description(), 152),
+		ChatFormatting activeColor = this.currentDifficulty == MaidPingPongDifficulty.GODLIKE
+				? ChatFormatting.DARK_RED
+				: ChatFormatting.DARK_PURPLE;
+		Component activeLine = Component.translatable("gui.ballsports.maid.difficulty.current",
+				this.currentDifficulty.label().copy().withStyle(activeColor, ChatFormatting.BOLD));
+		context.text(this.font, activeLine, this.leftPos + 92, this.topPos + 93, 0xFF222222, false);
+		String source = this.menu.hasTableOverride() ? "table" : this.inherited ? "global" : "personal";
+		Component billiards = Component.translatable("gui.ballsports.maid.difficulty.billiards." + source,
+				this.menu.effectiveBilliardsDifficulty().label().copy().withStyle(ChatFormatting.DARK_AQUA));
+		context.text(this.font, billiards, this.leftPos + 92, this.topPos + 105, 0xFF222222, false);
+		if (mouseX >= this.leftPos + 92 && mouseX < this.leftPos + 246 && mouseY >= this.topPos + 93 && mouseY < this.topPos + 104) {
+			context.setTooltipForNextFrame(this.font, this.font.split(this.currentDifficulty.description(), 152),
 					mouseX, mouseY);
 		}
 	}

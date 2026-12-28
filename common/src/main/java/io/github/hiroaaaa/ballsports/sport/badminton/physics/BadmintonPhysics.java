@@ -1,7 +1,7 @@
 package io.github.hiroaaaa.ballsports.sport.badminton.physics;
 
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.util.Mth;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * 羽毛球空气动力学与碰撞物理引擎：
@@ -29,13 +29,13 @@ public final class BadmintonPhysics {
 
 	/** 单 tick 仿真步进结果（供实体运动与落点预测共用同一推进公式） */
 	public static final class StepResult {
-		public final Vec3d pos;
-		public final Vec3d vel;
+		public final Vec3 pos;
+		public final Vec3 vel;
 		public final int remainingSmashTicks;
 		public final boolean landed;
-		public final Vec3d landPos;
+		public final Vec3 landPos;
 
-		public StepResult(Vec3d pos, Vec3d vel, int remainingSmashTicks, boolean landed, Vec3d landPos) {
+		public StepResult(Vec3 pos, Vec3 vel, int remainingSmashTicks, boolean landed, Vec3 landPos) {
 			this.pos = pos;
 			this.vel = vel;
 			this.remainingSmashTicks = remainingSmashTicks;
@@ -77,23 +77,23 @@ public final class BadmintonPhysics {
 	}
 
 	/** 计算单 tick 速度更新：先叠加重力，再按二次方阻力衰减（数值钳位防止极高速反向震荡与 NaN 退化）。 */
-	public static Vec3d stepVelocity(Vec3d velocity, boolean smashPhase) {
+	public static Vec3 stepVelocity(Vec3 velocity, boolean smashPhase) {
 		if (velocity == null || !Double.isFinite(velocity.x) || !Double.isFinite(velocity.y) || !Double.isFinite(velocity.z)) {
-			return Vec3d.ZERO;
+			return Vec3.ZERO;
 		}
 		double k = smashPhase ? (QUADRATIC_DRAG * SMASH_DRAG_SCALE) : QUADRATIC_DRAG;
-		Vec3d withGravity = new Vec3d(velocity.x, velocity.y - GRAVITY, velocity.z);
+		Vec3 withGravity = new Vec3(velocity.x, velocity.y - GRAVITY, velocity.z);
 		double speed = withGravity.length();
 		if (speed < 1.0e-7 || !Double.isFinite(speed)) {
-			return Vec3d.ZERO;
+			return Vec3.ZERO;
 		}
 		// 半隐式阻尼：v / (1 + k * |v|) 保证任何极高初速都不会出现数值翻转
 		double damp = 1.0 / (1.0 + k * speed);
-		return withGravity.multiply(damp);
+		return withGravity.scale(damp);
 	}
 
 	/** 与实体运动严格一致的子步数量计算（<= 1.0e-6 时返回 0）。 */
-	public static int computeSubstepCount(Vec3d velocity) {
+	public static int computeSubstepCount(Vec3 velocity) {
 		if (velocity == null) {
 			return 0;
 		}
@@ -101,7 +101,7 @@ public final class BadmintonPhysics {
 		if (dist < 1.0e-6 || !Double.isFinite(dist)) {
 			return 0;
 		}
-		return MathHelper.clamp((int) Math.ceil(dist / MAX_STEP), 1, MAX_SUBSTEPS);
+		return Mth.clamp((int) Math.ceil(dist / MAX_STEP), 1, MAX_SUBSTEPS);
 	}
 
 	/**
@@ -110,31 +110,31 @@ public final class BadmintonPhysics {
 	 * 2) 调用 {@link #stepVelocity(Vec3d, boolean)} 更新速度；
 	 * 3) 按 {@link #computeSubstepCount(Vec3d)} 切分子步推进位置并精确插值 floorY 触地点。
 	 */
-	public static StepResult advanceSingleTick(Vec3d pos, Vec3d vel, boolean smashShot, int smashFlightTicks, double floorY) {
+	public static StepResult advanceSingleTick(Vec3 pos, Vec3 vel, boolean smashShot, int smashFlightTicks, double floorY) {
 		int nextSmashTicks = smashFlightTicks > 0 ? smashFlightTicks - 1 : 0;
 		boolean smashActive = smashShot && nextSmashTicks > 0;
-		Vec3d nextVel = stepVelocity(vel, smashActive);
+		Vec3 nextVel = stepVelocity(vel, smashActive);
 		int steps = computeSubstepCount(nextVel);
 		if (steps <= 0) {
 			boolean onFloor = pos.y <= floorY;
 			return new StepResult(pos, nextVel, nextSmashTicks, onFloor, onFloor ? pos : null);
 		}
-		Vec3d step = nextVel.multiply(1.0 / steps);
-		Vec3d cur = pos;
+		Vec3 step = nextVel.scale(1.0 / steps);
+		Vec3 cur = pos;
 		for (int i = 0; i < steps; i++) {
-			Vec3d prevSub = cur;
+			Vec3 prevSub = cur;
 			cur = cur.add(step);
 			if (cur.y <= floorY) {
 				double denom = prevSub.y - cur.y;
-				double alpha = denom > 1.0e-6 ? MathHelper.clamp((prevSub.y - floorY) / denom, 0.0, 1.0) : 1.0;
-				Vec3d exactLand = prevSub.lerp(cur, alpha);
+				double alpha = denom > 1.0e-6 ? Mth.clamp((prevSub.y - floorY) / denom, 0.0, 1.0) : 1.0;
+				Vec3 exactLand = prevSub.lerp(cur, alpha);
 				return new StepResult(exactLand, nextVel, nextSmashTicks, true, exactLand);
 			}
 		}
 		return new StepResult(cur, nextVel, nextSmashTicks, false, null);
 	}
 
-	public static Vec3d bounce(Vec3d velocity, Vec3d normal, Surface surface) {
+	public static Vec3 bounce(Vec3 velocity, Vec3 normal, Surface surface) {
 		double e;
 		double tangKeep;
 		switch (surface) {
@@ -152,14 +152,14 @@ public final class BadmintonPhysics {
 				tangKeep = 0.30;
 				break;
 		}
-		double vn = velocity.dotProduct(normal);
-		Vec3d normalVec = normal.multiply(vn);
-		Vec3d tangentVec = velocity.subtract(normalVec);
-		Vec3d outNormal = vn < 0.0 ? normal.multiply(-vn * e) : normalVec;
-		return tangentVec.multiply(tangKeep).add(outNormal);
+		double vn = velocity.dot(normal);
+		Vec3 normalVec = normal.scale(vn);
+		Vec3 tangentVec = velocity.subtract(normalVec);
+		Vec3 outNormal = vn < 0.0 ? normal.scale(-vn * e) : normalVec;
+		return tangentVec.scale(tangKeep).add(outNormal);
 	}
 
-	public static boolean isNearlyStill(Vec3d velocity) {
-		return velocity.lengthSquared() < 0.0004;
+	public static boolean isNearlyStill(Vec3 velocity) {
+		return velocity.lengthSqr() < 0.0004;
 	}
 }

@@ -1,18 +1,19 @@
 package io.github.hiroaaaa.ballsports.compat.maid.billiards;
 
+import io.github.hiroaaaa.ballsports.core.match.ParticipantNames;
 import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidSportsMovement;
 import io.github.hiroaaaa.ballsports.sport.billiards.item.BilliardsCueItem;
 import io.github.hiroaaaa.ballsports.sport.billiards.network.BilliardsMaidBridge;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.ai.brain.MemoryModuleType;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -55,10 +56,10 @@ public final class MaidBilliardsCompat implements BilliardsMaidBridge {
 	}
 
 	@Override
-	public List<NearbyMaidInfo> findNearbyTamedMaids(ServerWorld world,
+	public List<NearbyMaidInfo> findNearbyTamedMaids(ServerLevel world,
 													 BlockPos tablePos,
 													 double radius,
-													 PlayerEntity requester) {
+													 Player requester) {
 		if (!isAvailable()) {
 			return Collections.emptyList();
 		}
@@ -66,7 +67,7 @@ public final class MaidBilliardsCompat implements BilliardsMaidBridge {
 	}
 
 	@Override
-	public String resolveMaidName(ServerWorld world, UUID maidUuid) {
+	public String resolveMaidName(ServerLevel world, UUID maidUuid) {
 		if (!isAvailable()) {
 			return "";
 		}
@@ -74,7 +75,7 @@ public final class MaidBilliardsCompat implements BilliardsMaidBridge {
 	}
 
 	@Override
-	public MaidBindStatus checkMaidStatus(ServerWorld world, UUID maidUuid) {
+	public MaidBindStatus checkMaidStatus(ServerLevel world, UUID maidUuid) {
 		if (!isAvailable() || world == null || maidUuid == null) {
 			return MaidBindStatus.UNLOADED;
 		}
@@ -82,7 +83,7 @@ public final class MaidBilliardsCompat implements BilliardsMaidBridge {
 	}
 
 	@Override
-	public NearbyMaidInfo resolveBindableMaid(ServerWorld world, UUID maidUuid, PlayerEntity requester) {
+	public NearbyMaidInfo resolveBindableMaid(ServerLevel world, UUID maidUuid, Player requester) {
 		if (!isAvailable() || world == null || maidUuid == null) {
 			return null;
 		}
@@ -90,12 +91,12 @@ public final class MaidBilliardsCompat implements BilliardsMaidBridge {
 	}
 
 	@Override
-	public void controlBilliards(ServerWorld world, UUID uuid, BlockPos table) {
+	public void controlBilliards(ServerLevel world, UUID uuid, BlockPos table) {
 		this.scanner.control(world, uuid, table);
 	}
 
 	@Override
-	public void releaseMaidMovement(ServerWorld world, UUID maidUuid) {
+	public void releaseMaidMovement(ServerLevel world, UUID maidUuid) {
 		if (!isAvailable() || world == null || maidUuid == null) {
 			return;
 		}
@@ -113,7 +114,7 @@ public final class MaidBilliardsCompat implements BilliardsMaidBridge {
 	}
 
 	@Override
-	public void prepareMaidForSeat(ServerWorld world, UUID maidUuid) {
+	public void prepareMaidForSeat(ServerLevel world, UUID maidUuid) {
 		if (!isAvailable() || world == null || maidUuid == null) {
 			return;
 		}
@@ -121,59 +122,59 @@ public final class MaidBilliardsCompat implements BilliardsMaidBridge {
 	}
 
 	private static final class TlmScanner {
-		List<NearbyMaidInfo> findNearby(ServerWorld world, BlockPos tablePos, double radius, PlayerEntity requester) {
+		List<NearbyMaidInfo> findNearby(ServerLevel world, BlockPos tablePos, double radius, Player requester) {
 			if (world == null || tablePos == null || radius <= 0.0) {
 				return Collections.emptyList();
 			}
-			Vec3d center = Vec3d.ofCenter(tablePos);
-			Box box = new Box(
+			Vec3 center = Vec3.atCenterOf(tablePos);
+			AABB box = new AABB(
 					center.x - radius, center.y - 8.0, center.z - radius,
 					center.x + radius, center.y + 8.0, center.z + radius);
 			List<EntityMaid> maids = LoadedArea.entities(world, EntityMaid.class, box, maid -> {
-				if (maid == null || !maid.isAlive() || !maid.isTamed()) {
+				if (maid == null || !maid.isAlive() || !maid.isTame()) {
 					return false;
 				}
 				if (requester == null || requester.isCreative()) {
 					return true;
 				}
-				return requester.getUuid().equals(maid.getOwnerUuid());
+				return requester.getUUID().equals(MaidSportsMovement.ownerId(maid));
 			});
 			Collections.sort(maids, new Comparator<EntityMaid>() {
 				@Override
 				public int compare(EntityMaid a, EntityMaid b) {
-					return Double.compare(a.squaredDistanceTo(center), b.squaredDistanceTo(center));
+					return Double.compare(a.distanceToSqr(center), b.distanceToSqr(center));
 				}
 			});
 			List<NearbyMaidInfo> out = new ArrayList<NearbyMaidInfo>(maids.size());
 			for (int i = 0; i < maids.size(); i++) {
 				EntityMaid m = maids.get(i);
-				boolean cue = BilliardsCueItem.isCueStack(m.getMainHandStack())
-						|| BilliardsCueItem.isCueStack(m.getOffHandStack());
-				out.add(new NearbyMaidInfo(m.getUuid(), m.getDisplayName().getString(), cue));
+				boolean cue = BilliardsCueItem.isCueStack(m.getMainHandItem())
+						|| BilliardsCueItem.isCueStack(m.getOffhandItem());
+				out.add(new NearbyMaidInfo(m.getUUID(), ParticipantNames.snapshot(m), cue));
 			}
 			return out;
 		}
 
-		void control(ServerWorld world, UUID uuid, BlockPos table) {
+		void control(ServerLevel world, UUID uuid, BlockPos table) {
 			Entity entity = world.getEntity(uuid);
-			if (entity instanceof EntityMaid && entity.squaredDistanceTo(Vec3d.ofCenter(table)) <= 48 * 48) {
+			if (entity instanceof EntityMaid && entity.distanceToSqr(Vec3.atCenterOf(table)) <= 48 * 48) {
 				EntityMaid maid = (EntityMaid) entity;
 				if (MaidBilliardsBehavior.isValidState(maid)) MaidBilliardsBehavior.takeControl(maid);
 			}
 		}
 
-		String resolveName(ServerWorld world, UUID maidUuid) {
+		String resolveName(ServerLevel world, UUID maidUuid) {
 			if (world == null || maidUuid == null) {
 				return "";
 			}
 			Entity ent = world.getEntity(maidUuid);
-			if (ent instanceof EntityMaid && ent.isAlive() && ((EntityMaid) ent).isTamed()) {
-				return ent.getDisplayName().getString();
+			if (ent instanceof EntityMaid && ent.isAlive() && ((EntityMaid) ent).isTame()) {
+				return ParticipantNames.snapshot(ent);
 			}
 			return "";
 		}
 
-		MaidBindStatus checkStatus(ServerWorld world, UUID maidUuid) {
+		MaidBindStatus checkStatus(ServerLevel world, UUID maidUuid) {
 			Entity ent = world.getEntity(maidUuid);
 			if (ent == null) {
 				return MaidBindStatus.UNLOADED;
@@ -182,7 +183,7 @@ public final class MaidBilliardsCompat implements BilliardsMaidBridge {
 				return MaidBindStatus.INVALID_OR_DEAD;
 			}
 			EntityMaid maid = (EntityMaid) ent;
-			if (!maid.isAlive() || maid.isRemoved() || !maid.isTamed()) {
+			if (!maid.isAlive() || maid.isRemoved() || !maid.isTame()) {
 				return MaidBindStatus.INVALID_OR_DEAD;
 			}
 			if (!MaidSportsMovement.hasSportsTask(maid)) {
@@ -191,30 +192,30 @@ public final class MaidBilliardsCompat implements BilliardsMaidBridge {
 			return MaidBindStatus.VALID;
 		}
 
-		NearbyMaidInfo resolveBindable(ServerWorld world, UUID maidUuid, PlayerEntity requester) {
+		NearbyMaidInfo resolveBindable(ServerLevel world, UUID maidUuid, Player requester) {
 			Entity ent = world.getEntity(maidUuid);
 			if (!(ent instanceof EntityMaid)) {
 				return null;
 			}
 			EntityMaid maid = (EntityMaid) ent;
-			if (!maid.isAlive() || maid.isRemoved() || !maid.isTamed()) {
+			if (!maid.isAlive() || maid.isRemoved() || !maid.isTame()) {
 				return null;
 			}
-			if (requester != null && !requester.isCreative() && !requester.getUuid().equals(maid.getOwnerUuid())) {
+			if (requester != null && !requester.isCreative() && !requester.getUUID().equals(MaidSportsMovement.ownerId(maid))) {
 				return null;
 			}
-			boolean cue = BilliardsCueItem.isCueStack(maid.getMainHandStack())
-					|| BilliardsCueItem.isCueStack(maid.getOffHandStack());
-			return new NearbyMaidInfo(maid.getUuid(), maid.getDisplayName().getString(), cue);
+			boolean cue = BilliardsCueItem.isCueStack(maid.getMainHandItem())
+					|| BilliardsCueItem.isCueStack(maid.getOffhandItem());
+			return new NearbyMaidInfo(maid.getUUID(), ParticipantNames.snapshot(maid), cue);
 		}
 
-		void prepareForSeat(ServerWorld world, UUID maidUuid) {
+		void prepareForSeat(ServerLevel world, UUID maidUuid) {
 			Entity ent = world.getEntity(maidUuid);
 			if (ent instanceof EntityMaid) {
 				EntityMaid maid = (EntityMaid) ent;
 				maid.getNavigation().stop();
-				maid.getBrain().forget(MemoryModuleType.WALK_TARGET);
-				maid.getBrain().forget(MemoryModuleType.LOOK_TARGET);
+				maid.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
+				maid.getBrain().eraseMemory(MemoryModuleType.LOOK_TARGET);
 				if (maid.isMaidInSittingPose()) {
 					maid.setInSittingPose(false);
 				}
@@ -222,13 +223,13 @@ public final class MaidBilliardsCompat implements BilliardsMaidBridge {
 			}
 		}
 
-		void releaseMovement(ServerWorld world, UUID maidUuid) {
+		void releaseMovement(ServerLevel world, UUID maidUuid) {
 			Entity ent = world.getEntity(maidUuid);
 			if (ent instanceof EntityMaid) {
 				EntityMaid maid = (EntityMaid) ent;
 				maid.getNavigation().stop();
-				maid.getBrain().forget(MemoryModuleType.WALK_TARGET);
-				maid.getBrain().forget(MemoryModuleType.LOOK_TARGET);
+				maid.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
+				maid.getBrain().eraseMemory(MemoryModuleType.LOOK_TARGET);
 				if (maid.isMaidInSittingPose()) {
 					maid.setInSittingPose(false);
 				}

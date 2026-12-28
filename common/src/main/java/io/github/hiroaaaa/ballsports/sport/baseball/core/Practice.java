@@ -74,6 +74,7 @@ public final class Practice {
 		public Pitch prepare(V start, V goal, BaseballPitchType type, int tier, V axis, double depth) {
 			Flight flight = aim(goal.add(start.scale(-1)),type,speed(tier),tier==3);
 			pending = flight == null ? null : new Pitch(start,type,flight,trace(flight,axis,depth));
+			if (pending != null && pending.samples.isEmpty()) cancel();
 			return pending;
 		}
 

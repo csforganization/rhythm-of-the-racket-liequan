@@ -1,3 +1,0 @@
-accessWidener	v2	named
-extendable	method	net/minecraft/client/render/model/json/ModelOverrideList	<init>	()V
-accessible	method	net/minecraft/registry/entry/RegistryEntry$Reference	setRegistryKey	(Lnet/minecraft/registry/RegistryKey;)V

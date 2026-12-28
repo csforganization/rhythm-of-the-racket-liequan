@@ -6,24 +6,12 @@
 		"QLQ"
 	],
 	"key": {
-		"Q": {
-			"item": "minecraft:quartz_block"
-		},
-		"S": {
-			"item": "minecraft:sea_lantern"
-		},
-		"B": {
-			"item": "minecraft:blue_concrete"
-		},
-		"T": {
-			"item": "ballsports:pingpong_table"
-		},
-		"R": {
-			"item": "ballsports:scoreboard"
-		},
-		"L": {
-			"item": "minecraft:diamond_block"
-		}
+		"Q": "minecraft:quartz_block",
+		"S": "minecraft:sea_lantern",
+		"B": "minecraft:blue_concrete",
+		"T": "ballsports:pingpong_table",
+		"R": "ballsports:scoreboard",
+		"L": "minecraft:diamond_block"
 	},
 	"result": {
 		"id": "ballsports:pingpong_hall_builder"

@@ -3,12 +3,12 @@ package io.github.hiroaaaa.ballsports.xiangqi.world;
 import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
 import io.github.hiroaaaa.ballsports.core.util.HallPlacement;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongParlorBuilderItem;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.state.property.Properties;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 
 /**
  * 象棋牌屋建造卷轴（11×11×7）：
@@ -16,7 +16,7 @@ import net.minecraft.util.math.Direction;
  */
 public class XiangqiParlorBuilderItem extends MahjongParlorBuilderItem {
 
-    public XiangqiParlorBuilderItem(Settings settings) {
+    public XiangqiParlorBuilderItem(Properties settings) {
         super(settings);
     }
 
@@ -31,9 +31,9 @@ public class XiangqiParlorBuilderItem extends MahjongParlorBuilderItem {
     }
 
     @Override
-    protected void placeCenterTable(HallPlacement placement, ServerWorld world, BlockPos tableCenter, Direction forward) {
-        placement.set(tableCenter, ModBlocks.XIANGQI_TABLE.getDefaultState()
-                .with(Properties.HORIZONTAL_FACING, forward));
+    protected void placeCenterTable(HallPlacement placement, ServerLevel world, BlockPos tableCenter, Direction forward) {
+        placement.set(tableCenter, ModBlocks.XIANGQI_TABLE.defaultBlockState()
+                .setValue(BlockStateProperties.HORIZONTAL_FACING, forward));
         Block partBlock = ModBlocks.XIANGQI_TABLE_PART;
         if (partBlock != null) {
             for (int dx = -1; dx <= 1; dx++) {
@@ -41,10 +41,10 @@ public class XiangqiParlorBuilderItem extends MahjongParlorBuilderItem {
                     if (dx == 0 && dz == 0) {
                         continue;
                     }
-                    BlockState partState = partBlock.getDefaultState()
-                            .with(XiangqiTablePartBlock.DX, dx + 1)
-                            .with(XiangqiTablePartBlock.DZ, dz + 1);
-                    placement.set(tableCenter.add(dx, 0, dz), partState);
+                    BlockState partState = partBlock.defaultBlockState()
+                            .setValue(XiangqiTablePartBlock.DX, dx + 1)
+                            .setValue(XiangqiTablePartBlock.DZ, dz + 1);
+                    placement.set(tableCenter.offset(dx, 0, dz), partState);
                 }
             }
         }

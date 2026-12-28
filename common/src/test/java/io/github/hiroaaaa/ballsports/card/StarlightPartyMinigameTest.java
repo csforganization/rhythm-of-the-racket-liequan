@@ -6,6 +6,25 @@ import static io.github.hiroaaaa.ballsports.card.StarlightParty.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class StarlightPartyMinigameTest {
+    @Test void previousArenaSnapshotKeepsAllDynamicStateForInterpolation() {
+        PartyArena current=new PartyArena();
+        current.startGame(15,1,PartyArena.LASER,new Random(4),0,-1);
+        current.x[0]=123; current.ox[3]=-222; current.oz[3]=317;
+        current.kind[3]=2; current.angle=3590; current.jump[0]=8; current.charge=9;
+        PartyArena previous=new PartyArena();
+        previous.copyFrom(current);
+        current.x[0]=130; current.ox[3]=-210; current.angle=30;
+        current.jump[0]=7; current.charge=8;
+        assertEquals(PartyArena.LASER,previous.game);
+        assertEquals(123,previous.x[0]);
+        assertEquals(-222,previous.ox[3]);
+        assertEquals(317,previous.oz[3]);
+        assertEquals(2,previous.kind[3]);
+        assertEquals(3590,previous.angle);
+        assertEquals(8,previous.jump[0]);
+        assertEquals(9,previous.charge);
+    }
+
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(ints={1,2,3,4,5,6,7,8,9,10,11,12,13})
     void simulation(int round) {

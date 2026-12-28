@@ -1,18 +1,16 @@
 package io.github.hiroaaaa.ballsports.core.client;
 
-import io.github.hiroaaaa.ballsports.core.match.BallSportsMatchConfig;
-import io.github.hiroaaaa.ballsports.core.match.SportType;
-import io.github.hiroaaaa.ballsports.core.net.ModNetworking;
+import io.github.hiroaaaa.ballsports.core.config.BallSportsServerConfig;
 import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
 import io.github.hiroaaaa.ballsports.core.registry.ModItems;
 import io.github.hiroaaaa.ballsports.mahjong.client.MahjongGlobalSettingsScreen;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.widget.ButtonWidget;
-import net.minecraft.item.ItemStack;
-import net.minecraft.text.OrderedText;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.network.chat.Component;
+import net.minecraft.ChatFormatting;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -22,7 +20,7 @@ import java.util.function.Supplier;
  * 球类运动 Mod 主设置菜单（Ctrl+] 或 Forge 模组列表「配置」入口）：
  * <ul>
  *   <li>「运动设置」：从 {@link SportSettingsRegistry} 动态加载各运动的二级专属菜单入口；</li>
- *   <li>「通用设置」：仅保留跨运动全局 HUD 与模组级通用选项；</li>
+ *   <li>「客户端设置」只保存个人偏好，服务端授权后另行显示全服设置入口；</li>
  *   <li>自适配屏幕缩放（GUI Scale 2/3/4），保证底部「完成」按钮始终完整居于面板内且不贴边裁切。</li>
  * </ul>
  */
@@ -45,16 +43,15 @@ public class BallSportsSettingsScreen extends Screen {
 	private int cardBottom;
 	private int visibleSportRows;
 
-	private ButtonWidget tabSportsBtn;
-	private ButtonWidget tabGeneralBtn;
-	private ButtonWidget scrollUpBtn;
-	private ButtonWidget scrollDownBtn;
-	private ButtonWidget staminaHudToggleBtn;
-	private ButtonWidget pingPongTrailToggleBtn;
-	private ButtonWidget pingPongHitParticlesToggleBtn;
-	private ButtonWidget mahjongVfxToggleBtn;
-	private ButtonWidget mahjongVoiceToggleBtn;
-	private ButtonWidget disableMaidGuiToggleBtn;
+	private Button tabSportsBtn;
+	private Button tabGeneralBtn;
+	private Button scrollUpBtn;
+	private Button scrollDownBtn;
+	private final List<Button> generalButtons = new ArrayList<Button>();
+	private final List<String> generalKeys = new ArrayList<String>();
+	private final List<java.util.function.BooleanSupplier> generalValues = new ArrayList<java.util.function.BooleanSupplier>();
+	private Button serverSettingsBtn;
+	private int generalRowHeight;
 
 	private final List<SportRowButton> sportRows = new ArrayList<SportRowButton>();
 	private static volatile java.util.function.Function<Screen, Screen> billiardsSettingsOpener;
@@ -76,12 +73,12 @@ public class BallSportsSettingsScreen extends Screen {
 		final String summaryKey;
 		final int accentColor;
 		final Supplier<ItemStack> iconSupplier;
-		final ButtonWidget openBtn;
+		final Button openBtn;
 		int rowY;
 		boolean visible;
 
 		SportRowButton(String entryButtonKey, String summaryKey, int accentColor,
-					   Supplier<ItemStack> iconSupplier, ButtonWidget openBtn) {
+					   Supplier<ItemStack> iconSupplier, Button openBtn) {
 			this.entryButtonKey = entryButtonKey;
 			this.summaryKey = summaryKey;
 			this.accentColor = accentColor;
@@ -91,7 +88,7 @@ public class BallSportsSettingsScreen extends Screen {
 	}
 
 	public BallSportsSettingsScreen(Screen parent) {
-		super(Text.translatable("gui.ballsports.settings.title"));
+		super(Component.translatable("gui.ballsports.settings.title"));
 		this.parent = parent;
 	}
 
@@ -99,7 +96,7 @@ public class BallSportsSettingsScreen extends Screen {
 	protected void init() {
 		this.sportRows.clear();
 
-		this.panelW = Math.min(316, Math.max(252, this.width - 16));
+		this.panelW = Math.min(390, Math.max(252, this.width - 16));
 		this.panelH = Math.min(268, Math.max(206, this.height - 10));
 		this.panelLeft = (this.width - this.panelW) / 2;
 		this.panelTop = Math.max(5, (this.height - this.panelH) / 2);
@@ -109,41 +106,41 @@ public class BallSportsSettingsScreen extends Screen {
 		this.visibleSportRows = Math.max(2, (this.cardBottom - this.cardTop - 8) / SPORT_ROW_H);
 
 		int tabW = (this.panelW - 30) / 2;
-		this.tabSportsBtn = this.addDrawableChild(ButtonWidget.builder(
-						Text.translatable("gui.ballsports.settings.tab.sports"), b -> {
+		this.tabSportsBtn = this.addRenderableWidget(Button.builder(
+						Component.translatable("gui.ballsports.settings.tab.sports"), b -> {
 							this.activeTab = TAB_SPORTS;
 							refreshLabels();
 						})
-				.dimensions(this.panelLeft + 12, this.panelTop + 23, tabW, 18).build());
-		this.tabGeneralBtn = this.addDrawableChild(ButtonWidget.builder(
-						Text.translatable("gui.ballsports.settings.tab.general"), b -> {
+				.bounds(this.panelLeft + 12, this.panelTop + 23, tabW, 18).build());
+		this.tabGeneralBtn = this.addRenderableWidget(Button.builder(
+						Component.translatable("gui.ballsports.settings.tab.general"), b -> {
 							this.activeTab = TAB_GENERAL;
 							refreshLabels();
 						})
-				.dimensions(this.panelLeft + 18 + tabW, this.panelTop + 23, tabW, 18).build());
+				.bounds(this.panelLeft + 18 + tabW, this.panelTop + 23, tabW, 18).build());
 
 		List<SportSettingsEntry> entries = SportSettingsRegistry.allEntries();
 		for (int i = 0; i < entries.size(); i++) {
 			final SportSettingsEntry entry = entries.get(i);
-			ButtonWidget openBtn = this.addDrawableChild(ButtonWidget.builder(
-							Text.translatable("gui.ballsports.settings.open_sport_menu"), b -> {
-								if (this.client != null) {
-									this.client.setScreen(new SportSettingsScreen(this, entry));
+			Button openBtn = this.addRenderableWidget(Button.builder(
+							Component.translatable("gui.ballsports.settings.open_sport_menu"), b -> {
+								if (this.minecraft != null) {
+									this.minecraft.gui.setScreen(new SportSettingsScreen(this, entry));
 								}
 							})
-					.dimensions(this.panelLeft + this.panelW - 96, this.cardTop + 8, 76, 20).build());
+					.bounds(this.panelLeft + this.panelW - 96, this.cardTop + 8, 76, 20).build());
 			this.sportRows.add(new SportRowButton(
 					entry.entryButtonKey, entry.summaryKey, entry.accentColor, entry.iconSupplier, openBtn));
 		}
 
 		// 在运动设置列表中与乒乓球、羽毛球并列接入「麻将 / Mahjong」全局设置入口
-		ButtonWidget mahjongOpenBtn = this.addDrawableChild(ButtonWidget.builder(
-						Text.translatable("gui.ballsports.settings.open_sport_menu"), b -> {
-							if (this.client != null) {
-								this.client.setScreen(new MahjongGlobalSettingsScreen(this));
+		Button mahjongOpenBtn = this.addRenderableWidget(Button.builder(
+						Component.translatable("gui.ballsports.settings.open_sport_menu"), b -> {
+							if (this.minecraft != null) {
+								this.minecraft.gui.setScreen(new MahjongGlobalSettingsScreen(this));
 							}
 						})
-				.dimensions(this.panelLeft + this.panelW - 96, this.cardTop + 8, 76, 20).build());
+				.bounds(this.panelLeft + this.panelW - 96, this.cardTop + 8, 76, 20).build());
 		this.sportRows.add(new SportRowButton(
 				"gui.ballsports.settings.sport_entry.mahjong",
 				"gui.ballsports.settings.sport_summary.mahjong",
@@ -153,13 +150,13 @@ public class BallSportsSettingsScreen extends Screen {
 						: ItemStack.EMPTY,
 				mahjongOpenBtn));
 
-		ButtonWidget billiardsOpenBtn = this.addDrawableChild(ButtonWidget.builder(
-						Text.translatable("gui.ballsports.settings.open_sport_menu"), b -> {
-							if (this.client != null && billiardsSettingsOpener != null) {
-								this.client.setScreen(billiardsSettingsOpener.apply(this));
+		Button billiardsOpenBtn = this.addRenderableWidget(Button.builder(
+						Component.translatable("gui.ballsports.settings.open_sport_menu"), b -> {
+							if (this.minecraft != null && billiardsSettingsOpener != null) {
+								this.minecraft.gui.setScreen(billiardsSettingsOpener.apply(this));
 							}
 						})
-				.dimensions(this.panelLeft + this.panelW - 96, this.cardTop + 8, 76, 20).build());
+				.bounds(this.panelLeft + this.panelW - 96, this.cardTop + 8, 76, 20).build());
 		this.sportRows.add(new SportRowButton(
 				"gui.ballsports.settings.sport_entry.billiards",
 				"gui.ballsports.settings.sport_summary.billiards",
@@ -169,59 +166,52 @@ public class BallSportsSettingsScreen extends Screen {
 						: ItemStack.EMPTY,
 				billiardsOpenBtn));
 
-		ButtonWidget baseball = this.addDrawableChild(ButtonWidget.builder(
-				Text.translatable("gui.ballsports.settings.open_sport_menu"), button -> {
-					if (client != null && baseballOpener != null) client.setScreen(baseballOpener.apply(this));
-				}).dimensions(panelLeft + panelW - 96, cardTop + 8, 76, 20).build());
+		Button baseball = this.addRenderableWidget(Button.builder(
+				Component.translatable("gui.ballsports.settings.open_sport_menu"), button -> {
+					if (minecraft != null && baseballOpener != null) minecraft.gui.setScreen(baseballOpener.apply(this));
+				}).bounds(panelLeft + panelW - 96, cardTop + 8, 76, 20).build());
 		sportRows.add(new SportRowButton("gui.ballsports.settings.sport_entry.baseball",
 				"gui.ballsports.settings.sport_summary.baseball", 0xFF67E8FF,
 				() -> baseballIcon == null ? ItemStack.EMPTY : baseballIcon.get(), baseball));
 
-		this.staminaHudToggleBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> {
-			BallSportsClientSettings.toggleShowStaminaHud();
-			refreshLabels();
-		}).dimensions(this.panelLeft + this.panelW - 122, this.cardTop + 6, 102, 18).build());
+		generalButtons.clear();
+		generalKeys.clear();
+		generalValues.clear();
+		addGeneral("focus_hud", BallSportsClientSettings::isFocusHud, BallSportsClientSettings::toggleFocusHud);
+		addGeneral("stamina_hud", BallSportsClientSettings::isShowStaminaHud, BallSportsClientSettings::toggleShowStaminaHud);
+		addGeneral("pingpong_ball_trail", BallSportsClientSettings::isPingPongBallTrailEnabled, BallSportsClientSettings::togglePingPongBallTrail);
+		addGeneral("pingpong_hit_particles", BallSportsClientSettings::isPingPongHitParticlesEnabled, BallSportsClientSettings::togglePingPongHitParticles);
+		addGeneral("mahjong_vfx", BallSportsClientSettings::isMahjongParticleEffectsEnabled, BallSportsClientSettings::toggleMahjongParticleEffects);
+		addGeneral("mahjong_voice", BallSportsClientSettings::isMahjongVoiceEnabled, BallSportsClientSettings::toggleMahjongVoiceEnabled);
+		serverSettingsBtn = addRenderableWidget(Button.builder(
+				Component.translatable("gui.ballsports.settings.tab.server").withStyle(ChatFormatting.GOLD), b -> {
+					if (BallSportsServerConfig.canClientViewServerConfig()) minecraft.gui.setScreen(new ServerSettingsScreen(this));
+				}).bounds(panelLeft, panelTop + 23, tabW, 18).build());
 
-		this.pingPongTrailToggleBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> {
-			BallSportsClientSettings.togglePingPongBallTrail();
-			refreshLabels();
-		}).dimensions(this.panelLeft + this.panelW - 122, this.cardTop + 27, 102, 18).build());
-
-		this.pingPongHitParticlesToggleBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> {
-			BallSportsClientSettings.togglePingPongHitParticles();
-			refreshLabels();
-		}).dimensions(this.panelLeft + this.panelW - 122, this.cardTop + 48, 102, 18).build());
-
-		this.mahjongVfxToggleBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> {
-			BallSportsClientSettings.toggleMahjongParticleEffects();
-			refreshLabels();
-		}).dimensions(this.panelLeft + this.panelW - 122, this.cardTop + 69, 102, 18).build());
-
-		this.mahjongVoiceToggleBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> {
-			BallSportsClientSettings.toggleMahjongVoiceEnabled();
-			refreshLabels();
-		}).dimensions(this.panelLeft + this.panelW - 122, this.cardTop + 90, 102, 18).build());
-
-		this.disableMaidGuiToggleBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> {
-			ModNetworking.sendGlobalMatchRule(
-					SportType.PINGPONG,
-					BallSportsMatchConfig.RULE_DISABLE_MAID_GUI_DURING_MATCH,
-					true, 1);
-		}).dimensions(this.panelLeft + this.panelW - 122, this.cardTop + 111, 102, 18).build());
-
-		this.scrollUpBtn = this.addDrawableChild(ButtonWidget.builder(Text.literal("▲"), b -> {
+		this.scrollUpBtn = this.addRenderableWidget(Button.builder(Component.literal("▲"), b -> {
 			this.scrollOffset = Math.max(0, this.scrollOffset - 1);
 			refreshLabels();
-		}).dimensions(this.panelLeft + this.panelW - 44, this.panelTop + this.panelH - 24, 18, 18).build());
-		this.scrollDownBtn = this.addDrawableChild(ButtonWidget.builder(Text.literal("▼"), b -> {
+		}).bounds(this.panelLeft + this.panelW - 44, this.panelTop + this.panelH - 24, 18, 18).build());
+		this.scrollDownBtn = this.addRenderableWidget(Button.builder(Component.literal("▼"), b -> {
 			this.scrollOffset = Math.min(this.maxScroll, this.scrollOffset + 1);
 			refreshLabels();
-		}).dimensions(this.panelLeft + this.panelW - 24, this.panelTop + this.panelH - 24, 18, 18).build());
+		}).bounds(this.panelLeft + this.panelW - 24, this.panelTop + this.panelH - 24, 18, 18).build());
 
-		this.addDrawableChild(ButtonWidget.builder(Text.translatable("gui.done"), b -> close())
-				.dimensions(this.panelLeft + this.panelW / 2 - 55, this.panelTop + this.panelH - 24, 110, 18).build());
+		this.addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> onClose())
+				.bounds(this.panelLeft + this.panelW / 2 - 55, this.panelTop + this.panelH - 24, 110, 18).build());
 
 		refreshLabels();
+	}
+
+	private Button addGeneral(String key, java.util.function.BooleanSupplier value, Runnable toggle) {
+		Button button = this.addRenderableWidget(Button.builder(Component.empty(), b -> {
+			toggle.run();
+			refreshLabels();
+		}).bounds(panelLeft + panelW - 96, cardTop, 76, 18).build());
+		generalKeys.add(key);
+		generalValues.add(value);
+		generalButtons.add(button);
+		return button;
 	}
 
 	public void refreshFromSync() {
@@ -255,23 +245,27 @@ public class BallSportsSettingsScreen extends Screen {
 			}
 		}
 
-		this.staminaHudToggleBtn.visible = !showSports;
-		this.staminaHudToggleBtn.setMessage(onOffBadge(BallSportsClientSettings.isShowStaminaHud()));
-		this.pingPongTrailToggleBtn.visible = !showSports;
-		this.pingPongTrailToggleBtn.setMessage(onOffBadge(BallSportsClientSettings.isPingPongBallTrailEnabled()));
-		this.pingPongHitParticlesToggleBtn.visible = !showSports;
-		this.pingPongHitParticlesToggleBtn.setMessage(onOffBadge(BallSportsClientSettings.isPingPongHitParticlesEnabled()));
-		this.mahjongVfxToggleBtn.visible = !showSports;
-		this.mahjongVfxToggleBtn.setMessage(onOffBadge(BallSportsClientSettings.isMahjongParticleEffectsEnabled()));
-		this.mahjongVoiceToggleBtn.visible = !showSports;
-		this.mahjongVoiceToggleBtn.setMessage(onOffBadge(BallSportsClientSettings.isMahjongVoiceEnabled()));
-		this.disableMaidGuiToggleBtn.visible = !showSports;
-		this.disableMaidGuiToggleBtn.setMessage(onOffBadge(BallSportsMatchConfig.isDisableMaidGuiDuringMatch()));
+		serverSettingsBtn.visible = BallSportsServerConfig.canClientViewServerConfig();
+		int tabs = serverSettingsBtn.visible ? 3 : 2;
+		int tabW = (panelW - 24 - (tabs - 1) * 6) / tabs;
+		tabSportsBtn.setWidth(tabW);
+		tabGeneralBtn.setWidth(tabW);
+		tabGeneralBtn.setX(panelLeft + 18 + tabW);
+		serverSettingsBtn.setX(panelLeft + 24 + 2 * tabW);
+		serverSettingsBtn.setWidth(tabW);
+		generalRowHeight = Math.min(21, (cardBottom - cardTop - 4) / generalButtons.size());
+		for (int i = 0; i < generalButtons.size(); i++) {
+			Button button = generalButtons.get(i);
+			button.visible = !showSports;
+			if (!button.visible) continue;
+			button.setY(cardTop + 2 + i * generalRowHeight);
+			button.setMessage(onOffBadge(generalValues.get(i).getAsBoolean()));
+		}
 	}
 
-	private static Text onOffBadge(boolean on) {
-		return Text.translatable(on ? "hud.ballsports.short.on" : "hud.ballsports.short.off")
-				.formatted(on ? Formatting.GREEN : Formatting.RED);
+	private static Component onOffBadge(boolean on) {
+		return Component.translatable(on ? "hud.ballsports.short.on" : "hud.ballsports.short.off")
+				.withStyle(on ? ChatFormatting.GREEN : ChatFormatting.RED);
 	}
 
 	@Override
@@ -292,23 +286,23 @@ public class BallSportsSettingsScreen extends Screen {
 	}
 
 	@Override
-	public void close() {
-		if (this.client != null) {
-			this.client.setScreen(this.parent);
+	public void onClose() {
+		if (this.minecraft != null) {
+			this.minecraft.gui.setScreen(this.parent);
 		}
 	}
 
 	@Override
-	public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
-		super.renderBackground(context, mouseX, mouseY, delta);
+	public void extractBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+		super.extractBackground(context, mouseX, mouseY, delta);
 		int left = this.panelLeft;
 		int top = this.panelTop;
 
 		context.fill(left, top, left + this.panelW, top + this.panelH, 0xEE161922);
-		context.drawBorder(left, top, this.panelW, this.panelH, 0xFF4F5A6E);
+		context.outline(left, top, this.panelW, this.panelH, 0xFF4F5A6E);
 
 		context.fill(left + 12, this.cardTop, left + this.panelW - 12, this.cardBottom, 0xCC11151E);
-		context.drawBorder(left + 12, this.cardTop, this.panelW - 24, this.cardBottom - this.cardTop, 0xFF394254);
+		context.outline(left + 12, this.cardTop, this.panelW - 24, this.cardBottom - this.cardTop, 0xFF394254);
 
 		if (this.activeTab == TAB_SPORTS) {
 			for (int i = 0; i < this.sportRows.size(); i++) {
@@ -321,32 +315,44 @@ public class BallSportsSettingsScreen extends Screen {
 				int bg = hover ? 0x552B3548 : 0x331D2432;
 				context.fill(left + 16, row.rowY, left + this.panelW - 16, row.rowY + 30, bg);
 				context.fill(left + 16, row.rowY, left + 19, row.rowY + 30, row.accentColor);
-				context.drawBorder(left + 16, row.rowY, this.panelW - 32, 30, 0x664A5568);
+				context.outline(left + 16, row.rowY, this.panelW - 32, 30, 0x664A5568);
 			}
 		} else {
-			int[] rowYs = new int[] {
-					this.cardTop + 6,
-					this.cardTop + 27,
-					this.cardTop + 48,
-					this.cardTop + 69,
-					this.cardTop + 90,
-					this.cardTop + 111
-			};
-			for (int i = 0; i < rowYs.length; i++) {
-				int ry = rowYs[i];
+			for (Button button : generalButtons) {
+				if (!button.visible) continue;
+				int ry = button.getY();
 				boolean hover = mouseX >= left + 16 && mouseX <= left + this.panelW - 16
-						&& mouseY >= ry - 2 && mouseY <= ry + 18;
-				context.fill(left + 16, ry - 2, left + this.panelW - 16, ry + 18, hover ? 0x552B3548 : 0x331D2432);
+						&& mouseY >= ry && mouseY < ry + 18;
+				context.fill(left + 16, ry, left + this.panelW - 16, ry + 18, hover ? 0x552B3548 : 0x331D2432);
 			}
 		}
 	}
 
+	private void rowText(GuiGraphicsExtractor context, Component line, int x, int y, int available,
+						 int mouseX, int mouseY) {
+		int length = font.width(line);
+		if (length <= available) {
+			context.text(font, line, x, y, 0xFFFFFFFF);
+			return;
+		}
+		// Keep translated descriptions out of the adjacent button, even at high GUI scale.
+		String abbreviated = font.plainSubstrByWidth(line.getString(), available - font.width("…") - 2) + "…";
+		context.text(font, Component.literal(abbreviated).setStyle(line.getStyle()), x, y, 0xFFFFFFFF);
+		if (mouseX >= x && mouseX < x + available && mouseY >= y - 1 && mouseY < y + font.lineHeight + 2) {
+			context.setTooltipForNextFrame(font, font.split(line, Math.min(235, width - 38)), mouseX, mouseY);
+		}
+	}
+
 	@Override
-	public void render(DrawContext context, int mouseX, int mouseY, float delta) {
-		super.render(context, mouseX, mouseY, delta);
+	public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+		super.extractRenderState(context, mouseX, mouseY, delta);
 		int left = this.panelLeft;
 		int top = this.panelTop;
-		context.drawCenteredTextWithShadow(this.textRenderer, this.title, left + this.panelW / 2, top + 8, 0xFFFFFF);
+		context.text(font, title, left + 13, top + 8, 0xFFFFFFFF);
+		String role = minecraft.player == null ? "local" : serverSettingsBtn.visible ? "op" : "player";
+		Component badge = Component.translatable("gui.ballsports.settings.role." + role);
+		context.text(font, badge, left + panelW - 13 - font.width(badge), top + 8,
+				serverSettingsBtn.visible ? 0xFFFFD479 : 0xFF97DCE7);
 
 		if (this.activeTab == TAB_SPORTS) {
 			for (int i = 0; i < this.sportRows.size(); i++) {
@@ -356,78 +362,40 @@ public class BallSportsSettingsScreen extends Screen {
 				}
 				ItemStack icon = row.iconSupplier.get();
 				if (icon != null && !icon.isEmpty()) {
-					context.drawItem(icon, left + 24, row.rowY + 7);
+					context.item(icon, left + 24, row.rowY + 7);
 				}
-				context.drawTextWithShadow(this.textRenderer,
-						Text.translatable(row.entryButtonKey).formatted(Formatting.BOLD),
-						left + 44, row.rowY + 5, 0xFFFFFF);
-				context.drawTextWithShadow(this.textRenderer,
-						Text.translatable(row.summaryKey).formatted(Formatting.GRAY),
-						left + 44, row.rowY + 17, 0xFFFFFF);
+				int x = left + 44;
+				int space = row.openBtn.getX() - x - 5;
+				rowText(context, Component.translatable(row.entryButtonKey).withStyle(ChatFormatting.BOLD),
+						x, row.rowY + 5, space, mouseX, mouseY);
+				rowText(context, Component.translatable(row.summaryKey).withStyle(ChatFormatting.GRAY),
+						x, row.rowY + 17, space, mouseX, mouseY);
 			}
 		} else {
-			int ry = this.cardTop + 6;
-			context.drawTextWithShadow(this.textRenderer,
-					Text.translatable("gui.ballsports.settings.label.stamina_hud"), left + 22, ry + 5, 0xFFE6ECF5);
-			int ry2 = this.cardTop + 27;
-			context.drawTextWithShadow(this.textRenderer,
-					Text.translatable("gui.ballsports.settings.label.pingpong_ball_trail"), left + 22, ry2 + 5, 0xFFE6ECF5);
-			int ry3 = this.cardTop + 48;
-			context.drawTextWithShadow(this.textRenderer,
-					Text.translatable("gui.ballsports.settings.label.pingpong_hit_particles"), left + 22, ry3 + 5, 0xFFE6ECF5);
-			int ry4 = this.cardTop + 69;
-			context.drawTextWithShadow(this.textRenderer,
-					Text.translatable("gui.ballsports.settings.label.mahjong_vfx"), left + 22, ry4 + 5, 0xFFE6ECF5);
-			int ry5 = this.cardTop + 90;
-			context.drawTextWithShadow(this.textRenderer,
-					Text.translatable("gui.ballsports.settings.label.mahjong_voice"), left + 22, ry5 + 5, 0xFFE6ECF5);
-			int ry6 = this.cardTop + 111;
-			context.drawTextWithShadow(this.textRenderer,
-					Text.translatable("gui.ballsports.settings.label.disable_maid_gui"), left + 22, ry6 + 5, 0xFFE6ECF5);
-			int noteY = this.cardTop + 134;
-			List<OrderedText> note1 = this.textRenderer.wrapLines(
-					Text.translatable("gui.ballsports.settings.note.general_isolation").formatted(Formatting.GRAY),
+			int noteY = cardTop + 2;
+			for (int i = 0; i < generalButtons.size(); i++) {
+				Button button = generalButtons.get(i);
+				if (!button.visible) continue;
+				String key = generalKeys.get(i);
+				Component label = Component.translatable("gui.ballsports.settings.label." + key);
+				int y = button.getY();
+				rowText(context, label, left + 22, y + 5, button.getX() - left - 27, mouseX, mouseY);
+				if (mouseX >= left + 22 && mouseX < Math.min(button.getX(), left + 22 + font.width(label))
+						&& mouseY >= y && mouseY < y + 18) {
+					Component tip = label.copy().withStyle(ChatFormatting.GOLD).append("\n")
+							.append(Component.translatable("gui.ballsports.settings.tip." + key).withStyle(ChatFormatting.WHITE));
+					context.setTooltipForNextFrame(font, font.split(tip, Math.min(220, width - 38)), mouseX, mouseY);
+				}
+				noteY = y + generalRowHeight + 2;
+			}
+			List<FormattedCharSequence> note1 = this.font.split(
+					Component.translatable("gui.ballsports.settings.note.general_isolation").withStyle(ChatFormatting.GRAY),
 					this.panelW - 38);
 			for (int i = 0; i < note1.size(); i++) {
 				int ly = noteY + i * 11;
 				if (ly + 10 <= this.cardBottom - 2) {
-					context.drawTextWithShadow(this.textRenderer, note1.get(i), left + 20, ly, 0xFFFFFF);
+					context.text(this.font, note1.get(i), left + 20, ly, 0xFFFFFFFF);
 				}
-			}
-		}
-
-		drawRowTooltip(context, mouseX, mouseY);
-	}
-
-	private void drawRowTooltip(DrawContext context, int mouseX, int mouseY) {
-		if (mouseX < this.panelLeft + 16 || mouseX > this.panelLeft + this.panelW - 16
-				|| mouseY < this.cardTop || mouseY > this.cardBottom) {
-			return;
-		}
-		if (this.activeTab == TAB_GENERAL) {
-			int ry = this.cardTop + 6;
-			int ry2 = this.cardTop + 27;
-			int ry3 = this.cardTop + 48;
-			int ry4 = this.cardTop + 69;
-			int ry5 = this.cardTop + 90;
-			int ry6 = this.cardTop + 111;
-			String tipKey = null;
-			if (mouseY >= ry - 2 && mouseY <= ry + 18) {
-				tipKey = "gui.ballsports.settings.tip.stamina_hud";
-			} else if (mouseY >= ry2 - 2 && mouseY <= ry2 + 18) {
-				tipKey = "gui.ballsports.settings.tip.pingpong_ball_trail";
-			} else if (mouseY >= ry3 - 2 && mouseY <= ry3 + 18) {
-				tipKey = "gui.ballsports.settings.tip.pingpong_hit_particles";
-			} else if (mouseY >= ry4 - 2 && mouseY <= ry4 + 18) {
-				tipKey = "gui.ballsports.settings.tip.mahjong_vfx";
-			} else if (mouseY >= ry5 - 2 && mouseY <= ry5 + 18) {
-				tipKey = "gui.ballsports.settings.tip.mahjong_voice";
-			} else if (mouseY >= ry6 - 2 && mouseY <= ry6 + 18) {
-				tipKey = "gui.ballsports.settings.tip.disable_maid_gui";
-			}
-			if (tipKey != null) {
-				List<OrderedText> lines = this.textRenderer.wrapLines(Text.translatable(tipKey), 195);
-				context.drawOrderedTooltip(this.textRenderer, lines, mouseX, mouseY);
 			}
 		}
 	}

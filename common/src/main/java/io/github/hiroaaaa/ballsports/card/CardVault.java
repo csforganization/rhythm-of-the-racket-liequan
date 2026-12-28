@@ -1,11 +1,12 @@
 package io.github.hiroaaaa.ballsports.card;
 
+import net.minecraft.core.UUIDUtil;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.nbt.NbtList;
-import net.minecraft.nbt.NbtElement;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
 
 /** Single denomination. The table retains the exact component-bearing benchmark. */
 public final class CardVault {
@@ -68,7 +69,8 @@ public final class CardVault {
         return result;
     }
 
-    static boolean safe(String id, boolean modified) {
+    /** Only the original plain commodities may earn additional rewards from non-human opponents. */
+    static boolean eligibleForAiReward(String id, boolean modified) {
         if (modified || !id.startsWith("minecraft:")) return false;
         switch (id.substring(10)) {
             case "emerald": case "diamond": case "gold_ingot": case "iron_ingot":
@@ -86,12 +88,16 @@ public final class CardVault {
 
     /** Match capped losses first. Only a net loss by the maids may fund additional wins. */
     Map<UUID,Integer> finish(UUID[] owners,int[] net,int multiplier,int absent,CardBindings budget,long now) {
+        return finish(owners,net,multiplier,absent,budget,now,32);
+    }
+
+    Map<UUID,Integer> finish(UUID[] owners,int[] net,int multiplier,int absent,CardBindings budget,long now,int stackLimit) {
         if (!playing || multiplier<1 || multiplier>8) throw new IllegalStateException();
         int[] capped=new int[net.length];
         int humanNet=0,wins=0,losses=0;
         for (int i=0;i<net.length;i++) if (owners[i]!=null) {
             humanNet+=net[i]*multiplier;
-            capped[i]=Integer.signum(net[i])*exposure(Math.abs(net[i]),multiplier);
+            capped[i]=Integer.signum(net[i])*Math.min(stackLimit,exposure(Math.abs(net[i]),multiplier));
             wins+=Math.max(0,capped[i]);
             losses+=Math.max(0,-capped[i]);
             if (amount(owners[i])+capped[i]<0) throw new IllegalStateException("Unfunded card loss");
@@ -157,25 +163,25 @@ public final class CardVault {
         return removed == null ? 0 : removed;
     }
 
-    void write(NbtCompound tag) {
-        NbtList list = new NbtList();
+    void write(CompoundTag tag) {
+        ListTag list = new ListTag();
         deposits.forEach((id, count) -> {
-            NbtCompound entry = new NbtCompound();
-            entry.putUuid("owner", id);
+            CompoundTag entry = new CompoundTag();
+            entry.store("owner", UUIDUtil.CODEC, id);
             entry.putInt("amount", count);
             list.add(entry);
         });
         tag.put("vault", list);
     }
 
-    void read(NbtCompound tag) {
+    void read(CompoundTag tag) {
         refund();
-        NbtList list = tag.getList("vault", NbtElement.COMPOUND_TYPE);
+        ListTag list = tag.getListOrEmpty("vault");
         for (int i = 0; i < list.size(); i++) {
-            NbtCompound entry = list.getCompound(i);
-            int amount=entry.getInt("amount");
-            if (entry.containsUuid("owner") && amount>0 && amount<=16384 && size()<8)
-                deposits.put(entry.getUuid("owner"),amount);
+            CompoundTag entry = list.getCompoundOrEmpty(i);
+            int amount=entry.getIntOr("amount", 0);
+            if (entry.read("owner", UUIDUtil.CODEC).isPresent() && amount>0 && amount<=16384 && size()<8)
+                deposits.put(entry.read("owner", UUIDUtil.CODEC).orElse(null),amount);
         }
     }
 }

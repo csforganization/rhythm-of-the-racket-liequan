@@ -2,7 +2,7 @@ package io.github.hiroaaaa.ballsports.compat.maid;
 
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import io.github.hiroaaaa.ballsports.core.util.SeatGeometry;
-import net.minecraft.entity.Entity;
+import net.minecraft.world.entity.Entity;
 import java.util.function.ToDoubleFunction;
 
 public final class MaidSeatHeight {
@@ -21,8 +21,8 @@ public final class MaidSeatHeight {
     }
 
     public static double scale(EntityMaid maid) {
-        double scale = maid.getHeight() / maid.getType().getHeight();
-        if (maid.getWorld().isClient) scale = Math.min(scale, modelScale.applyAsDouble(maid.getModelId()));
+        double scale = maid.getBbHeight() / maid.getType().getHeight();
+        if (maid.level().isClientSide()) scale = Math.min(scale, modelScale.applyAsDouble(maid.getModelId()));
         return scale;
     }
 }

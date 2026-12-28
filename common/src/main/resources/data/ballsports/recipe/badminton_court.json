@@ -6,15 +6,9 @@
 		"GWG"
 	],
 	"key": {
-		"G": {
-			"item": "ballsports:green_court_floor"
-		},
-		"W": {
-			"item": "ballsports:white_court_floor"
-		},
-		"S": {
-			"item": "minecraft:string"
-		}
+		"G": "ballsports:green_court_floor",
+		"W": "ballsports:white_court_floor",
+		"S": "minecraft:string"
 	},
 	"result": {
 		"id": "ballsports:badminton_court",

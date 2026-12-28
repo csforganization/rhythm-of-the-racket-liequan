@@ -21,7 +21,7 @@ import io.github.hiroaaaa.ballsports.mahjong.core.wagering.WageringSeatRole;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongMaidBridge;
 import io.github.hiroaaaa.ballsports.mahjong.world.TableAnimState;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableLayout;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.core.BlockPos;
 
 import java.util.ArrayList;
 import java.util.Arrays;

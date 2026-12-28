@@ -1,10 +1,33 @@
 package io.github.hiroaaaa.ballsports.core.match;
 
+import io.github.hiroaaaa.ballsports.core.config.BallSportsServerConfig;
+import io.netty.buffer.Unpooled;
+import net.minecraft.network.FriendlyByteBuf;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class ScoreboardMatchModeTest {
+	@Test
+	void skipsDisabledGamesAndStopsEvenWhenAllAreDisabled() {
+		FriendlyByteBuf policy = new FriendlyByteBuf(Unpooled.buffer());
+		try {
+			policy.writeVarInt(0).writeVarInt(2);
+			policy.writeUtf("pingpong").writeUtf("badminton");
+			BallSportsServerConfig.readFromBuf(policy);
+			assertEquals(SportType.BILLIARDS, ScoreboardMatchMode.nextSport(SportType.PINGPONG));
+			assertEquals(SportType.BILLIARDS, ScoreboardMatchMode.nextSport(SportType.VOLLEYBALL));
+			policy.writeVarInt(0).writeVarInt(1).writeUtf("*");
+			BallSportsServerConfig.readFromBuf(policy);
+			assertEquals(SportType.VOLLEYBALL, ScoreboardMatchMode.nextSport(SportType.VOLLEYBALL));
+		} finally {
+			policy.clear();
+			policy.writeVarInt(0).writeVarInt(0);
+			BallSportsServerConfig.readFromBuf(policy);
+			policy.release();
+		}
+	}
+
 	@Test
 	void repeatedlySwitchesFromNoRulesToBilliardsAndBack() {
 		SportType sport = SportType.PINGPONG;

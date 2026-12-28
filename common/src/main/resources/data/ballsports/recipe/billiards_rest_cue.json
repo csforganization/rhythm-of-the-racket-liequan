@@ -7,15 +7,9 @@
 		"W  "
 	],
 	"key": {
-		"G": {
-			"item": "minecraft:gold_ingot"
-		},
-		"S": {
-			"item": "minecraft:stick"
-		},
-		"W": {
-			"item": "minecraft:dark_oak_planks"
-		}
+		"G": "minecraft:gold_ingot",
+		"S": "minecraft:stick",
+		"W": "minecraft:dark_oak_planks"
 	},
 	"result": {
 		"id": "ballsports:billiards_rest_cue",

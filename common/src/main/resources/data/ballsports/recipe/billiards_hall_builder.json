@@ -7,21 +7,11 @@
 		"GGG"
 	],
 	"key": {
-		"D": {
-			"item": "minecraft:dark_oak_planks"
-		},
-		"L": {
-			"item": "minecraft:lantern"
-		},
-		"S": {
-			"item": "minecraft:stone_bricks"
-		},
-		"T": {
-			"item": "ballsports:billiards_table"
-		},
-		"G": {
-			"item": "minecraft:green_wool"
-		}
+		"D": "minecraft:dark_oak_planks",
+		"L": "minecraft:lantern",
+		"S": "minecraft:stone_bricks",
+		"T": "ballsports:billiards_table",
+		"G": "minecraft:green_wool"
 	},
 	"result": {
 		"id": "ballsports:billiards_hall_builder",

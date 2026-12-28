@@ -1,11 +1,20 @@
 package io.github.hiroaaaa.ballsports.sport.billiards.item;
 
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.tooltip.TooltipType;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
+import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlock;
+import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTablePartBlock;
+import io.github.hiroaaaa.ballsports.sport.billiards.block.SnookerTablePartBlock;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.item.component.TooltipDisplay;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.ChatFormatting;
 
 import java.util.List;
 
@@ -14,7 +23,7 @@ import java.util.List;
  */
 public class BilliardsCueItem extends Item {
 
-	public BilliardsCueItem(Settings settings) {
+	public BilliardsCueItem(Properties settings) {
 		super(settings);
 	}
 
@@ -27,12 +36,12 @@ public class BilliardsCueItem extends Item {
 	}
 
 	public static boolean isHoldingCue(LivingEntity entity) {
-		return entity != null && isCueStack(entity.getMainHandStack());
+		return entity != null && isCueStack(entity.getMainHandItem());
 	}
 
 	public static boolean isUsingRestCue(LivingEntity entity) {
 		return entity != null
-				&& (isRestCueStack(entity.getMainHandStack()) || isRestCueStack(entity.getOffHandStack()));
+				&& (isRestCueStack(entity.getMainHandItem()) || isRestCueStack(entity.getOffhandItem()));
 	}
 
 	public boolean isRestCue() {
@@ -52,8 +61,24 @@ public class BilliardsCueItem extends Item {
 	}
 
 	@Override
-	public void appendTooltip(ItemStack stack, TooltipContext context, List<Text> tooltip, TooltipType type) {
-		tooltip.add(Text.translatable("item.ballsports.billiards_cue.tip1").formatted(Formatting.AQUA));
-		tooltip.add(Text.translatable("item.ballsports.billiards_cue.tip2").formatted(Formatting.GRAY));
+	public InteractionResult useOn(UseOnContext context) {
+		Player player = context.getPlayer();
+		if (player == null || !player.isSecondaryUseActive()) return InteractionResult.PASS;
+		BlockPos pos = context.getClickedPos();
+		BlockState state = context.getLevel().getBlockState(pos);
+		if (state.getBlock() instanceof BilliardsTablePartBlock) {
+			pos = BilliardsTablePartBlock.centerPosOf(pos, state);
+		} else if (state.getBlock() instanceof SnookerTablePartBlock) {
+			pos = SnookerTablePartBlock.centerPosOf(pos, state);
+		} else if (!(state.getBlock() instanceof BilliardsTableBlock)) {
+			return InteractionResult.PASS;
+		}
+		return BilliardsTableBlock.handleInteraction(context.getLevel(), pos, player);
+	}
+
+	@Override
+	public void appendHoverText(ItemStack stack, TooltipContext context, TooltipDisplay display, java.util.function.Consumer<Component> tooltip, TooltipFlag type) {
+		tooltip.accept(Component.translatable("item.ballsports.billiards_cue.tip1").withStyle(ChatFormatting.AQUA));
+		tooltip.accept(Component.translatable("item.ballsports.billiards_cue.tip2").withStyle(ChatFormatting.GRAY));
 	}
 }

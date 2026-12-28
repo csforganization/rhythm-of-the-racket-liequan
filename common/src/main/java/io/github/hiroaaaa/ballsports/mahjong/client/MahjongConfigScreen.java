@@ -1,7 +1,9 @@
 package io.github.hiroaaaa.ballsports.mahjong.client;
 
+import io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera;
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongMode;
 import io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings;
+import io.github.hiroaaaa.ballsports.core.config.BallSportsServerConfig;
 import io.github.hiroaaaa.ballsports.core.match.BallSportsMatchConfig;
 import io.github.hiroaaaa.ballsports.core.match.SportType;
 import io.github.hiroaaaa.ballsports.core.net.ModNetworking;
@@ -11,13 +13,13 @@ import io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongRuleSettings;
 import io.github.hiroaaaa.ballsports.mahjong.network.C2SMahjongActionPacket;
 import io.github.hiroaaaa.ballsports.mahjong.network.MahjongClientView;
 import io.github.hiroaaaa.ballsports.mahjong.network.MahjongNetwork;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.widget.ButtonWidget;
-import net.minecraft.client.gui.widget.ClickableWidget;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.network.chat.Component;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -51,14 +53,14 @@ public class MahjongConfigScreen extends Screen {
 
     private final List<ScrollWidgetItem> scrollItems = new ArrayList<ScrollWidgetItem>();
     private final List<SectionLabel> sectionLabels = new ArrayList<SectionLabel>();
-    private ButtonWidget forceEndBtn;
+    private Button forceEndBtn;
 
     private static final class ScrollWidgetItem {
-        final ClickableWidget widget;
+        final AbstractWidget widget;
         final int contentY;
         final int height;
 
-        ScrollWidgetItem(ClickableWidget widget, int contentY, int height) {
+        ScrollWidgetItem(AbstractWidget widget, int contentY, int height) {
             this.widget = widget;
             this.contentY = contentY;
             this.height = height;
@@ -76,17 +78,26 @@ public class MahjongConfigScreen extends Screen {
     }
 
     public MahjongConfigScreen(BlockPos tablePos) {
-        super(Text.translatable("screen.ballsports.mahjong.config_title"));
+        super(Component.translatable("screen.ballsports.mahjong.config_title"));
         this.tablePos = tablePos;
     }
 
     @Override
-    public boolean shouldPause() {
+    public boolean keyPressed(net.minecraft.client.input.KeyEvent event) {
+        if (TableTopDownCamera.isMenuKey(event)) {
+            onClose();
+            return true;
+        }
+        return super.keyPressed(event);
+    }
+
+    @Override
+    public boolean isPauseScreen() {
         return false;
     }
 
     @Override
-    public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void extractBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
         // 保持背景透亮，直接可见 3D 自动麻将桌
     }
 
@@ -101,6 +112,10 @@ public class MahjongConfigScreen extends Screen {
             refreshForceEndLabel();
         }
         MahjongClientView view = MahjongNetwork.getClientView(tablePos);
+        if (view == null) {
+            onClose();
+            return;
+        }
         String sig = signatureOf(view);
         if (!sig.equals(lastSignature)) {
             rebuild(view);
@@ -129,6 +144,7 @@ public class MahjongConfigScreen extends Screen {
             .append(view.getAnimState().name()).append('|')
             .append(BallSportsClientSettings.isMahjongParticleEffectsEnabled()).append('|')
             .append(BallSportsClientSettings.isMahjongVoiceEnabled()).append('|')
+            .append(BallSportsServerConfig.canClientViewServerConfig()).append('|')
             .append(BallSportsMatchConfig.isDisableMaidGuiDuringMatch());
         for (int s = 0; s < 4; s++) {
             sb.append(view.isSeatOccupied(s)).append(':').append(view.getSeatName(s));
@@ -185,7 +201,7 @@ public class MahjongConfigScreen extends Screen {
     }
 
     private void rebuild(MahjongClientView view) {
-        this.clearChildren();
+        this.clearWidgets();
         this.scrollItems.clear();
         this.sectionLabels.clear();
         this.lastSignature = signatureOf(view);
@@ -205,7 +221,9 @@ public class MahjongConfigScreen extends Screen {
         boolean canEditRule = (view.getPhase() == GamePhase.INIT
             || view.getPhase() == GamePhase.AGARI
             || view.getPhase() == GamePhase.RYUKYOKU);
-        boolean canControl = (view.getSeatedHumanCount() == 0) || (view.getViewerSeat() >= 0);
+        boolean operator = minecraft != null && minecraft.player != null
+            && minecraft.player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER);
+        boolean canControl = operator || view.getSeatedHumanCount() == 0 || view.getViewerSeat() >= 0;
 
         int innerLeft = this.panelLeft + 14;
         int colGap = 8;
@@ -219,8 +237,8 @@ public class MahjongConfigScreen extends Screen {
         this.sectionLabels.add(new SectionLabel("gui.ballsports.mahjong.section.rules", y));
         y += 12;
 
-        ButtonWidget ruleBtn = addScrollWidget(ButtonWidget.builder(
-            Text.translatable("button.ballsports.mahjong.rule", Text.translatable(ruleKey(view.getRuleId()))),
+        Button ruleBtn = addScrollWidget(Button.builder(
+            Component.translatable("button.ballsports.mahjong.rule", Component.translatable(ruleKey(view.getRuleId()))),
             b -> sendRulePacket(
                 view,
                 nextRule(view.getRuleId()),
@@ -234,12 +252,12 @@ public class MahjongConfigScreen extends Screen {
                 view.getAiActionSpeedPercent(),
                 view.isWageringEnabled()
             )
-        ).dimensions(innerLeft, 0, colW, 20).build(), y, 20);
+        ).bounds(innerLeft, 0, colW, 20).build(), y, 20);
         ruleBtn.active = canEditRule;
 
         if ("hk".equals(view.getRuleId())) {
-            ButtonWidget hkBtn = addScrollWidget(ButtonWidget.builder(
-                Text.translatable("button.ballsports.mahjong.hk_min_fan", view.getHkMinFan()),
+            Button hkBtn = addScrollWidget(Button.builder(
+                Component.translatable("button.ballsports.mahjong.hk_min_fan", view.getHkMinFan()),
                 b -> sendRulePacket(
                     view,
                     view.getRuleId(),
@@ -253,11 +271,11 @@ public class MahjongConfigScreen extends Screen {
                     view.getAiActionSpeedPercent(),
                     view.isWageringEnabled()
                 )
-            ).dimensions(rightX, 0, colW, 20).build(), y, 20);
+            ).bounds(rightX, 0, colW, 20).build(), y, 20);
             hkBtn.active = canEditRule;
         } else if ("sichuan".equals(view.getRuleId())) {
-            ButtonWidget scExchangeBtn = addScrollWidget(ButtonWidget.builder(
-                Text.translatable(view.isSichuanExchangeTiles()
+            Button scExchangeBtn = addScrollWidget(Button.builder(
+                Component.translatable(view.isSichuanExchangeTiles()
                     ? "button.ballsports.mahjong.sc_exchange_on"
                     : "button.ballsports.mahjong.sc_exchange_off"),
                 b -> sendRulePacket(
@@ -273,11 +291,11 @@ public class MahjongConfigScreen extends Screen {
                     view.getAiActionSpeedPercent(),
                     view.isWageringEnabled()
                 )
-            ).dimensions(rightX, 0, colW, 20).build(), y, 20);
+            ).bounds(rightX, 0, colW, 20).build(), y, 20);
             scExchangeBtn.active = canEditRule;
         } else if ("guobiao".equals(view.getRuleId())) {
-            ButtonWidget mcrEightBtn = addScrollWidget(ButtonWidget.builder(
-                Text.translatable(view.isMcrEightFanMinimum()
+            Button mcrEightBtn = addScrollWidget(Button.builder(
+                Component.translatable(view.isMcrEightFanMinimum()
                     ? "button.ballsports.mahjong.mcr_eight_fan_on"
                     : "button.ballsports.mahjong.mcr_eight_fan_off"),
                 b -> sendRulePacket(
@@ -294,19 +312,19 @@ public class MahjongConfigScreen extends Screen {
                     view.getScoreMultiplierPercent(),
                     !view.isMcrEightFanMinimum()
                 )
-            ).dimensions(rightX, 0, colW, 20).build(), y, 20);
+            ).bounds(rightX, 0, colW, 20).build(), y, 20);
             mcrEightBtn.active = canEditRule;
         } else {
-            ButtonWidget stdInfoBtn = addScrollWidget(ButtonWidget.builder(
-                Text.translatable("gui.ballsports.mahjong.rule_badge.riichi"),
+            Button stdInfoBtn = addScrollWidget(Button.builder(
+                Component.translatable("gui.ballsports.mahjong.rule_badge.riichi"),
                 b -> {}
-            ).dimensions(rightX, 0, colW, 20).build(), y, 20);
+            ).bounds(rightX, 0, colW, 20).build(), y, 20);
             stdInfoBtn.active = false;
         }
         y += 23;
 
-        addScrollWidget(ButtonWidget.builder(
-            Text.translatable(view.getDealerRuleOrdinal() == 0
+        addScrollWidget(Button.builder(
+            Component.translatable(view.getDealerRuleOrdinal() == 0
                 ? "button.ballsports.mahjong.dealer_dice"
                 : "button.ballsports.mahjong.dealer_winner"),
             b -> sendRulePacket(
@@ -322,10 +340,10 @@ public class MahjongConfigScreen extends Screen {
                 view.getAiActionSpeedPercent(),
                 view.isWageringEnabled()
             )
-        ).dimensions(innerLeft, 0, colW, 20).build(), y, 20);
+        ).bounds(innerLeft, 0, colW, 20).build(), y, 20);
 
-        addScrollWidget(ButtonWidget.builder(
-            Text.translatable(view.isAllowTenpaiChange()
+        addScrollWidget(Button.builder(
+            Component.translatable(view.isAllowTenpaiChange()
                 ? "button.ballsports.mahjong.tenpai_free"
                 : "button.ballsports.mahjong.tenpai_lock"),
             b -> sendRulePacket(
@@ -341,11 +359,11 @@ public class MahjongConfigScreen extends Screen {
                 view.getAiActionSpeedPercent(),
                 view.isWageringEnabled()
             )
-        ).dimensions(rightX, 0, colW, 20).build(), y, 20);
+        ).bounds(rightX, 0, colW, 20).build(), y, 20);
         y += 23;
 
-        ButtonWidget scoreMultBtn = addScrollWidget(ButtonWidget.builder(
-            Text.translatable("button.ballsports.mahjong.score_multiplier",
+        Button scoreMultBtn = addScrollWidget(Button.builder(
+            Component.translatable("button.ballsports.mahjong.score_multiplier",
                 MahjongRuleSettings.formatScoreMultiplier(view.getScoreMultiplierPercent())),
             b -> sendRulePacket(
                 view.getRuleId(),
@@ -361,11 +379,11 @@ public class MahjongConfigScreen extends Screen {
                 MahjongRuleSettings.nextScoreMultiplierPercent(view.getScoreMultiplierPercent()),
                 view.isMcrEightFanMinimum()
             )
-        ).dimensions(innerLeft, 0, colW, 20).build(), y, 20);
+        ).bounds(innerLeft, 0, colW, 20).build(), y, 20);
         scoreMultBtn.active = canEditRule;
 
-        ButtonWidget wageringBtn = addScrollWidget(ButtonWidget.builder(
-            Text.translatable(view.isWageringEnabled()
+        Button wageringBtn = addScrollWidget(Button.builder(
+            Component.translatable(view.isWageringEnabled()
                 ? "button.ballsports.mahjong.wagering_on"
                 : "button.ballsports.mahjong.wagering_off"),
             b -> sendRulePacket(
@@ -381,7 +399,7 @@ public class MahjongConfigScreen extends Screen {
                 view.getAiActionSpeedPercent(),
                 !view.isWageringEnabled()
             )
-        ).dimensions(rightX, 0, colW, 20).build(), y, 20);
+        ).bounds(rightX, 0, colW, 20).build(), y, 20);
         wageringBtn.active = canEditRule && !view.isWageringMatchActive();
         y += 25;
 
@@ -389,8 +407,8 @@ public class MahjongConfigScreen extends Screen {
         this.sectionLabels.add(new SectionLabel("gui.ballsports.mahjong.section.ai_table", y));
         y += 12;
 
-        addScrollWidget(ButtonWidget.builder(
-            Text.translatable("button.ballsports.mahjong.ai_difficulty", view.getAiDifficulty()),
+        addScrollWidget(Button.builder(
+            Component.translatable("button.ballsports.mahjong.ai_difficulty", view.getAiDifficulty()),
             b -> sendRulePacket(
                 view,
                 view.getRuleId(),
@@ -404,12 +422,12 @@ public class MahjongConfigScreen extends Screen {
                 view.getAiActionSpeedPercent(),
                 view.isWageringEnabled()
             )
-        ).dimensions(innerLeft, 0, colW, 20).build(), y, 20);
+        ).bounds(innerLeft, 0, colW, 20).build(), y, 20);
 
         int speedPct = view.getAiActionSpeedPercent();
         int stepBtnW = 20;
         int midBtnW = colW - stepBtnW * 2 - 4;
-        ButtonWidget minusSpeedBtn = addScrollWidget(ButtonWidget.builder(Text.literal("-"), b ->
+        Button minusSpeedBtn = addScrollWidget(Button.builder(Component.literal("-"), b ->
             sendRulePacket(
                 view,
                 view.getRuleId(),
@@ -424,11 +442,11 @@ public class MahjongConfigScreen extends Screen {
                     speedPct - MahjongRuleSettings.AI_ACTION_SPEED_STEP_PERCENT),
                 view.isWageringEnabled()
             )
-        ).dimensions(rightX, 0, stepBtnW, 20).build(), y, 20);
+        ).bounds(rightX, 0, stepBtnW, 20).build(), y, 20);
         minusSpeedBtn.active = speedPct > MahjongRuleSettings.MIN_AI_ACTION_SPEED_PERCENT;
 
-        addScrollWidget(ButtonWidget.builder(
-            Text.translatable("button.ballsports.mahjong.ai_speed_short", speedPct),
+        addScrollWidget(Button.builder(
+            Component.translatable("button.ballsports.mahjong.ai_speed_short", speedPct),
             b -> sendRulePacket(
                 view,
                 view.getRuleId(),
@@ -442,9 +460,9 @@ public class MahjongConfigScreen extends Screen {
                 nextAiSpeedPercent(speedPct),
                 view.isWageringEnabled()
             )
-        ).dimensions(rightX + stepBtnW + 2, 0, midBtnW, 20).build(), y, 20);
+        ).bounds(rightX + stepBtnW + 2, 0, midBtnW, 20).build(), y, 20);
 
-        ButtonWidget plusSpeedBtn = addScrollWidget(ButtonWidget.builder(Text.literal("+"), b ->
+        Button plusSpeedBtn = addScrollWidget(Button.builder(Component.literal("+"), b ->
             sendRulePacket(
                 view,
                 view.getRuleId(),
@@ -459,12 +477,12 @@ public class MahjongConfigScreen extends Screen {
                     speedPct + MahjongRuleSettings.AI_ACTION_SPEED_STEP_PERCENT),
                 view.isWageringEnabled()
             )
-        ).dimensions(rightX + stepBtnW + 4 + midBtnW, 0, stepBtnW, 20).build(), y, 20);
+        ).bounds(rightX + stepBtnW + 4 + midBtnW, 0, stepBtnW, 20).build(), y, 20);
         plusSpeedBtn.active = speedPct < MahjongRuleSettings.MAX_AI_ACTION_SPEED_PERCENT;
         y += 23;
 
-        addScrollWidget(ButtonWidget.builder(
-            Text.translatable(view.isHideHandsFromSpectators()
+        addScrollWidget(Button.builder(
+            Component.translatable(view.isHideHandsFromSpectators()
                 ? "button.ballsports.mahjong.hide_spectator_on"
                 : "button.ballsports.mahjong.hide_spectator_off"),
             b -> sendRulePacket(
@@ -480,11 +498,11 @@ public class MahjongConfigScreen extends Screen {
                 view.getAiActionSpeedPercent(),
                 view.isWageringEnabled()
             )
-        ).dimensions(innerLeft, 0, maidAvail ? colW : fullW, 20).build(), y, 20);
+        ).bounds(innerLeft, 0, maidAvail ? colW : fullW, 20).build(), y, 20);
 
         if (maidAvail) {
-            addScrollWidget(ButtonWidget.builder(
-                Text.translatable(view.isMuteMaidVoice()
+            addScrollWidget(Button.builder(
+                Component.translatable(view.isMuteMaidVoice()
                     ? "button.ballsports.mahjong.maid_voice_off"
                     : "button.ballsports.mahjong.maid_voice_on"),
                 b -> sendRulePacket(
@@ -500,18 +518,18 @@ public class MahjongConfigScreen extends Screen {
                     view.getAiActionSpeedPercent(),
                     view.isWageringEnabled()
                 )
-            ).dimensions(rightX, 0, colW, 20).build(), y, 20);
+            ).bounds(rightX, 0, colW, 20).build(), y, 20);
             y += 23;
 
-            addScrollWidget(ButtonWidget.builder(
-                Text.translatable("button.ballsports.mahjong.invite_maids"),
+            addScrollWidget(Button.builder(
+                Component.translatable("button.ballsports.mahjong.invite_maids"),
                 b -> MahjongNetwork.sendToServer(C2SMahjongActionPacket.inviteMaids(tablePos))
-            ).dimensions(innerLeft, 0, colW, 20).build(), y, 20).active = canControl;
+            ).bounds(innerLeft, 0, colW, 20).build(), y, 20).active = canControl;
 
-            addScrollWidget(ButtonWidget.builder(
-                Text.translatable("button.ballsports.mahjong.dismiss_maids"),
+            addScrollWidget(Button.builder(
+                Component.translatable("button.ballsports.mahjong.dismiss_maids"),
                 b -> MahjongNetwork.sendToServer(C2SMahjongActionPacket.dismissMaids(tablePos))
-            ).dimensions(rightX, 0, colW, 20).build(), y, 20).active = canControl;
+            ).bounds(rightX, 0, colW, 20).build(), y, 20).active = canControl;
         }
         y += 25;
 
@@ -519,37 +537,39 @@ public class MahjongConfigScreen extends Screen {
         this.sectionLabels.add(new SectionLabel("gui.ballsports.mahjong.section.av_exp", y));
         y += 12;
 
-        addScrollWidget(ButtonWidget.builder(
-            Text.translatable(BallSportsClientSettings.isMahjongParticleEffectsEnabled()
+        addScrollWidget(Button.builder(
+            Component.translatable(BallSportsClientSettings.isMahjongParticleEffectsEnabled()
                 ? "button.ballsports.mahjong.vfx_on"
                 : "button.ballsports.mahjong.vfx_off"),
             b -> {
                 BallSportsClientSettings.toggleMahjongParticleEffects();
                 rebuild(MahjongNetwork.getClientView(tablePos));
             }
-        ).dimensions(innerLeft, 0, colW, 20).build(), y, 20);
+        ).bounds(innerLeft, 0, colW, 20).build(), y, 20);
 
-        addScrollWidget(ButtonWidget.builder(
-            Text.translatable(BallSportsClientSettings.isMahjongVoiceEnabled()
+        addScrollWidget(Button.builder(
+            Component.translatable(BallSportsClientSettings.isMahjongVoiceEnabled()
                 ? "button.ballsports.mahjong.voice_on"
                 : "button.ballsports.mahjong.voice_off"),
             b -> {
                 BallSportsClientSettings.toggleMahjongVoiceEnabled();
                 rebuild(MahjongNetwork.getClientView(tablePos));
             }
-        ).dimensions(rightX, 0, colW, 20).build(), y, 20);
+        ).bounds(rightX, 0, colW, 20).build(), y, 20);
         y += 23;
 
-        addScrollWidget(ButtonWidget.builder(
-            Text.translatable(BallSportsMatchConfig.isDisableMaidGuiDuringMatch()
-                ? "button.ballsports.mahjong.maid_gui_off"
-                : "button.ballsports.mahjong.maid_gui_on"),
-            b -> ModNetworking.sendGlobalMatchRule(
-                SportType.PINGPONG,
-                BallSportsMatchConfig.RULE_DISABLE_MAID_GUI_DURING_MATCH,
-                true, 1)
-        ).dimensions(innerLeft, 0, fullW, 20).build(), y, 20);
-        y += 24;
+        if (maidAvail && BallSportsServerConfig.canClientViewServerConfig()) {
+            addScrollWidget(Button.builder(
+                Component.translatable(BallSportsMatchConfig.isDisableMaidGuiDuringMatch()
+                    ? "button.ballsports.mahjong.maid_gui_off"
+                    : "button.ballsports.mahjong.maid_gui_on"),
+                b -> ModNetworking.sendGlobalMatchRule(
+                    SportType.PINGPONG,
+                    BallSportsMatchConfig.RULE_DISABLE_MAID_GUI_DURING_MATCH,
+                    true, 1)
+            ).bounds(innerLeft, 0, fullW, 20).build(), y, 20);
+            y += 24;
+        }
 
         this.totalContentH = y;
         applyScrollLayout();
@@ -559,22 +579,22 @@ public class MahjongConfigScreen extends Screen {
         int footerRow2Y = this.panelTop + this.panelH - 26;
 
         if (view.getViewerSeat() < 0) {
-            this.addDrawableChild(ButtonWidget.builder(
-                Text.translatable("button.ballsports.mahjong.sit"),
+            this.addRenderableWidget(Button.builder(
+                Component.translatable("button.ballsports.mahjong.sit"),
                 b -> MahjongNetwork.sendToServer(C2SMahjongActionPacket.sit(tablePos))
-            ).dimensions(innerLeft, footerRow1Y, colW, 20).build());
+            ).bounds(innerLeft, footerRow1Y, colW, 20).build());
         } else {
-            this.addDrawableChild(ButtonWidget.builder(
-                Text.translatable("button.ballsports.mahjong.leave"),
+            this.addRenderableWidget(Button.builder(
+                Component.translatable("button.ballsports.mahjong.leave"),
                 b -> {
                     MahjongNetwork.sendToServer(C2SMahjongActionPacket.leave(tablePos));
-                    close();
+                    onClose();
                 }
-            ).dimensions(innerLeft, footerRow1Y, colW, 20).build());
+            ).bounds(innerLeft, footerRow1Y, colW, 20).build());
         }
 
-        ButtonWidget startBtn = ButtonWidget.builder(
-            Text.translatable(view.getPhase() == GamePhase.INIT
+        Button startBtn = Button.builder(
+            Component.translatable(view.getPhase() == GamePhase.INIT
                 ? (view.isAllFourMaids()
                     ? "button.ballsports.mahjong.start_all_maids"
                     : "button.ballsports.mahjong.start")
@@ -585,19 +605,19 @@ public class MahjongConfigScreen extends Screen {
                 } else {
                     MahjongNetwork.sendToServer(C2SMahjongActionPacket.restartGame(tablePos));
                 }
-                close();
+                onClose();
             }
-        ).dimensions(rightX, footerRow1Y, colW, 20).build();
+        ).bounds(rightX, footerRow1Y, colW, 20).build();
         startBtn.active = canEditRule && !view.getAnimState().isAnimatingStart() && view.canStartMatch() && canControl;
-        this.addDrawableChild(startBtn);
+        this.addRenderableWidget(startBtn);
 
         int gap3 = 6;
         int btnW3 = (fullW - gap3 * 2) / 3;
         int midX3 = innerLeft + btnW3 + gap3;
         int rightX3 = midX3 + btnW3 + gap3;
 
-        this.addDrawableChild(ButtonWidget.builder(
-            Text.translatable("button.ballsports.mahjong.apply_close"),
+        this.addRenderableWidget(Button.builder(
+            Component.translatable("button.ballsports.mahjong.apply_close"),
             b -> {
                 sendRulePacket(
                     view,
@@ -612,35 +632,35 @@ public class MahjongConfigScreen extends Screen {
                     view.getAiActionSpeedPercent(),
                     view.isWageringEnabled()
                 );
-                close();
+                onClose();
             }
-        ).dimensions(innerLeft, footerRow2Y, btnW3, 20).build());
+        ).bounds(innerLeft, footerRow2Y, btnW3, 20).build());
 
-        this.forceEndBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> {
+        this.forceEndBtn = this.addRenderableWidget(Button.builder(Component.empty(), b -> {
             if (forceEndConfirm.press(System.currentTimeMillis())) {
                 MahjongNetwork.sendToServer(C2SMahjongActionPacket.forceEndRound(tablePos));
                 refreshForceEndLabel();
             } else {
-                if (client != null && client.player != null) {
-                    client.player.sendMessage(Text.translatable("button.ballsports.mahjong.force_end_confirm_hint"), true);
+                if (minecraft != null && minecraft.player != null) {
+                    minecraft.player.sendOverlayMessage(Component.translatable("button.ballsports.mahjong.force_end_confirm_hint"));
                 }
                 refreshForceEndLabel();
             }
-        }).dimensions(midX3, footerRow2Y, btnW3, 20).build());
-        this.forceEndBtn.active = (view.getPhase() != GamePhase.INIT) && canControl;
+        }).bounds(midX3, footerRow2Y, btnW3, 20).build());
+        this.forceEndBtn.active = (view.getPhase() != GamePhase.INIT || view.isWageringMatchActive()) && canControl;
         if (!this.forceEndBtn.active) {
             forceEndConfirm.reset();
         }
         refreshForceEndLabel();
 
-        this.addDrawableChild(ButtonWidget.builder(
-            Text.translatable("button.ballsports.mahjong.close_popup"),
-            b -> close()
-        ).dimensions(rightX3, footerRow2Y, btnW3, 20).build());
+        this.addRenderableWidget(Button.builder(
+            Component.translatable("button.ballsports.mahjong.close_popup"),
+            b -> onClose()
+        ).bounds(rightX3, footerRow2Y, btnW3, 20).build());
     }
 
-    private <T extends ClickableWidget> T addScrollWidget(T widget, int contentY, int height) {
-        this.addDrawableChild(widget);
+    private <T extends AbstractWidget> T addScrollWidget(T widget, int contentY, int height) {
+        this.addRenderableWidget(widget);
         this.scrollItems.add(new ScrollWidgetItem(widget, contentY, height));
         return widget;
     }
@@ -669,13 +689,13 @@ public class MahjongConfigScreen extends Screen {
         }
         if (forceEndConfirm.isArmed(System.currentTimeMillis())) {
             this.forceEndBtn.setMessage(
-                Text.translatable("button.ballsports.mahjong.force_end_confirm").formatted(Formatting.RED));
+                Component.translatable("button.ballsports.mahjong.force_end_confirm").withStyle(ChatFormatting.RED));
         } else if (!this.forceEndBtn.active) {
             this.forceEndBtn.setMessage(
-                Text.translatable("button.ballsports.mahjong.force_end").formatted(Formatting.DARK_GRAY));
+                Component.translatable("button.ballsports.mahjong.force_end").withStyle(ChatFormatting.DARK_GRAY));
         } else {
             this.forceEndBtn.setMessage(
-                Text.translatable("button.ballsports.mahjong.force_end").formatted(Formatting.GOLD));
+                Component.translatable("button.ballsports.mahjong.force_end").withStyle(ChatFormatting.GOLD));
         }
     }
 
@@ -697,37 +717,37 @@ public class MahjongConfigScreen extends Screen {
     }
 
     @Override
-    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
         MahjongClientView view = MahjongNetwork.getClientView(tablePos);
         int left = this.panelLeft;
         int top = this.panelTop;
 
         context.fill(left, top, left + this.panelW, top + this.panelH, 0xD8101A14);
-        context.drawBorder(left, top, this.panelW, this.panelH, 0xFF3A5243);
+        context.outline(left, top, this.panelW, this.panelH, 0xFF3A5243);
         context.fill(left, top, left + this.panelW, top + 2, 0xFFE2C062);
 
-        context.drawTextWithShadow(this.textRenderer, this.title, left + 14, top + 8, 0xFFFFEA88);
+        context.text(this.font, this.title, left + 14, top + 8, 0xFFFFEA88);
         if (view != null) {
-            Text summary = Text.translatable(
+            Component summary = Component.translatable(
                 view.getPhase() == GamePhase.INIT
                     ? "gui.ballsports.mahjong.status.idle"
                     : "gui.ballsports.mahjong.status.active",
-                Text.translatable(ruleKey(view.getRuleId()))
-            ).formatted(view.getPhase() == GamePhase.INIT ? Formatting.GREEN : Formatting.GOLD);
-            int sw = this.textRenderer.getWidth(summary);
-            context.drawTextWithShadow(this.textRenderer, summary, left + this.panelW - 14 - sw, top + 8, 0xFFFFFF);
+                Component.translatable(ruleKey(view.getRuleId()))
+            ).withStyle(view.getPhase() == GamePhase.INIT ? ChatFormatting.GREEN : ChatFormatting.GOLD);
+            int sw = this.font.width(summary);
+            context.text(this.font, summary, left + this.panelW - 14 - sw, top + 8, 0xFFFFFFFF);
         }
 
         context.fill(left + 10, this.contentTop - 2, left + this.panelW - 10, this.contentBottom + 2, 0x7A0C130F);
-        context.drawBorder(left + 10, this.contentTop - 2, this.panelW - 20,
+        context.outline(left + 10, this.contentTop - 2, this.panelW - 20,
             this.contentBottom - this.contentTop + 4, 0x66405848);
 
         context.enableScissor(left + 11, this.contentTop, left + this.panelW - 11, this.contentBottom);
         for (int i = 0; i < this.sectionLabels.size(); i++) {
             SectionLabel sl = this.sectionLabels.get(i);
             int drawY = this.contentTop + sl.contentY - this.scrollOffset;
-            context.drawTextWithShadow(this.textRenderer,
-                Text.translatable(sl.key).formatted(Formatting.GOLD), left + 14, drawY + 1, 0xFFE2C062);
+            context.text(this.font,
+                Component.translatable(sl.key).withStyle(ChatFormatting.GOLD), left + 14, drawY + 1, 0xFFE2C062);
             context.fill(left + 14, drawY + 10, left + this.panelW - 16, drawY + 11, 0x44E2C062);
         }
         context.disableScissor();
@@ -742,7 +762,7 @@ public class MahjongConfigScreen extends Screen {
             context.fill(barX, thumbY, barX + 3, thumbY + thumbH, 0xCC9CC9A8);
         }
 
-        super.render(context, mouseX, mouseY, delta);
+        super.extractRenderState(context, mouseX, mouseY, delta);
     }
 
     private static String ruleKey(String id) {

@@ -3,9 +3,9 @@ package io.github.hiroaaaa.ballsports.core.client;
 import io.github.hiroaaaa.ballsports.core.match.MatchRuleOption;
 import io.github.hiroaaaa.ballsports.core.match.MatchRuleRegistry;
 import io.github.hiroaaaa.ballsports.core.match.SportType;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.item.ItemStack;
-import net.minecraft.text.Text;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.network.chat.Component;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -29,12 +29,12 @@ public final class SportSettingsEntry {
 		public final Kind kind;
 		public final String labelKey;
 		public final String tooltipKey;
-		public final Supplier<Text> valueTextSupplier;
+		public final Supplier<Component> valueTextSupplier;
 		public final Runnable onPress;
 		public final Function<Screen, Screen> subScreenFactory;
 
 		private ControlDescriptor(Kind kind, String labelKey, String tooltipKey,
-								  Supplier<Text> valueTextSupplier, Runnable onPress,
+								  Supplier<Component> valueTextSupplier, Runnable onPress,
 								  Function<Screen, Screen> subScreenFactory) {
 			this.kind = kind;
 			this.labelKey = labelKey;
@@ -45,17 +45,17 @@ public final class SportSettingsEntry {
 		}
 
 		public static ControlDescriptor toggle(String labelKey, String tooltipKey,
-											   Supplier<Text> valueTextSupplier, Runnable onToggle) {
+											   Supplier<Component> valueTextSupplier, Runnable onToggle) {
 			return new ControlDescriptor(Kind.TOGGLE, labelKey, tooltipKey, valueTextSupplier, onToggle, null);
 		}
 
 		public static ControlDescriptor cycle(String labelKey, String tooltipKey,
-											  Supplier<Text> valueTextSupplier, Runnable onCycle) {
+											  Supplier<Component> valueTextSupplier, Runnable onCycle) {
 			return new ControlDescriptor(Kind.CYCLE, labelKey, tooltipKey, valueTextSupplier, onCycle, null);
 		}
 
 		public static ControlDescriptor subscreen(String labelKey, String tooltipKey,
-												  Supplier<Text> buttonTextSupplier,
+												  Supplier<Component> buttonTextSupplier,
 												  Function<Screen, Screen> subScreenFactory) {
 			return new ControlDescriptor(Kind.SUBSCREEN, labelKey, tooltipKey, buttonTextSupplier, null, subScreenFactory);
 		}

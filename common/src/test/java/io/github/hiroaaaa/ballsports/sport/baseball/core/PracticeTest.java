@@ -31,6 +31,20 @@ class PracticeTest {
 	}
 
 	@Test
+	void pitchesWithoutAPlateCrossingCannotBeReleased() {
+		Practice.Round round = new Practice.Round();
+		V start = new V(0, 1, 0), goal = new V(0, 1.1, 17);
+		V axis = new V(0, 0, 1);
+		assertNotNull(round.prepare(start, goal, BaseballPitchType.FASTBALL, 1, axis, 17));
+		assertNull(round.prepare(start, goal, BaseballPitchType.FASTBALL, 1, axis.scale(-1), 17));
+		assertFalse(round.prepared());
+		assertNull(round.take());
+		assertNotNull(round.prepare(start, goal, BaseballPitchType.FASTBALL, 1, axis, 17));
+		assertNotNull(round.take());
+		assertNull(round.take());
+	}
+
+	@Test
 	void allMachinePitchesConvergeOnSpreadAcrossStrikeZone() {
 		double depth = Practice.MACHINE-0.68-0.54;
 		Set<Integer> locations = new HashSet<>();

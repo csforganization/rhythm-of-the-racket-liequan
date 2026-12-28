@@ -4,9 +4,9 @@ import io.github.hiroaaaa.ballsports.core.registry.ModItems;
 import io.github.hiroaaaa.ballsports.core.util.PlayerHand;
 import io.github.hiroaaaa.ballsports.core.util.StrokeType;
 import io.github.hiroaaaa.ballsports.sport.pingpong.physics.TableGeometry;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.item.ItemStack;
-import net.minecraft.util.math.MathHelper;
+import net.minecraft.client.Minecraft;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.util.Mth;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -36,7 +36,7 @@ public final class BallSportsClientState {
 	/** 左键轻点（不够 MIN 就当没蓄力） */
 	private static final int CHARGE_MIN_TICKS = 1;
 	/** 左键按住多少 tick 达到满力度。0.8 秒：比真实乒乓球引拍短一点，但游戏里够用了 */
-	private static final int CHARGE_FULL_TICKS = 16;
+	private static final int CHARGE_FULL_TICKS = io.github.hiroaaaa.ballsports.core.server.PaddlePoseTracker.FULL_CHARGE_TICKS;
 
 	/** 拍面俯仰：+1 = 极限前倾（上旋），-1 = 极限后仰（下旋/兜球） */
 	private static double tilt;
@@ -98,7 +98,7 @@ public final class BallSportsClientState {
 
 	/** 0 = 正手姿态，1 = 反手姿态（客户端插值过渡，使第一人称正反手动作切换平滑清晰）。 */
 	public static float handBlend(float tickDelta) {
-		return MathHelper.lerp(MathHelper.clamp(tickDelta, 0.0F, 1.0F), prevHandBlend, handBlend);
+		return Mth.lerp(Mth.clamp(tickDelta, 0.0F, 1.0F), prevHandBlend, handBlend);
 	}
 
 	public static boolean isSwinging() {
@@ -130,7 +130,7 @@ public final class BallSportsClientState {
 	}
 
 	public static void updateSmashState(float meter, boolean active) {
-		smashMeter = MathHelper.clamp(meter, 0.0F, 1.0F);
+		smashMeter = Mth.clamp(meter, 0.0F, 1.0F);
 		smashActive = active && smashMeter >= 0.999F;
 	}
 
@@ -144,8 +144,8 @@ public final class BallSportsClientState {
 		if (swingTicks <= 0) {
 			return 0.0F;
 		}
-		float elapsed = (SWING_TICKS - swingTicks) + MathHelper.clamp(tickDelta, 0.0F, 1.0F);
-		return MathHelper.clamp(elapsed / SWING_TICKS, 0.0F, 1.0F);
+		float elapsed = (SWING_TICKS - swingTicks) + Mth.clamp(tickDelta, 0.0F, 1.0F);
+		return Mth.clamp(elapsed / SWING_TICKS, 0.0F, 1.0F);
 	}
 
 	/** 是否正在蓄力（左键按住） */
@@ -164,9 +164,9 @@ public final class BallSportsClientState {
 			return 0.0;
 		}
 		double ticks = chargeTicks < CHARGE_FULL_TICKS
-				? chargeTicks + MathHelper.clamp(tickDelta, 0.0F, 1.0F)
+				? chargeTicks + Mth.clamp(tickDelta, 0.0F, 1.0F)
 				: chargeTicks;
-		return MathHelper.clamp(ticks / CHARGE_FULL_TICKS, 0.0, 1.0);
+		return Mth.clamp(ticks / CHARGE_FULL_TICKS, 0.0, 1.0);
 	}
 
 	/**
@@ -182,16 +182,15 @@ public final class BallSportsClientState {
 	// ==================================================================
 
 	/**
-	 * 鼠标滚轮回调：直接滚轮调侧偏，Alt+滚轮调俯仰。
+	 * Alt + 滚轮调侧偏，Ctrl + 滚轮调俯仰。
 	 */
-	public static void onScroll(double vertical, boolean alt) {
+	public static void onScroll(double vertical, boolean adjustTilt) {
 		double delta = Math.signum(vertical) * SCROLL_STEP;
-		if (alt) {
-			// Alt + 滚轮 = 调拍面俯仰（滚轮向下得到 tilt 增大=仰角）
-			tilt = MathHelper.clamp(tilt - delta, -1.0, 1.0);
+		if (adjustTilt) {
+			// 调拍面俯仰（滚轮向下得到 tilt 增大=仰角）
+			tilt = Mth.clamp(tilt - delta, -1.0, 1.0);
 		} else {
-			// 直接滚轮 = 调拍面侧偏
-			sideTilt = MathHelper.clamp(sideTilt + delta, -1.0, 1.0);
+			sideTilt = Mth.clamp(sideTilt + delta, -1.0, 1.0);
 		}
 		poseDirty = true;
 	}
@@ -208,7 +207,7 @@ public final class BallSportsClientState {
 
 	/** 开始一次挥拍，并记录松手瞬间的引拍程度，让前挥从当前引拍位置直接衔接出去。 */
 	public static void startSwing(double chargeWindup) {
-		swingStartWindup = (float) MathHelper.clamp(chargeWindup, 0.0, 1.0);
+		swingStartWindup = (float) Mth.clamp(chargeWindup, 0.0, 1.0);
 		swingTicks = SWING_TICKS;
 	}
 
@@ -243,14 +242,14 @@ public final class BallSportsClientState {
 
 	/** 自动模式击球时由求解器自动调整前倾角。 */
 	public static void applyAutoTilt(double value) {
-		tilt = MathHelper.clamp(value, -1.0, 1.0);
+		tilt = Mth.clamp(value, -1.0, 1.0);
 		poseDirty = true;
 	}
 
 	/** 自动模式击球时由求解器联合调整前倾角与侧偏角（A/D 变线并确保上台）。 */
 	public static void applyAutoPose(double autoTilt, double autoSide) {
-		tilt = MathHelper.clamp(autoTilt, -1.0, 1.0);
-		sideTilt = MathHelper.clamp(autoSide, -1.0, 1.0);
+		tilt = Mth.clamp(autoTilt, -1.0, 1.0);
+		sideTilt = Mth.clamp(autoSide, -1.0, 1.0);
 		poseDirty = true;
 	}
 
@@ -264,6 +263,10 @@ public final class BallSportsClientState {
 		double power = hitPower();
 		chargeTicks = 0;
 		return power;
+	}
+
+	static void requirePoseSync() {
+		syncedHand = null;
 	}
 
 	/** 拍形/手型有未同步的变化时取走标记（取走即清零，避免重复发包）。 */
@@ -293,18 +296,18 @@ public final class BallSportsClientState {
 	}
 
 	/** 辅助模式下立即刷新一次正反手（供每 tick 与松手挥拍前共用，蓄力期间也允许切换）。 */
-	public static boolean refreshAutoHand(MinecraftClient client) {
-		if (!autoHandMode || client == null || client.world == null || client.player == null) {
+	public static boolean refreshAutoHand(Minecraft client) {
+		if (!autoHandMode || client == null || client.level == null || client.player == null) {
 			return false;
 		}
 		io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity board =
-				io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.findActiveMatchNear(client.world, client.player.getPos());
-		boolean restricted = board != null && board.isParticipant(client.player.getUuid());
+				io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.findActiveMatchNear(client.level, client.player.position());
+		boolean restricted = board != null && board.isParticipant(client.player.getUUID());
 		boolean effHand = BallSportsClientSettings.isAutoHandSwitch() && (!restricted || board.isAllowAutoHand());
 		if (!effHand) {
 			return false;
 		}
-		PlayerHand detected = TableGeometry.detectAutoHand(client.world, client.player, hand);
+		PlayerHand detected = TableGeometry.detectAutoHand(client.level, client.player, hand);
 		if (detected != hand) {
 			hand = detected;
 			poseDirty = true;
@@ -325,10 +328,10 @@ public final class BallSportsClientState {
 	// ==================================================================
 
 	/** 每客户端 tick 调一次。 */
-	public static void tick(MinecraftClient client) {
+	public static void tick(Minecraft client) {
 		prevHandBlend = handBlend;
 		float targetBlend = (hand == PlayerHand.BACKHAND) ? 1.0F : 0.0F;
-		handBlend += MathHelper.clamp(targetBlend - handBlend, -0.45F, 0.45F);
+		handBlend += Mth.clamp(targetBlend - handBlend, -0.45F, 0.45F);
 		if (swingTicks > 0) {
 			swingTicks--;
 		}
@@ -336,19 +339,20 @@ public final class BallSportsClientState {
 			return;
 		}
 
-		ItemStack main = client.player.getMainHandStack();
-		boolean holdingPaddle = io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem.isPingPongPaddle(main);
+		ItemStack main = client.player.getMainHandItem();
+		boolean holdingPaddle = io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem.isPingPongPaddle(main)
+				&& !GameHudFocus.seated(client.player) && client.player.isAlive() && !client.player.isSpectator();
 
 		// 换槽位：先把旧槽位的拍形存好，再读新槽位的
-		updateSlot(client.player.getInventory().selectedSlot);
+		updateSlot(client.player.getInventory().getSelectedSlot());
 
 		if (holdingPaddle) {
-			if (client.world != null) {
-				latestContext = TableGeometry.captureContext(client.world, client.player, null);
+			if (client.level != null) {
+				latestContext = TableGeometry.captureContext(client.level, client.player, null);
 				if (autoHandMode) {
 					io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity board =
-							io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.findActiveMatchNear(client.world, client.player.getPos());
-					boolean restricted = board != null && board.isParticipant(client.player.getUuid());
+							io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.findActiveMatchNear(client.level, client.player.position());
+					boolean restricted = board != null && board.isParticipant(client.player.getUUID());
 					boolean effTilt = BallSportsClientSettings.isAutoTilt() && (!restricted || board.isAllowAutoTilt());
 					boolean effSide = BallSportsClientSettings.isAutoSideStrafe() && (!restricted || board.isAllowAutoSide());
 					boolean effPower = BallSportsClientSettings.isAutoPower() && (!restricted || board.isAllowAutoPower());
@@ -359,10 +363,10 @@ public final class BallSportsClientState {
 					if (latestContext.hasBall && !latestContext.isServe && (effTilt || effSide || effPower)) {
 						StrokeType preStroke = StrokeType.select(
 								hand == PlayerHand.BACKHAND,
-								client.options.useKey.isPressed() && !client.player.getOffHandStack().isOf(ModItems.PINGPONG_BALL),
+								client.options.keyUse.isDown() && !client.player.getOffhandItem().is(ModItems.PINGPONG_BALL),
 								isCharging() ? hitPower() : 0.6);
-						int strafeDir = (client.options.leftKey.isPressed() ? -1 : 0)
-								+ (client.options.rightKey.isPressed() ? 1 : 0);
+						int strafeDir = (client.options.keyLeft.isDown() ? -1 : 0)
+								+ (client.options.keyRight.isDown() ? 1 : 0);
 						TableGeometry.AutoAimResult aim = TableGeometry.solveAutoAim(
 								latestContext, preStroke, isCharging() ? hitPower() : 0.6,
 								tilt, sideTilt, strafeDir, effTilt, effSide, effPower, 1.0);
@@ -376,7 +380,7 @@ public final class BallSportsClientState {
 			}
 			// 从当前槽位读回拍形。只在「这一 tick 没改过」时读，否则会把刚滚出来的角度冲掉
 			if (!poseDirty) {
-				Pose pose = POSES.get(client.player.getInventory().selectedSlot);
+				Pose pose = POSES.get(client.player.getInventory().getSelectedSlot());
 				if (pose != null) {
 					tilt = pose.tilt;
 					sideTilt = pose.side;
@@ -384,21 +388,16 @@ public final class BallSportsClientState {
 			} else {
 				// 滚轮刚改过的这一 tick 立即把值写回槽位存档（savePose 幂等），
 				// 避免在「调整后立即切换槽位」的同一 tick 内被旧存档覆盖。
-				savePose(client.player.getInventory().selectedSlot);
+				savePose(client.player.getInventory().getSelectedSlot());
 			}
 			// 蓄力：左键（攻球/弧圈）或右键（搓/削）按住时每 tick 累加，到满值封顶。
-			// 右键的条件与 handleSwing 里的判定保持一致：副手没举球（举球时右键归抛球）、
-			// 且没有潜行（潜行右键是回收球）。
-			boolean holdingBallOffhand = client.player.getOffHandStack().isOf(ModItems.PINGPONG_BALL)
-					|| client.player.getOffHandStack().isOf(ModItems.SHUTTLECOCK);
-			boolean rightCharging = client.options.useKey.isPressed()
-					&& !holdingBallOffhand && !client.player.isSneaking();
-			if (client.options.attackKey.isPressed() || rightCharging) {
+			boolean rightCharging = client.options.keyUse.isDown() && BallSportsClient.canUsePaddle(client);
+			if ((!BallSportsClient.waitingForRelease(false) && client.options.keyAttack.isDown()) || rightCharging) {
 				chargeTicks = Math.min(chargeTicks + 1, CHARGE_FULL_TICKS);
 			}
 		} else {
 			// 手里不是球拍：把当前角度写回原槽位存档，不归零
-			savePose(client.player.getInventory().selectedSlot);
+			savePose(client.player.getInventory().getSelectedSlot());
 			chargeTicks = 0;
 		}
 	}
@@ -408,7 +407,10 @@ public final class BallSportsClientState {
 		if (slot < 0) {
 			return;
 		}
-		POSES.put(slot, new Pose(tilt, sideTilt));
+		Pose saved = POSES.get(slot);
+		if (saved == null || saved.tilt != tilt || saved.side != sideTilt) {
+			POSES.put(slot, new Pose(tilt, sideTilt));
+		}
 	}
 
 	/** 切槽位时调用：先存旧槽位，再读新槽位。 */
@@ -553,7 +555,7 @@ public final class BallSportsClientState {
 			return 0.0F;
 		}
 		long elapsed = Math.max(0L, System.nanoTime() - badmintonServePressStartNanos);
-		return MathHelper.clamp((float) elapsed / (float) BADMINTON_SERVE_FULL_NANOS, 0.0F, 1.0F);
+		return Mth.clamp((float) elapsed / (float) BADMINTON_SERVE_FULL_NANOS, 0.0F, 1.0F);
 	}
 
 	public static float badmintonServeHoldPower() {
@@ -564,10 +566,10 @@ public final class BallSportsClientState {
 		if (elapsed < BADMINTON_SERVE_TAP_NANOS) {
 			return -1.0F;
 		}
-		float frac = MathHelper.clamp(
+		float frac = Mth.clamp(
 				(float) (elapsed - BADMINTON_SERVE_TAP_NANOS) / (float) (BADMINTON_SERVE_FULL_NANOS - BADMINTON_SERVE_TAP_NANOS),
 				0.0F, 1.0F);
-		return MathHelper.lerp(frac, 0.08F, 1.00F);
+		return Mth.lerp(frac, 0.08F, 1.00F);
 	}
 
 	public static float endBadmintonServePress() {
@@ -582,7 +584,7 @@ public final class BallSportsClientState {
 	}
 
 	public static void setBadmintonTier(int tier) {
-		badmintonTier = MathHelper.clamp(tier, 1, 9);
+		badmintonTier = Mth.clamp(tier, 1, 9);
 	}
 
 	public static int adjustBadmintonTier(int delta) {
@@ -616,7 +618,7 @@ public final class BallSportsClientState {
 			return 0.0F;
 		}
 		long elapsed = Math.max(0L, System.nanoTime() - badmintonPressStartNanos);
-		return MathHelper.clamp((float) elapsed / (float) BADMINTON_VISUAL_CHARGE_NANOS, 0.0F, 1.0F);
+		return Mth.clamp((float) elapsed / (float) BADMINTON_VISUAL_CHARGE_NANOS, 0.0F, 1.0F);
 	}
 
 	public static double badmintonHoldChargePower() {
@@ -627,10 +629,10 @@ public final class BallSportsClientState {
 		if (elapsed < BADMINTON_TAP_THRESHOLD_NANOS) {
 			return io.github.hiroaaaa.ballsports.sport.badminton.physics.BadmintonPhysics.powerForTier(badmintonTier);
 		}
-		double frac = MathHelper.clamp(
+		double frac = Mth.clamp(
 				(double) (elapsed - BADMINTON_TAP_THRESHOLD_NANOS) / (double) (BADMINTON_HOLD_FULL_NANOS - BADMINTON_TAP_THRESHOLD_NANOS),
 				0.0, 1.0);
-		return MathHelper.lerp(frac, 0.15, 1.00);
+		return Mth.lerp(frac, 0.15, 1.00);
 	}
 
 	public static double endBadmintonPress() {
@@ -642,7 +644,7 @@ public final class BallSportsClientState {
 
 	public static void startBadmintonSwing(BadmintonMotionType motion, float startWindup, boolean airborne) {
 		badmintonMotionType = motion != null ? motion : BadmintonMotionType.HIGH_CLEAR_DRIVE;
-		badmintonSwingStartWindup = MathHelper.clamp(startWindup, 0.0F, 1.0F);
+		badmintonSwingStartWindup = Mth.clamp(startWindup, 0.0F, 1.0F);
 		badmintonSwingAirborne = airborne;
 		if (badmintonMotionType == BadmintonMotionType.JUMP_SMASH) {
 			badmintonSwingDurationNanos = BADMINTON_SMASH_SWING_NANOS;
@@ -675,7 +677,7 @@ public final class BallSportsClientState {
 			return 0.0F;
 		}
 		long elapsed = System.nanoTime() - badmintonSwingStartNanos;
-		return MathHelper.clamp((float) elapsed / (float) badmintonSwingDurationNanos, 0.0F, 1.0F);
+		return Mth.clamp((float) elapsed / (float) badmintonSwingDurationNanos, 0.0F, 1.0F);
 	}
 
 	public static BadmintonMotionType badmintonMotionType() {
@@ -688,6 +690,13 @@ public final class BallSportsClientState {
 
 	public static boolean isBadmintonSwingAirborne() {
 		return badmintonSwingAirborne;
+	}
+
+	static void cancelRacketAction() {
+		chargeTicks = 0;
+		swingTicks = 0;
+		swingStartWindup = 0;
+		cancelBadmintonPress();
 	}
 
 	public static void cancelBadmintonPress() {

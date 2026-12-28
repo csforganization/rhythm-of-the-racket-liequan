@@ -12,8 +12,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class MaidSchedulePosMixin {
 	@Inject(method = "tick", at = @At("HEAD"), cancellable = true)
 	private void ballsports$pauseReturnHome(EntityMaid maid, CallbackInfo ci) {
-		if (MaidSportsMovement.controlsMovement(maid)) {
+		if (maid.tickCount % 40 == 0 && MaidSportsMovement.pauseReturn(maid)) {
 			ci.cancel();
 		}
+	}
+
+	@Inject(method = "walkHome", at = @At("HEAD"), cancellable = true)
+	private void ballsports$pauseScheduledWalk(EntityMaid maid, CallbackInfo ci) {
+		if (MaidSportsMovement.pauseReturn(maid)) ci.cancel();
 	}
 }

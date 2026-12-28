@@ -1,24 +1,25 @@
 package io.github.hiroaaaa.ballsports.card.client;
 
+import io.github.hiroaaaa.ballsports.core.match.ParticipantNames;
 import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.card.*;
 import io.github.hiroaaaa.ballsports.card.CardRound.Action;
 import io.github.hiroaaaa.ballsports.card.CardRound.View;
+import io.github.hiroaaaa.ballsports.core.client.GameHudFocus;
 import io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import java.util.*;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.ChatScreen;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.widget.ButtonWidget;
-import net.minecraft.client.gui.widget.TextFieldWidget;
-import net.minecraft.client.util.InputUtil;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.text.Text;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.RotationAxis;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.network.chat.Component;
+import net.minecraft.core.BlockPos;
+import com.mojang.math.Axis;
 import static io.github.hiroaaaa.ballsports.card.CardRound.Action.*;
 import static io.github.hiroaaaa.ballsports.card.CardRules.Game.*;
 
@@ -32,21 +33,20 @@ public final class RoundScreen extends Screen {
     private long fanStart;
     private int[] slide=new int[0];
     private final List<Integer> order=new ArrayList<>();
-    private final List<ButtonWidget> buttons=new ArrayList<>();
-    private final Set<ButtonWidget> primary=new HashSet<>();
-    private ButtonWidget pressed;
+    private final List<Button> buttons=new ArrayList<>();
+    private final Set<Button> primary=new HashSet<>();
+    private Button pressed;
     private long pressUntil;
     private View v,shownPublic;
     private int[] shownCards;
     private String shownPattern;
     private int seat=-1,version=-1,amount;
-    private boolean sorted,captured,dragValue,oldHud;
+    private boolean sorted,captured,dragValue;
     private final CardPointer cursor=new CardPointer();
     private double rawX,rawY;
     private int drag=-1,hovered=-1;
     private long liftStart;
 
-    private static boolean renderingFirstPersonArm;
     /** Vanilla stops feeding the sneak key to the player while a screen is open, so the seat
      *  screen owns the dismount request itself and briefly blocks the auto-reopen that would
      *  otherwise fire before the server-side dismount packet lands. */
@@ -54,64 +54,62 @@ public final class RoundScreen extends Screen {
     private static long leavingUntil;
 
     public static void resetClientState() {
-        renderingFirstPersonArm = false;
         leavingUntil = 0L;
     }
 
-    public static boolean pose(PlayerEntity player,net.minecraft.client.render.entity.model.PlayerEntityModel<?> model,float partial) {
-        if (renderingFirstPersonArm) return false;
+    public static boolean pose(Player player,net.minecraft.client.model.player.PlayerModel model,float partial) {
         if (!(player.getVehicle() instanceof CardSeatEntity)) return false;
         CardTableBlockEntity t=((CardSeatEntity)player.getVehicle()).table();
         if (t==null || t.display()==null) return false;
-        int i=t.seat(player.getUuid());
+        int i=t.seat(player.getUUID());
         if (i<0) return false;
         float flick=t.gesture(i,partial,true),pick=t.gesture(i,partial,false);
-        model.leftArm.pitch=-1.19f+.017f*(float)Math.sin((player.age+partial)*.11);
-        model.leftArm.yaw=.22f;
-        model.rightArm.pitch=-.80f-.52f*pick-.93f*flick;
-        model.rightArm.yaw=-.22f-.55f*pick+.22f*flick;
+        model.leftArm.xRot=-1.19f+.017f*(float)Math.sin((player.tickCount+partial)*.11);
+        model.leftArm.yRot=.22f;
+        model.rightArm.xRot=-.80f-.52f*pick-.93f*flick;
+        model.rightArm.yRot=-.22f-.55f*pick+.22f*flick;
         return true;
     }
     private Action popup;
     private long notice,seatNoticeUntil;
     private final SeatExitGuard exitGuard=new SeatExitGuard();
     private final CardSeatMenu seatMenu=new CardSeatMenu();
-    private ButtonWidget switchButton;
+    private Button switchButton;
     private String seatNotice;
-    private static final int GOLD=0xffd887, WHITE=0xfff6e7;
+    private static final int GOLD=0xFFffd887, WHITE=0xFFfff6e7;
 
     public static void register() {
         CardScreen.registerRoster();
         BallSportsServices.client().registerEndClientTick(mc->{
-            if (mc.player==null || mc.world==null || mc.currentScreen!=null || System.currentTimeMillis()<leavingUntil) return;
+            if (mc.player==null || mc.level==null || mc.gui.screen()!=null || System.currentTimeMillis()<leavingUntil) return;
             if (!(mc.player.getVehicle() instanceof CardSeatEntity)) return;
             CardSeatEntity seatEnt=(CardSeatEntity)mc.player.getVehicle();
             BlockPos seatCenter=seatEnt.center();
-            if (seatCenter==null || !mc.world.isChunkLoaded(seatCenter)) return;
+            if (seatCenter==null || !mc.level.hasChunkAt(seatCenter)) return;
             CardTableBlockEntity t=seatEnt.table();
-            if (t!=null && !t.board() && t.playing() && t.seat(mc.player.getUuid())>=0) mc.setScreen(new RoundScreen(t));
+            if (t!=null && !t.board() && t.playing() && t.seat(mc.player.getUUID())>=0) mc.gui.setScreen(new RoundScreen(t));
         });
-        CardTableBlockEntity.openGame=t -> MinecraftClient.getInstance().setScreen(new RoundScreen(t));
+        CardTableBlockEntity.openGame=t -> Minecraft.getInstance().gui.setScreen(new RoundScreen(t));
         BallSportsServices.client().registerS2C(CardTableBlockEntity.VIEW,buf -> {
             BlockPos pos=buf.readBlockPos();
             int revision=buf.readInt();
-            int[] data=buf.readIntArray(1024);
-            MinecraftClient mc=MinecraftClient.getInstance();
+            int[] data=buf.readVarIntArray(1024);
+            Minecraft mc=Minecraft.getInstance();
             mc.execute(() -> {
-                if (mc.player!=null && mc.world!=null && LoadedBlocks.entity(mc.world, pos) instanceof CardTableBlockEntity)
-                    ((CardTableBlockEntity)LoadedBlocks.entity(mc.world, pos)).receive(mc.player.getUuid(),revision,data);
+                if (mc.player!=null && mc.level!=null && LoadedBlocks.entity(mc.level, pos) instanceof CardTableBlockEntity)
+                    ((CardTableBlockEntity)LoadedBlocks.entity(mc.level, pos)).receive(mc.player.getUUID(),revision,data);
             });
         });
         BallSportsServices.client().registerS2C(CardTableBlockEntity.VOICE,buf -> {
             BlockPos pos=buf.readBlockPos();
             int seq=buf.readInt();
             int seat=buf.readUnsignedByte();
-            String speaker=buf.readString();
+            String speaker=buf.readUtf();
             CardVoice voice=CardVoice.byOrdinal(buf.readUnsignedByte());
-            MinecraftClient mc=MinecraftClient.getInstance();
+            Minecraft mc=Minecraft.getInstance();
             mc.execute(() -> {
-                if (mc.world!=null && voice!=null && LoadedBlocks.entity(mc.world, pos) instanceof CardTableBlockEntity)
-                    ((CardTableBlockEntity)LoadedBlocks.entity(mc.world, pos)).receiveVoiceSubtitle(seq,seat,speaker,voice,mc.world.getTime());
+                if (mc.level!=null && voice!=null && LoadedBlocks.entity(mc.level, pos) instanceof CardTableBlockEntity)
+                    ((CardTableBlockEntity)LoadedBlocks.entity(mc.level, pos)).receiveVoiceSubtitle(seq,seat,speaker,voice,mc.level.getGameTime());
             });
         });
         BallSportsServices.client().registerS2C(CardTableBlockEntity.VFX,buf -> {
@@ -122,9 +120,9 @@ public final class RoundScreen extends Screen {
             int seatMask=buf.readUnsignedByte();
             int colorIndex=buf.readByte();
             int direction=buf.readByte();
-            MinecraftClient mc=MinecraftClient.getInstance();
+            Minecraft mc=Minecraft.getInstance();
             mc.execute(() -> {
-                if (mc.world!=null && preset!=null)
+                if (mc.level!=null && preset!=null)
                     CardVfxPlayer.enqueue(pos,new CardVfx.Event(preset,actorSeat,targetSeat,seatMask,colorIndex,direction));
             });
         });
@@ -134,35 +132,35 @@ public final class RoundScreen extends Screen {
         table=t;
     }
     public BlockPos tablePos() {
-        return table.getPos();
+        return table.getBlockPos();
     }
-    private static Text label(Object key,Object... args) {
-        return Text.translatable("card.ballsports."+key.toString().toLowerCase(Locale.ROOT),args);
+    private static Component label(Object key,Object... args) {
+        return Component.translatable("card.ballsports."+key.toString().toLowerCase(Locale.ROOT),args);
     }
     private void send(int code,int value) {
         if (code>=32 && code<100 && (table.waitingForHand() || v!=table.hand())) return;
         int[] cards=code==32+PLAY.ordinal()?picked.stream().toArray():new int[0];
         BallSportsServices.PLATFORM.sendToServer(CardTableBlockEntity.ACTION,b -> {
-            b.writeBlockPos(table.getPos());
+            b.writeBlockPos(table.getBlockPos());
             b.writeInt(version);
             b.writeByte(code);
-            if (code>=32 && code<100) { b.writeInt(value); b.writeIntArray(cards); }
+            if (code>=32 && code<100) { b.writeInt(value); b.writeVarIntArray(cards); }
         });
     }
-    private void button(Text text,Runnable press) {
-        buttons.add(new ButtonWidget(0,0,50,17,text,b -> {
+    private void button(Component text,Runnable press) {
+        buttons.add(new Button.Plain(0,0,50,17,text,b -> {
             pressed=b;
             pressUntil=System.nanoTime()+110000000L;
             press.run();
         },supplier->supplier.get()) {
-            @Override public void playDownSound(net.minecraft.client.sound.SoundManager manager) {}
+            @Override public void playDownSound(net.minecraft.client.sounds.SoundManager manager) {}
         });
     }
     private void choose(Action a) {
         if (a==COMPARE || a==PLAY && table.rules.game()==UNO && picked.cardinality()==1
                 && v.hands[seat][picked.nextSetBit(0)]>=52) {
             popup=a;
-            clearAndInit();
+            rebuildWidgets();
         } else send(32+a.ordinal(),a==PLAY?0:amount);
     }
     private void controls() {
@@ -170,36 +168,40 @@ public final class RoundScreen extends Screen {
             for (int i=0;i<(popup==PLAY?4:v.hands.length);i++) {
                 int k=i;
                 if (popup==COMPARE && (i==seat || (v.flags[i]&128)!=0)) continue;
-                button(popup==PLAY?label(CardFaces.COLORS[k]):Text.literal("#"+(i+1)),()->send(32+popup.ordinal(),k));
+                button(popup==PLAY?label(CardFaces.COLORS[k]):Component.literal("#"+(i+1)),()->send(32+popup.ordinal(),k));
             }
-            button(label("back"),()->{popup=null;clearAndInit();});
+            button(label("back"),()->{popup=null;rebuildWidgets();});
             return;
         }
         if (seat<0) {
-            java.util.UUID me=client.player.getUuid();
+            java.util.UUID me=minecraft.player.getUUID();
             if (!table.playing()) {
                 stopConfirm.reset();
                 if (table.emptySeatCount()>0) button(label("join_seat"),()->send(23,0));
-                if (table.seatedHumanCount()==0) button(label(table.canStartAllMaids()?"start_all_maids":"start_with_ai"),()->{send(31,0);close();});
+                if (table.seatedHumanCount()==0) button(label(table.canStartAllMaids()?"start_all_maids":"start_with_ai"),()->{send(31,0);onClose();});
             } else if (table.canManageAsSpectator(me)) {
                 boolean armed=stopConfirm.isArmed(System.currentTimeMillis());
                 button(label(armed?"confirm_stop":"stop"),()->{
-                    if (stopConfirm.press(System.currentTimeMillis())) { send(19,0); close(); }
+                    if (stopConfirm.press(System.currentTimeMillis())) { send(19,0); onClose(); }
                     else {
-                        if (client!=null && client.player!=null) client.player.sendMessage(label("confirm_stop_hint"),true);
-                        clearAndInit();
+                        if (minecraft!=null && minecraft.player!=null) minecraft.player.sendOverlayMessage(label("confirm_stop_hint"));
+                        rebuildWidgets();
                     }
                 });
             }
-            button(label("settings"),()->client.setScreen(new CardScreen(table)));
+            button(label("settings"),()->minecraft.gui.setScreen(new CardScreen(table)));
             return;
         }
         if (!table.playing()) {
-            button(Text.literal(CardSettingsMenu.triggerLabel(label("switch").getString(),seatMenu.isOpen())),
-                    ()->{ seatMenu.toggle(true); clearAndInit(); });
+            button(Component.literal(CardSettingsMenu.triggerLabel(label("switch").getString(),seatMenu.isOpen())),
+                    ()->{ seatMenu.toggle(true); rebuildWidgets(); });
             switchButton=buttons.get(buttons.size()-1);
             button(label(table.ready(seat)?"unready":"ready"),()->send(25,0));
-            if (table.ready(seat)) button(label("start"),()->send(26,0));
+            if (table.ready(seat)) {
+                boolean host=table.host()==null || table.isHost(minecraft.player.getUUID());
+                button(host?label("start"):Component.translatable("message.ballsports.wager.wait_host"),()->send(26,0));
+                buttons.get(buttons.size()-1).active=host && table.canStartWithVirtualAi();
+            }
         } else if (v!=null) {
             for (Action a:Action.values()) if (v.allows(a)) {
                 button(label(a),()->choose(a));
@@ -208,15 +210,15 @@ public final class RoundScreen extends Screen {
             }
             if (v.allows(BET) || v.allows(RAISE) || v.allows(BID)) {
                 int step=table.rules.game()==BLACKJACK?2:1;
-                button(Text.literal("− "+amount),()->{amount=Math.max(v.min,amount-step);clearAndInit();});
+                button(Component.literal("− "+amount),()->{amount=Math.max(v.min,amount-step);rebuildWidgets();});
                 buttons.get(buttons.size()-1).active=amount>v.min;
-                button(Text.literal("+ "+step),()->{amount=Math.min(v.max,amount+step);clearAndInit();});
-                button(Text.literal("×2"),()->{amount=Math.min(v.max,amount*2);clearAndInit();});
-                button(Text.literal("↑ "+v.max),()->{amount=v.max;clearAndInit();});
+                button(Component.literal("+ "+step),()->{amount=Math.min(v.max,amount+step);rebuildWidgets();});
+                button(Component.literal("×2"),()->{amount=Math.min(v.max,amount*2);rebuildWidgets();});
+                button(Component.literal("↑ "+v.max),()->{amount=v.max;rebuildWidgets();});
                 for (int i=buttons.size()-3;i<buttons.size();i++) buttons.get(i).active=amount<v.max;
             }
             if (table.rules.game()==DOU_DIZHU || table.rules.game()==UNO) {
-                button(label("sort"),()->{send(CardRules.SORT,0);sorted=!sorted;clearAndInit();});
+                button(label("sort"),()->{send(CardRules.SORT,0);sorted=!sorted;rebuildWidgets();});
                 if (v.allows(PLAY) && table.rules.game()==DOU_DIZHU) button(label("suggest"),()->{
                     picked.clear();
                     if (v.hint.length==0) notice=System.nanoTime()+1300000000L;
@@ -224,27 +226,28 @@ public final class RoundScreen extends Screen {
                 });
             }
         }
-        button(label("settings"),()->client.setScreen(new CardScreen(table)));
+        button(label("settings"),()->minecraft.gui.setScreen(new CardScreen(table)));
         button(label("leave"),()->leaveSeat());
     }
 
     // A departing player keeps a logical seat until the round ends.
     private int mountedSeat() {
-        if (client.player==null || !(client.player.getVehicle() instanceof CardSeatEntity)) return -1;
-        CardSeatEntity chair=(CardSeatEntity)client.player.getVehicle();
-        return chair.table()==table ? table.seat(client.player.getUuid()) : -1;
+        if (minecraft.player==null || !(minecraft.player.getVehicle() instanceof CardSeatEntity)) return -1;
+        CardSeatEntity chair=(CardSeatEntity)minecraft.player.getVehicle();
+        return chair.table()==table ? table.seat(minecraft.player.getUUID()) : -1;
     }
 
     private boolean sneakDown() {
-        if (hasShiftDown()) return true;
-        InputUtil.Key key=InputUtil.fromTranslationKey(client.options.sneakKey.getBoundKeyTranslationKey());
-        return key.getCategory()==InputUtil.Type.KEYSYM && key.getCode()>=0
-                && InputUtil.isKeyPressed(client.getWindow().getHandle(),key.getCode());
+        if (net.minecraft.client.Minecraft.getInstance().hasShiftDown()) return true;
+        InputConstants.Key key=InputConstants.getKey(minecraft.options.keyShift.saveString());
+        return key.getType()==InputConstants.Type.KEYSYM && key.getValue()>=0
+                && InputConstants.isKeyDown(minecraft.getWindow(),key.getValue());
     }
 
-    @Override public boolean keyReleased(int key,int scan,int mods) {
+    @Override public boolean keyReleased(net.minecraft.client.input.KeyEvent event) {
+     int key = event.key(), scan = event.scancode(), mods = event.modifiers();
         exitGuard.observeRelease(sneakDown());
-        return super.keyReleased(key,scan,mods);
+        return super.keyReleased(event);
     }
 
     @Override protected void init() {
@@ -297,74 +300,69 @@ public final class RoundScreen extends Screen {
         int cols=Math.max(1,Math.min(Math.max(5,width/(active()?46:60)),buttons.size()));
         int w=Math.min(active()?60:72,(width-8)/cols);
         for (int i=0;i<buttons.size();i++) {
-            ButtonWidget b=buttons.get(i);
+            Button b=buttons.get(i);
             int count=Math.min(cols,buttons.size()-i/cols*cols);
             b.setWidth(w-2);
             b.setPosition((width-count*w)/2+i%cols*w,height-20-19*((buttons.size()-1)/cols-i/cols));
-            addDrawableChild(b);
+            addRenderableWidget(b);
         }
     }
     @Override public void tick() {
         exitGuard.observeRelease(sneakDown());
-        BlockPos p=table.getPos();
-        if (table.isRemoved() || client.player.squaredDistanceTo(p.getX()+.5,p.getY()+.5,p.getZ()+.5)>64) close();
-        else if (seat>=0 && table.seat(client.player.getUuid())<0) close();
+        BlockPos p=table.getBlockPos();
+        if (table.isRemoved() || minecraft.player.distanceToSqr(p.getX()+.5,p.getY()+.5,p.getZ()+.5)>64) onClose();
+        else if (seat>=0 && table.seat(minecraft.player.getUUID())<0) onClose();
         else {
-            if (stopConfirm.expireIfNeeded(System.currentTimeMillis())) clearAndInit();
-            if (seat!=mountedSeat() || version!=table.revision() || table.hand()!=v) clearAndInit();
+            if (stopConfirm.expireIfNeeded(System.currentTimeMillis())) rebuildWidgets();
+            if (seat!=mountedSeat() || version!=table.revision() || table.hand()!=v) rebuildWidgets();
         }
     }
-    @Override public boolean shouldPause() { return false; }
-    @Override public boolean keyPressed(int key,int scan,int mods) {
-        if (TableTopDownCamera.viewKey(client, key, scan)) return true;
+    @Override public boolean isPauseScreen() { return false; }
+    @Override public boolean keyPressed(net.minecraft.client.input.KeyEvent event) {
+     int key = event.key(), scan = event.scancode(), mods = event.modifiers();
+        if (TableTopDownCamera.viewKey(minecraft, key, scan)) return true;
         if (key==256 && seatMenu.onEscape()) {
-            clearAndInit();
+            rebuildWidgets();
             return true;
         }
         if (key==256 && table.playing()) {
-            client.setScreen(null);
-            client.openGameMenu(false);
+            minecraft.gui.setScreen(null);
+            minecraft.pauseGame(false);
             return true;
         }
-        boolean command=client.options.commandKey.matchesKey(key,scan);
-        if (command || client.options.chatKey.matchesKey(key,scan)) {
-            client.setScreen(new ChatScreen(command?"/":""));
-            return true;
-        }
+        if (GameHudFocus.openTableChat(minecraft, event)) return true;
 
-        if (client.options.sneakKey.matchesKey(key,scan)) {
-            boolean blocked=popup!=null || seatMenu.isOpen() || getFocused() instanceof TextFieldWidget;
+        if (minecraft.options.keyShift.matches(event)) {
+            boolean blocked=popup!=null || seatMenu.isOpen() || getFocused() instanceof EditBox;
             if (exitGuard.press(mountedSeat()>=0,blocked)) {
                 leaveSeat();
                 return true;
             }
         }
-        return super.keyPressed(key,scan,mods);
+        return super.keyPressed(event);
     }
 
     /** Drops the chair from the UI: the keyboard sneak never reaches the player under a screen. */
     private void leaveSeat() {
         leavingUntil=System.currentTimeMillis()+LEAVE_GRACE_MS;
         send(24,0);
-        close();
+        onClose();
     }
-    @Override public void renderBackground(DrawContext c,int x,int y,float delta) {}
+    @Override public void extractBackground(GuiGraphicsExtractor c,int x,int y,float delta) {}
     private boolean active() { return table.playing() && seat>=0; }
 
     private void pointer() {
         if (!active()) { release(); return; }
         if (!captured) {
             captured=true;
-            oldHud=client.options.hudHidden;
-            client.options.hudHidden=true;
-            org.lwjgl.glfw.GLFW.glfwSetInputMode(client.getWindow().getHandle(),org.lwjgl.glfw.GLFW.GLFW_CURSOR,
+            org.lwjgl.glfw.GLFW.glfwSetInputMode(minecraft.getWindow().handle(),org.lwjgl.glfw.GLFW.GLFW_CURSOR,
                     org.lwjgl.glfw.GLFW.GLFW_CURSOR_DISABLED);
-            rawX=client.mouse.getX();
-            rawY=client.mouse.getY();
+            rawX=minecraft.mouseHandler.xpos();
+            rawY=minecraft.mouseHandler.ypos();
             cursor.move(width*.35-cursor.x(),height*.76-cursor.y(),width,height,1);
         }
-        double x=client.mouse.getX(),y=client.mouse.getY();
-        cursor.move((x-rawX)*width/client.getWindow().getWidth(),(y-rawY)*height/client.getWindow().getHeight(),
+        double x=minecraft.mouseHandler.xpos(),y=minecraft.mouseHandler.ypos();
+        cursor.move((x-rawX)*width/minecraft.getWindow().getScreenWidth(),(y-rawY)*height/minecraft.getWindow().getScreenHeight(),
                 width,height,CardScreen.sensitivity);
         rawX=x;
         rawY=y;
@@ -373,8 +371,7 @@ public final class RoundScreen extends Screen {
     private void release() {
         if (!captured) return;
         captured=false;
-        client.options.hudHidden=oldHud;
-        org.lwjgl.glfw.GLFW.glfwSetInputMode(client.getWindow().getHandle(),org.lwjgl.glfw.GLFW.GLFW_CURSOR,
+        org.lwjgl.glfw.GLFW.glfwSetInputMode(minecraft.getWindow().handle(),org.lwjgl.glfw.GLFW.GLFW_CURSOR,
                 org.lwjgl.glfw.GLFW.GLFW_CURSOR_NORMAL);
     }
     @Override public void removed() {
@@ -385,7 +382,7 @@ public final class RoundScreen extends Screen {
     // The HUD fan shares the world card magnification so table and hand faces read at one size.
     private static final float CARD_SCALE=CardDisplay.HUD_SCALE;
     private int size() {
-        return Math.min(Math.round(47*CARD_SCALE),Math.max(Math.round(24*CARD_SCALE),
+        return Math.min(CardArmLayout.MAX_CARD_WIDTH,Math.max(Math.round(24*CARD_SCALE),
                 Math.round(height/9f*CARD_SCALE)));
     }
     /** Horizontal pitch of a collapsed card row, kept proportional to the face width. */
@@ -411,7 +408,7 @@ public final class RoundScreen extends Screen {
     }
     private CardSettingsMenu.Rect seatPanelRect() {
         int n=table.rules.seats();
-        boolean isHost=client.player!=null && table.isHost(client.player.getUuid());
+        boolean isHost=minecraft.player!=null && table.isHost(minecraft.player.getUUID());
         int h=CardSeatMenu.HEADER_HEIGHT+CardSeatMenu.HINT_HEIGHT+4+n*CardSeatMenu.ROW_HEIGHT+4+(isHost?CardSeatMenu.FOOTER_HEIGHT:0);
         int ax=switchButton!=null?switchButton.getX():(width-CardSeatMenu.PANEL_WIDTH)/2;
         int ay=(switchButton!=null?switchButton.getY():height-24)-h-4;
@@ -419,7 +416,7 @@ public final class RoundScreen extends Screen {
     }
     private void sendSeatRemove(int targetSeat) {
         BallSportsServices.PLATFORM.sendToServer(CardTableBlockEntity.ACTION,b -> {
-            b.writeBlockPos(table.getPos());
+            b.writeBlockPos(table.getBlockPos());
             b.writeInt(version);
             b.writeByte(CardTableBlockEntity.ACTION_SEAT_REMOVE);
             b.writeByte(targetSeat);
@@ -427,7 +424,7 @@ public final class RoundScreen extends Screen {
     }
     private void sendSeatOp(int from,int to) {
         BallSportsServices.PLATFORM.sendToServer(CardTableBlockEntity.ACTION,b -> {
-            b.writeBlockPos(table.getPos());
+            b.writeBlockPos(table.getBlockPos());
             b.writeInt(version);
             b.writeByte(CardTableBlockEntity.ACTION_SEAT_OP);
             b.writeByte(from);
@@ -443,39 +440,41 @@ public final class RoundScreen extends Screen {
             fan.offset=Math.max(0,Math.min(order.size()-count(),fan.offset-(int)Math.signum(vertical)*3));
             return true;
         }
-        if (TableTopDownCamera.onCardRoundScroll(client,table.getPos(),vertical)) return true;
+        if (TableTopDownCamera.onCardRoundScroll(minecraft,table.getBlockPos(),vertical)) return true;
         return super.mouseScrolled(x,y,horizontal,vertical);
     }
-    @Override public boolean mouseClicked(double mx,double my,int button) {
+    @Override public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event, boolean doubleClick) {
+     double mx = event.x(), my = event.y();
+     int button = event.button();
         pointer();
         if (captured) { mx=cursor.x(); my=cursor.y(); }
         if (seatMenu.isOpen()) {
             CardSettingsMenu.Rect panel=seatPanelRect();
             CardSettingsMenu.Rect trigger=switchButton==null?null:new CardSettingsMenu.Rect(
                     switchButton.getX(),switchButton.getY(),switchButton.getWidth(),switchButton.getHeight());
-            UUID local=client.player.getUuid();
+            UUID local=minecraft.player.getUUID();
             CardSeatMenu.Action sel=seatMenu.handleClick(mx,my,button,panel,trigger,table.rules.seats(),
                     seat,table.isHost(local),table.playing(),occupiedSeats());
             if (sel.outcome==CardSeatMenu.Outcome.MOVE_OR_SWAP) {
                 sendSeatOp(sel.fromSeat,sel.toSeat);
                 seatMenu.close();
-                clearAndInit();
+                rebuildWidgets();
             } else if (sel.outcome==CardSeatMenu.Outcome.REMOVE_SEAT) {
                 sendSeatRemove(sel.fromSeat);
-                clearAndInit();
+                rebuildWidgets();
             } else if (sel.outcome==CardSeatMenu.Outcome.DENIED_OCCUPIED) {
                 seatNotice=label("seat_occupied_denied").getString();
                 seatNoticeUntil=System.nanoTime()+2000000000L;
             } else if (sel.outcome==CardSeatMenu.Outcome.SELECT_SOURCE
                     || sel.outcome==CardSeatMenu.Outcome.CLEAR_SOURCE
                     || sel.outcome==CardSeatMenu.Outcome.CONSUMED_CLOSE) {
-                clearAndInit();
+                rebuildWidgets();
             }
             return true;
         }
         if (button==1 && captured) {
-            if (popup!=null) { popup=null; clearAndInit(); }
-            else if (!picked.isEmpty() && v!=null && v.allows(PLAY) && !hasShiftDown()) choose(PLAY);
+            if (popup!=null) { popup=null; rebuildWidgets(); }
+            else if (!picked.isEmpty() && v!=null && v.allows(PLAY) && !net.minecraft.client.Minecraft.getInstance().hasShiftDown()) choose(PLAY);
             else picked.clear();
             return true;
         }
@@ -491,20 +490,24 @@ public final class RoundScreen extends Screen {
             send(9,0);
             return true;
         }
-        if (super.mouseClicked(mx,my,button)) return true;
-        return button == 0 && h < 0 && popup == null && !hoveredElement(mx, my).isPresent()
-                && TableTopDownCamera.beginDrag(client, table.getPos(), TableTopDownCamera.KIND_CARD, true);
+        if (super.mouseClicked(new net.minecraft.client.input.MouseButtonEvent(mx,my, event.buttonInfo()), doubleClick)) return true;
+        return button == 0 && h < 0 && popup == null && !getChildAt(mx, my).isPresent()
+                && TableTopDownCamera.beginDrag(minecraft, table.getBlockPos(), TableTopDownCamera.KIND_CARD, true);
     }
-    @Override public boolean mouseReleased(double x,double y,int button) {
+    @Override public boolean mouseReleased(net.minecraft.client.input.MouseButtonEvent event) {
+     double x = event.x(), y = event.y();
+     int button = event.button();
         if (button == 0) TableTopDownCamera.releaseDrag();
         if (seatMenu.isOpen()) return true;
         drag=-1;
-        return super.mouseReleased(captured?cursor.x():x,captured?cursor.y():y,button);
+        return super.mouseReleased(new net.minecraft.client.input.MouseButtonEvent(captured?cursor.x():x,captured?cursor.y():y, event.buttonInfo()));
     }
-    @Override public boolean mouseDragged(double x,double y,int button,double dx,double dy) {
-        if (button == 0 && TableTopDownCamera.drag(client, dx, dy)) return true;
+    @Override public boolean mouseDragged(net.minecraft.client.input.MouseButtonEvent event,double dx,double dy) {
+     double x = event.x(), y = event.y();
+     int button = event.button();
+        if (button == 0 && TableTopDownCamera.drag(minecraft, dx, dy)) return true;
         if (seatMenu.isOpen()) return true;
-        return super.mouseDragged(x,y,button,dx,dy);
+        return super.mouseDragged(event, dx, dy);
     }
 
     private void sweep(int h) {
@@ -513,61 +516,20 @@ public final class RoundScreen extends Screen {
         drag=h;
     }
 
-    private void arm(DrawContext c, boolean left, CardArmLayout.Pose pose, float delta) {
-        net.minecraft.client.render.entity.EntityRenderer<?> renderer =
-                client.getEntityRenderDispatcher().getRenderer(client.player);
-        if (!(renderer instanceof net.minecraft.client.render.entity.PlayerEntityRenderer)) return;
-        net.minecraft.client.render.entity.PlayerEntityRenderer player =
-                (net.minecraft.client.render.entity.PlayerEntityRenderer) renderer;
-        int light = client.world == null ? 0xf000f0
-                : client.getEntityRenderDispatcher().getLight(client.player, delta);
-        c.draw();
-        com.mojang.blaze3d.systems.RenderSystem.backupProjectionMatrix();
-        com.mojang.blaze3d.systems.RenderSystem.setProjectionMatrix(
-                client.gameRenderer.getBasicProjectionMatrix(CardArmLayout.HAND_FOV),
-                com.mojang.blaze3d.systems.VertexSorter.BY_DISTANCE);
-        org.joml.Matrix4fStack mv = com.mojang.blaze3d.systems.RenderSystem.getModelViewStack();
-        mv.pushMatrix();
-        mv.identity();
-        com.mojang.blaze3d.systems.RenderSystem.applyModelViewMatrix();
-        com.mojang.blaze3d.systems.RenderSystem.enableDepthTest();
-        com.mojang.blaze3d.systems.RenderSystem.enableCull();
-        com.mojang.blaze3d.systems.RenderSystem.clear(
-                org.lwjgl.opengl.GL11.GL_DEPTH_BUFFER_BIT, MinecraftClient.IS_SYSTEM_MAC);
-        net.minecraft.client.render.DiffuseLighting.enableForLevel();
-        try {
-            net.minecraft.client.util.math.MatrixStack stack = new net.minecraft.client.util.math.MatrixStack();
-            stack.translate(pose.tx, pose.ty, pose.tz);
-            stack.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(pose.rzDeg));
-            stack.multiply(RotationAxis.POSITIVE_X.rotationDegrees(pose.rxDeg));
-            stack.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(pose.ryDeg));
-            stack.translate(left ? -pose.armCenterX : pose.armCenterX, -pose.armLength, 0f);
-            renderingFirstPersonArm = true;
-            try {
-                if (left) player.renderLeftArm(stack, c.getVertexConsumers(), light, client.player);
-                else player.renderRightArm(stack, c.getVertexConsumers(), light, client.player);
-            } finally {
-                renderingFirstPersonArm = false;
-            }
-            c.draw();
-        } finally {
-            com.mojang.blaze3d.systems.RenderSystem.clear(
-                    org.lwjgl.opengl.GL11.GL_DEPTH_BUFFER_BIT, MinecraftClient.IS_SYSTEM_MAC);
-            mv.popMatrix();
-            com.mojang.blaze3d.systems.RenderSystem.applyModelViewMatrix();
-            com.mojang.blaze3d.systems.RenderSystem.restoreProjectionMatrix();
-            net.minecraft.client.render.DiffuseLighting.enableGuiDepthLighting();
-        }
+    private final CardArmRenderer.Arms cardArms = new CardArmRenderer.Arms();
+
+    private void arm(GuiGraphicsExtractor c, boolean left, CardArmLayout.Pose pose, float delta) {
+        cardArms.extract(c, left, pose, width, height, delta);
     }
 
-    private void face(DrawContext c,int id,int x,int y,int w) {
-        c.drawTexture(BallSportsMod.id("textures/card/"+CardFaces.path(table.rules.game(),id)+".png"),
-                x,y,w,w*3/2,0,0,96,144,96,144);
+    private void face(GuiGraphicsExtractor c,int id,int x,int y,int w) {
+        c.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, BallSportsMod.id("textures/card/"+CardFaces.path(table.rules.game(),id)+".png"),
+                x,y,0,0,w,w*3/2,96,144,96,144);
     }
-    private void line(DrawContext c,String text,int x,int y,int w,int color) {
-        c.drawTextWithShadow(textRenderer,textRenderer.trimToWidth(text,w),x,y,color);
+    private void line(GuiGraphicsExtractor c,String text,int x,int y,int w,int color) {
+        c.text(font,font.plainSubstrByWidth(text,w),x,y,color);
     }
-    private void plaque(DrawContext c,ButtonWidget b,boolean over) {
+    private void plaque(GuiGraphicsExtractor c,Button b,boolean over) {
         boolean down=pressed==b && System.nanoTime()<pressUntil;
         boolean main=primary.contains(b);
         int x=b.getX(),y=b.getY()+(down?1:over?-1:0),w=b.getWidth();
@@ -580,22 +542,22 @@ public final class RoundScreen extends Screen {
         c.fill(x+3,y+2,x+w-3,y+3,down?0x90000000:0x55ffdf94);
         for (int dx:new int[]{2,w-4}) c.fill(x+dx,y+7,x+dx+2,y+10,edge);
         String text=b.getMessage().getString();
-        float scale=Math.min(1f,(w-9f)/Math.max(1,textRenderer.getWidth(text)));
-        c.getMatrices().push();
-        c.getMatrices().translate(x+w/2f,y+8.5f,0);
-        c.getMatrices().scale(scale,scale,1);
-        c.drawCenteredTextWithShadow(textRenderer,text,0,-4,b.active?WHITE:0xaaa9a6);
-        c.getMatrices().pop();
+        float scale=Math.min(1f,(w-9f)/Math.max(1,font.width(text)));
+        c.pose().pushMatrix();
+        c.pose().translate(x+w/2f,y+8.5f);
+        c.pose().scale(scale,scale);
+        c.centeredText(font,text,0,-4,b.active?WHITE:0xFFaaa9a6);
+        c.pose().popMatrix();
     }
 
     private String actor(int i) {
         if (i<0 || i>=table.rules.seats()) return "";
         UUID id=table.occupant(i);
-        PlayerEntity p=id==null?null:client.world.getPlayerByUuid(id);
+        Player p=id==null?null:minecraft.level.getPlayerByUUID(id);
         String name=table.virtualAiSeat(i) || table.lastRoundVirtualAiSeat(i)
-                ?Text.translatable("ballsports.virtual_ai.name",i+1).getString()
+                ?Component.translatable("ballsports.virtual_ai.name",i+1).getString()
                 :table.maidSeat(i)?table.maidName(i):p==null?"":p.getName().getString();
-        return "#"+(i+1)+" "+textRenderer.trimToWidth(name,54);
+        return "#"+(i+1)+" "+font.plainSubstrByWidth(name,54);
     }
 
     private String points(int[] hand,boolean split) {
@@ -605,7 +567,7 @@ public final class RoundScreen extends Screen {
         return score.status.isEmpty()?value:label(score.status).getString()+" "+value;
     }
 
-    private void ownPoints(DrawContext c,boolean compact) {
+    private void ownPoints(GuiGraphicsExtractor c,boolean compact) {
         if (seat<0 || seat>=v.hands.length || v.hands[seat].length==0 || table.rules.layout()!=CardLayout.DEALER) return;
         int[] hand=v.hands[seat];
         int split=v.splitOffset;
@@ -622,9 +584,9 @@ public final class RoundScreen extends Screen {
             line(c,text,width/2,5,width/2-6,GOLD);
             return;
         }
-        int w=Math.min(x-3,textRenderer.getWidth(text)/2+6);
+        int w=Math.min(x-3,font.width(text)/2+6);
         c.fill(x-w,y-3,x+w,y+11,0xdf102824);
-        c.drawCenteredTextWithShadow(textRenderer,text,x,y,GOLD);
+        c.centeredText(font,text,x,y,GOLD);
     }
 
     private String status(View pub,int i) {
@@ -647,10 +609,10 @@ public final class RoundScreen extends Screen {
 
     private int rail() { return Math.min(146,width/3); }
 
-    private void seats(DrawContext c,View pub) {
+    private void seats(GuiGraphicsExtractor c,View pub) {
         int x=width-rail(),step=Math.min(25,(height-65)/pub.hands.length);
-        int speaking=table.rules.voices() && client.world!=null
-                ? table.voiceSubtitle().speakerSeat(client.world.getTime()) : -1;
+        int speaking=table.rules.voices() && minecraft.level!=null
+                ? table.voiceSubtitle().speakerSeat(minecraft.level.getGameTime()) : -1;
         for (int i=0;i<pub.hands.length;i++) {
             if (table.occupant(i)==null && !table.virtualAiSeat(i) && !table.lastRoundVirtualAiSeat(i)) continue;
             int y=22+i*step;
@@ -661,8 +623,8 @@ public final class RoundScreen extends Screen {
             if (talk) c.fill(width-6,y,width-4,y+step-1,0xffe5b968);
             line(c,actor(i),x+5,y+2,rail()-42,turn?GOLD:WHITE);
             String count="×"+CardDisplay.count(pub,i);
-            int right=width-8-textRenderer.getWidth(count);
-            c.drawTextWithShadow(textRenderer,count,right,y+step/2-4,turn?GOLD:0x82edbf);
+            int right=width-8-font.width(count);
+            c.text(font,count,right,y+step/2-4,turn?GOLD:0xFF82edbf);
             if (right>x+rail()-Math.round(29*CARD_SCALE)) face(c,CardRound.BACK,
                     right-Math.round(10*CARD_SCALE),y+step/2-6,Math.round(8*CARD_SCALE));
             String st=status(pub,i);
@@ -670,11 +632,11 @@ public final class RoundScreen extends Screen {
                 String h=label("host_tag").getString();
                 st=st.isEmpty()?h:h+" "+st;
             }
-            line(c,st,x+5,y+step-11,rail()-42,pub.vulnerable==i?0xff8067:GOLD);
+            line(c,st,x+5,y+step-11,rail()-42,pub.vulnerable==i?0xFFff8067:GOLD);
         }
     }
 
-    private void recent(DrawContext c,View pub,CardDisplay.ResultLayout layout) {
+    private void recent(GuiGraphicsExtractor c,View pub,CardDisplay.ResultLayout layout) {
         boolean result=layout!=null;
         CardRules.Game game=table.rules.game();
         if (shownPublic!=pub) {
@@ -716,12 +678,12 @@ public final class RoundScreen extends Screen {
                 scale=Math.max(.24f,Math.min(.65f,available/(float)needed));
                 limit=(int)((width/2-6)/scale);
             }
-            c.getMatrices().push();
-            c.getMatrices().translate(layout.compact?width/2:0,layout.recentY*(1-scale),0);
-            c.getMatrices().scale(scale,scale,1);
+            c.pose().pushMatrix();
+            c.pose().translate(layout.compact?width/2:0,layout.recentY*(1-scale));
+            c.pose().scale(scale,scale);
         }
         int step=Math.min(w+1,(limit-16-w)/Math.max(1,cards.length-1));
-        int right=Math.min(limit,Math.max(textRenderer.getWidth(action)+16,16+w+step*(cards.length-1)));
+        int right=Math.min(limit,Math.max(font.width(action)+16,16+w+step*(cards.length-1)));
         c.fill(5,y,right,y+15+(cards.length==0?0:w*3/2+2),0xda102824);
         c.fill(5,y,7,y+15,0xffe5b968);
         line(c,action,10,y+3,right-12,GOLD);
@@ -730,38 +692,38 @@ public final class RoundScreen extends Screen {
             if (game==TEXAS_HOLDEM && cards[i]<0) {
                 c.fill(x,y+14,x+w,y+14+w*3/2,0xffc49e62);
                 c.fill(x+1,y+15,x+w-1,y+13+w*3/2,0xff174039);
-                c.drawCenteredTextWithShadow(textRenderer,"◇",x+w/2,y+10+w*3/4,GOLD);
+                c.centeredText(font,"◇",x+w/2,y+10+w*3/4,GOLD);
             } else face(c,cards[i],x,y+14,w);
         }
         if (game==DOU_DIZHU && pub.bottom.length>0) {
             int top=result?layout.recentY:22;
             String title=label("bottom").getString();
-            int left=10+textRenderer.getWidth(title)+5;
+            int left=10+font.width(title)+5;
             int size=Math.round(16*CARD_SCALE);
             int stride=Math.min(Math.round(17*CARD_SCALE),(limit-left-size)/Math.max(1,pub.bottom.length-1));
             line(c,title,10,top+6,left-12,GOLD);
             for (int i=0;i<pub.bottom.length;i++) face(c,pub.bottom[i],left+i*stride,top,size);
         }
-        if (result) c.getMatrices().pop();
+        if (result) c.pose().popMatrix();
     }
 
-    private void renderVoiceSubtitle(DrawContext c,float delta) {
-        if (!table.rules.voices() || client.world==null) return;
+    private void renderVoiceSubtitle(GuiGraphicsExtractor c,float delta) {
+        if (!table.rules.voices() || minecraft.level==null) return;
         CardVoiceSubtitle sub=table.voiceSubtitle();
-        long now=client.world.getTime();
+        long now=minecraft.level.getGameTime();
         float alpha=sub.alpha(now,delta);
         int a=Math.round(alpha*255f);
         if (a<8 || sub.voice()==null) return;
-        Text lineText=Text.translatable("card.ballsports.voice_ui_format",
-                Text.literal(sub.speaker()).formatted(net.minecraft.util.Formatting.GOLD),
-                Text.translatable(sub.voice().translationKey()).formatted(net.minecraft.util.Formatting.WHITE));
+        Component lineText=Component.translatable("card.ballsports.voice_ui_format",
+                ParticipantNames.component(sub.speaker()).withStyle(net.minecraft.ChatFormatting.GOLD),
+                Component.translatable(sub.voice().translationKey()).withStyle(net.minecraft.ChatFormatting.WHITE));
         int zoneW=active()?breadth():Math.max(140,width-rail()-8);
         int maxW=Math.min(256,Math.max(128,zoneW-20));
-        List<net.minecraft.text.OrderedText> wrapped=textRenderer.wrapLines(lineText,maxW-14);
+        List<net.minecraft.util.FormattedCharSequence> wrapped=font.split(lineText,maxW-14);
         if (wrapped.isEmpty()) return;
         int lines=Math.min(2,wrapped.size());
         int longest=0;
-        for (int i=0;i<lines;i++) longest=Math.max(longest,textRenderer.getWidth(wrapped.get(i)));
+        for (int i=0;i<lines;i++) longest=Math.max(longest,font.width(wrapped.get(i)));
         int boxW=Math.min(maxW,Math.max(96,longest+16));
         int boxH=6+lines*10+4;
         int handTop=count()>0?y(count()/2)-8:height-(active()?76:54);
@@ -782,11 +744,11 @@ public final class RoundScreen extends Screen {
         c.fill(boxX,boxTop,boxX+boxW,boxTop+boxH,bg);
         c.fill(boxX,boxTop,boxX+2,boxTop+boxH,accent);
         for (int i=0;i<lines;i++) {
-            c.drawTextWithShadow(textRenderer,wrapped.get(i),boxX+7,boxTop+5+i*10,textColor);
+            c.text(font,wrapped.get(i),boxX+7,boxTop+5+i*10,textColor);
         }
     }
 
-    @Override public void render(DrawContext c,int mx,int my,float delta) {
+    @Override public void extractRenderState(GuiGraphicsExtractor c,int mx,int my,float delta) {
         boolean result=v!=null && v.phase==CardRound.Phase.RESULT;
         pointer();
         if (captured) {
@@ -801,13 +763,13 @@ public final class RoundScreen extends Screen {
         boolean compactPoints=result && layout.compact && table.rules.layout()==CardLayout.DEALER;
         line(c,label(table.rules.game()).getString()+" · "+state,6,5,compactPoints?width/2-10:width-35,GOLD);
         if (v!=null && v.color>=0 && v.color<4) c.fill(width-27,4,width-6,14,0xff000000|CardFaces.TINT[v.color]);
-        long ticks=Math.max(0,table.deadline()-client.world.getTime());
+        long ticks=Math.max(0,table.deadline()-minecraft.level.getGameTime());
         c.fill(0,17,(int)(width*Math.min(600,ticks)/600),19,ticks<100?0xffee7559:0xff68debe);
         if (!table.playing()) for (int i=0;i<table.rules.seats();i++) {
             UUID id=table.occupant(i);
-            PlayerEntity p=id==null?null:client.world.getPlayerByUuid(id);
+            Player p=id==null?null:minecraft.level.getPlayerByUUID(id);
             String name=table.virtualAiSeat(i) || table.lastRoundVirtualAiSeat(i)
-                    ?Text.translatable("ballsports.virtual_ai.name",i+1).getString()
+                    ?Component.translatable("ballsports.virtual_ai.name",i+1).getString()
                     :table.maidSeat(i)?table.maidName(i):p==null?id==null?"—":"…":p.getName().getString();
             boolean host=id!=null && table.isHost(id);
             if (host) name=label("host_tag").getString()+" "+name;
@@ -822,12 +784,12 @@ public final class RoundScreen extends Screen {
             if (result) {
                 int[] cards=i<v.hands.length?v.hands[i]:new int[0];
                 int shown=cards.length>0 && (cards[0]>=0 || cards[cards.length-1]>=0)?Math.min(6,cards.length):0;
-                int scoreWidth=textRenderer.getWidth(score);
+                int scoreWidth=font.width(score);
                 int scoreX=layout.scoreX(scoreWidth),cardsX=layout.cardsX(shown,scoreWidth);
                 int cardY=layout.cardY(i),textY=cardY+(layout.cardHeight-9)/2;
                 line(c,prefix+" "+name,left,textY,cardsX-4,host?0xffffd86b:WHITE);
                 for (int j=0;j<shown;j++) face(c,cards[j],left+cardsX+j*layout.step(shown,scoreWidth),cardY,layout.cardWidth);
-                line(c,score,left+scoreX,textY,layout.columnWidth-scoreX,i<v.net.length && v.net[i]<0?0xff9386:0x82edbf);
+                line(c,score,left+scoreX,textY,layout.columnWidth-scoreX,i<v.net.length && v.net[i]<0?0xFFff9386:0xFF82edbf);
                 continue;
             }
             int space=width/2-59;
@@ -841,18 +803,18 @@ public final class RoundScreen extends Screen {
                 }
             }
             line(c,prefix+" "+name,left,top,space,host?0xffffd86b:v!=null && i==v.turn?GOLD:WHITE);
-            line(c,score,left+width/2-57,top,51,result && v.net[i]<0?0xff9386:0x82edbf);
+            line(c,score,left+width/2-57,top,51,result && v.net[i]<0?0xFFff9386:0xFF82edbf);
         }
-        Text tip=label("help_"+table.rules.game().name().toLowerCase(Locale.ROOT));
+        Component tip=label("help_"+table.rules.game().name().toLowerCase(Locale.ROOT));
         int footerWidth=result && layout.compact?width/2:width;
         if (!table.playing()) line(c,tip.getString(),6,result?layout.tipY:72,footerWidth-12,WHITE);
         if (result && seat>=0 && seat<v.net.length) {
             int deltaChips=v.net[seat];
             String net=(deltaChips>0?"+":"")+deltaChips;
-            Text text=label("balance",net,table.itemNet(seat));
+            Component text=label("balance",net,table.itemNet(seat));
             int half=Math.min(106,footerWidth/2-4);
             c.fill(footerWidth/2-half,layout.balanceY,footerWidth/2+half,layout.balanceY+17,0xff183d39);
-            c.drawCenteredTextWithShadow(textRenderer,textRenderer.trimToWidth(text.getString(),half*2-4),
+            c.centeredText(font,font.plainSubstrByWidth(text.getString(),half*2-4),
                     footerWidth/2,layout.balanceY+4,GOLD);
         } else if (table.playing() && v!=null) {
             String detail="";
@@ -873,8 +835,8 @@ public final class RoundScreen extends Screen {
             }
             line(c,detail,6,22,width-rail()-12,GOLD);
         } else if (!table.playing()) {
-            Text help=table.rules.wagering()?label("escrow",table.stakeName(),table.rules.multiplier(),
-                    CardVault.exposure(CardRound.liability(table.rules,Math.max(0,seat)),table.rules.multiplier())):label("free");
+            Component help=table.rules.wagering()?label("escrow",table.rules.multiplier(),
+                    table.stakeCost(CardRound.liability(table.rules,Math.max(0,seat))),table.stakeName()):label("free");
             line(c,help.getString(),6,result?layout.balanceY:82,footerWidth-12,GOLD);
         }
         if (v!=null) {
@@ -886,10 +848,13 @@ public final class RoundScreen extends Screen {
             sweep(h);
             if (hovered!=h) { hovered=h; liftStart=System.nanoTime(); }
             int lift=(int)(6*CardLayout.smooth((System.nanoTime()-liftStart)/95000000.0));
-            boolean arms=captured && count()>0 && client.options.getPerspective().isFirstPerson()
-                    && !client.player.isInvisible() && !TableTopDownCamera.isTopDownOrBlending();
-            boolean slim=arms && client.player.getSkinTextures().model().getName().equals("slim");
-            double aspect=arms ? (double)client.getWindow().getWidth()/Math.max(1,client.getWindow().getHeight()) : 16.0/9.0;
+            boolean arms=captured && count()>0 && minecraft.player.getVehicle() instanceof CardSeatEntity
+                    && table.getBlockPos().equals(((CardSeatEntity)minecraft.player.getVehicle()).center())
+                    && minecraft.options.getCameraType().isFirstPerson() && minecraft.getCameraEntity()==minecraft.player
+                    && !minecraft.gameRenderer.mainCamera().isDetached() && !minecraft.player.isInvisible()
+                    && !TableTopDownCamera.isTopDownOrBlending();
+            boolean slim=arms && minecraft.player.getSkin().model() == net.minecraft.world.entity.player.PlayerModelType.SLIM;
+            double aspect=arms ? (double)minecraft.getWindow().getScreenWidth()/Math.max(1,minecraft.getWindow().getScreenHeight()) : 16.0/9.0;
             if (arms) {
                 int mid=count()/2;
                 int fanCenterX=(x(0)+x(count()-1)+size())/2;
@@ -901,14 +866,14 @@ public final class RoundScreen extends Screen {
                 int id=order.get(i+fan.offset),y=y(i)-(i==h?lift:0);
                 float angle=(2f*i-count()+1)/Math.max(1,count()-1)*.085f;
                 int pivotX=x(i)+size()/2,pivotY=y+size()*3/2;
-                c.getMatrices().push();
-                if (remaining>0 && i<slide.length) c.getMatrices().translate((float)(slide[i]*remaining),0,0);
-                c.getMatrices().translate(pivotX,pivotY,0);
-                c.getMatrices().multiply(RotationAxis.POSITIVE_Z.rotation(i==h?0:angle));
-                c.getMatrices().translate(-pivotX,-pivotY,0);
+                c.pose().pushMatrix();
+                if (remaining>0 && i<slide.length) c.pose().translate((float)(slide[i]*remaining),0);
+                c.pose().translate(pivotX,pivotY);
+                c.pose().rotate(i==h?0:angle);
+                c.pose().translate(-pivotX,-pivotY);
                 if (picked.get(id)) c.fill(x(i)-2,y-2,x(i)+size()+2,y+size()*3/2+2,0xffffd364);
                 face(c,v.hands[seat][id],x(i),y,size());
-                c.getMatrices().pop();
+                c.pose().popMatrix();
             }
             if (remaining==0 && h>=0 && spacing()<size()) face(c,v.hands[seat][order.get(h+fan.offset)],x(h),y(h)-lift,size());
             if (arms) {
@@ -922,19 +887,20 @@ public final class RoundScreen extends Screen {
         if (v!=null) ownPoints(c,result && layout.compact);
         renderVoiceSubtitle(c,delta);
         boolean hot=hovered>=0;
-        for (ButtonWidget b:buttons) {
+        for (Button b:buttons) {
             boolean over=!seatMenu.isOpen() && b.active && b.isMouseOver(mx,my);
             hot|=over;
             plaque(c,b,over);
         }
         if (seatMenu.isOpen()) {
-            CardScreen.renderSeatMenu(c,textRenderer,client.world,table,seatMenu,seatPanelRect(),
-                    table.rules.seats(),client.player.getUuid(),mx,my,seatNotice,seatNoticeUntil);
+            CardScreen.renderSeatMenu(c,font,minecraft.level,table,seatMenu,seatPanelRect(),
+                    table.rules.seats(),minecraft.player.getUUID(),mx,my,seatNotice,seatNoticeUntil);
         }
         if (seat>=0 || table.playing()) renderViewToggleHint(c);
         if (captured) {
-            c.getMatrices().push();
-            c.getMatrices().translate(mx,my,500);
+            c.pose().pushMatrix();
+            c.nextStratum();
+            c.pose().translate(mx,my);
             int r=hot?4:3;
             for (int i=-r;i<=r;i++) {
                 int w=r-Math.abs(i);
@@ -942,21 +908,21 @@ public final class RoundScreen extends Screen {
                 c.fill(-w,i+r,w+1,i+r+1,hot?0xffffcc61:0xfff1efe0);
             }
             c.fill(0,2*r+1,1,2*r+4,0xfff7ab56);
-            c.getMatrices().pop();
+            c.pose().popMatrix();
         }
     }
 
-    private void renderViewToggleHint(DrawContext c) {
-        Text hint=seat>=0
+    private void renderViewToggleHint(GuiGraphicsExtractor c) {
+        Component hint=seat>=0
                 ? TableTopDownCamera.hudToggleHintText().copy().append(" · ").append(TableTopDownCamera.hudZoomHintText())
                 : TableTopDownCamera.hudZoomHintText();
-        int bw=textRenderer.getWidth(hint)+10;
+        int bw=font.width(hint)+10;
         int bx=width-bw-6;
         int by=height-20-19*((Math.max(1,buttons.size())-1)/Math.max(1,Math.min(Math.max(5,width/(active()?46:60)),Math.max(1,buttons.size()))))-17;
         by=Math.min(by,height-36);
         c.fill(bx-1,by-1,bx+bw+1,by+14,0xaa9a7a3e);
         c.fill(bx,by,bx+bw,by+13,0xb80e1f1e);
-        c.drawTextWithShadow(textRenderer,hint,bx+5,by+3,
+        c.text(font,hint,bx+5,by+3,
                 (TableTopDownCamera.isTopDownEnabled() || TableTopDownCamera.isZoomed())?0xffffe38a:0xffcfe4db);
     }
 }

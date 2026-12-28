@@ -1,5 +1,8 @@
 package io.github.hiroaaaa.ballsports.mahjong.client;
 
+import static io.github.hiroaaaa.ballsports.mahjong.client.MahjongText.label;
+
+import io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera;
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.GamePhase;
 import io.github.hiroaaaa.ballsports.mahjong.core.model.ActionType;
 import io.github.hiroaaaa.ballsports.mahjong.core.model.MahjongSameTileMatcher;
@@ -10,27 +13,26 @@ import io.github.hiroaaaa.ballsports.mahjong.network.MahjongNetwork;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableBlockEntity;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableLayout;
 import io.github.hiroaaaa.ballsports.mahjong.world.TableAnimState;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.font.TextRenderer;
-import net.minecraft.client.render.Camera;
-import net.minecraft.client.render.LightmapTextureManager;
-import net.minecraft.client.render.OverlayTexture;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.render.WorldRenderer;
-import net.minecraft.client.render.block.entity.BlockEntityRenderer;
-import net.minecraft.client.render.block.entity.BlockEntityRendererFactory;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.RotationAxis;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.Camera;
+import net.minecraft.util.LightCoordsUtil;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import io.github.hiroaaaa.ballsports.core.client.render.SportsGeometry;
+import io.github.hiroaaaa.ballsports.core.client.render.SportsBlockRenderer;
+import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.AABB;
+import com.mojang.math.Axis;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.WeakHashMap;
 
 /**
  * 3D 实体全自动麻将桌合批渲染器：
@@ -40,15 +42,15 @@ import java.util.concurrent.ConcurrentHashMap;
  * - 联机可见立牌平滑抬起插值：支持四家瞄准/选牌（含 AI 出牌前挑牌）微倾抬起同步展示；
  * - 零共面防闪烁 + NeoForge 大包围盒 + 桌面空气格稳定光照采样。
  */
-public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlockEntity> {
+public class MahjongTableRenderer extends SportsBlockRenderer.Table<MahjongTableBlockEntity> {
 
     private static final float FELT_Y = MahjongTableLayout.FELT_TOP_Y;
     private static final float TW = MahjongTableLayout.TILE_W;
     private static final float TH = MahjongTableLayout.TILE_H;
     private static final float TD = MahjongTableLayout.TILE_D;
 
-    private static final Map<BlockPos, ClientAnimTracker> ANIM_TRACKERS =
-        new ConcurrentHashMap<BlockPos, ClientAnimTracker>();
+    // A replacement table or another dimension at the same position starts a fresh animation.
+    private final Map<MahjongTableBlockEntity, ClientAnimTracker> animations = new WeakHashMap<>();
 
     private static final class ClientAnimTracker {
         int lastSeq = -1;
@@ -64,25 +66,21 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
         long lastFrameMs = System.currentTimeMillis();
     }
 
-    private final TextRenderer textRenderer;
+    private final Font textRenderer;
 
-    public MahjongTableRenderer(BlockEntityRendererFactory.Context ctx) {
-        this.textRenderer = ctx.getTextRenderer();
+    public MahjongTableRenderer(BlockEntityRendererProvider.Context ctx) {
+        this.textRenderer = ctx.font();
     }
 
     @Override
-    public boolean rendersOutsideBoundingBox(MahjongTableBlockEntity blockEntity) {
-        return false;
-    }
-
-    @Override
-    public int getRenderDistance() {
+    public int getViewDistance() {
         return 96;
     }
 
-    public Box getRenderBoundingBox(MahjongTableBlockEntity blockEntity) {
-        BlockPos pos = blockEntity.getPos();
-        return new Box(
+    @Override
+    public AABB getRenderBoundingBox(MahjongTableBlockEntity blockEntity) {
+        BlockPos pos = blockEntity.getBlockPos();
+        return new AABB(
             pos.getX() - 2.6D,
             pos.getY() - 0.1D,
             pos.getZ() - 2.6D,
@@ -92,18 +90,43 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
         );
     }
 
+    private final SportsGeometry body = bakeBody();
+    private final SportsGeometry[] walls = new SportsGeometry[35];
+
+    private final SportsGeometry idleConsole = bakeIdleConsole();
+
+    private static SportsGeometry bakeIdleConsole() {
+        SportsGeometry geometry = new SportsGeometry();
+        PoseStack matrices = new PoseStack();
+        VertexConsumer out = geometry.getBuffer(RenderTypes.entityCutout(MahjongTileAtlas.ATLAS_TEXTURE));
+        renderCenterConsoleAndDiceOpaque(matrices, out, 0, null, TableAnimState.IDLE, 0, 0, false);
+        renderElevatorPallets(matrices, out, 0, 0, 1);
+        renderCenterGlassCoverTranslucent(matrices,
+            geometry.getBuffer(RenderTypes.entityTranslucent(MahjongTileAtlas.ATLAS_TEXTURE)), 0, 0, false);
+        return geometry;
+    }
+
+    private static SportsGeometry bakeBody() {
+        SportsGeometry geometry = new SportsGeometry();
+        PoseStack matrices = new PoseStack();
+        VertexConsumer out = geometry.getBuffer(RenderTypes.entityCutout(MahjongTileAtlas.ATLAS_TEXTURE));
+        renderAutomaticTableBody(matrices, out, 0);
+        renderFourPhysicalChairs(matrices, out, 0);
+        return geometry;
+    }
+
     @Override
     public void render(MahjongTableBlockEntity entity,
                        float tickDelta,
-                       MatrixStack matrices,
-                       VertexConsumerProvider vertexConsumers,
+                       PoseStack matrices,
+                       SportsGeometry vertexConsumers,
                        int packedLight,
                        int overlay) {
-        BlockPos tablePos = entity.getPos();
+        BlockPos tablePos = entity.getBlockPos();
         MahjongClientView view = MahjongNetwork.getClientView(tablePos);
         int light = resolveStableTableLight(entity, packedLight);
 
-        ClientAnimTracker tracker = trackerFor(tablePos);
+        ClientAnimTracker tracker = animations.computeIfAbsent(entity, key -> new ClientAnimTracker());
         long nowMs = System.currentTimeMillis();
         float frameDt = Math.max(0.001F, Math.min(0.05F, (nowMs - tracker.lastFrameMs) / 1000.0F));
         tracker.lastFrameMs = nowMs;
@@ -112,26 +135,25 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
         float animProg = resolveMonotonicAnimProgress(tracker, view, animState);
 
         VertexConsumer opaqueVc = vertexConsumers.getBuffer(
-            RenderLayer.getEntityCutoutNoCull(MahjongTileAtlas.ATLAS_TEXTURE));
+            RenderTypes.entityCutout(MahjongTileAtlas.ATLAS_TEXTURE));
 
-        matrices.push();
+        matrices.pushPose();
         matrices.translate(0.5F, 0.0F, 0.5F);
 
-        // 1. 机箱、底座立柱、红木外框、深色升牌暗槽与四块静态绿绒布
-        renderAutomaticTableBody(matrices, opaqueVc, light);
-
-        // 2. 四向宽大豪华单人皮质沙发椅（坐垫前探贴桌、靠背高挑外延）
-        renderFourPhysicalChairs(matrices, opaqueVc, light);
+        vertexConsumers.model(matrices, body, light);
 
         // 3. 中央盖板与骰盘：SHUFFLING 期间向上升起（+0.088F），绝对不向下沉入桌体
         float consoleOffsetY = computeConsoleRiseOffset(animState, animProg);
         boolean consoleHovered = MahjongCrosshairController.isConsoleHovered(tablePos);
-        renderCenterConsoleAndDiceOpaque(matrices, opaqueVc, light, view, animState, animProg, consoleOffsetY, consoleHovered);
-
-        // 4. 4 块可动升牌挡板（开槽下沉 -> 托升牌墙 -> 锁平）
         float palletOffsetY = computePalletOffset(animState, animProg);
-        float palletScale = computePalletWidthScale(animState, animProg);
-        renderElevatorPallets(matrices, opaqueVc, light, palletOffsetY, palletScale);
+        boolean idle = animState == TableAnimState.IDLE && !consoleHovered
+            && (view == null || (view.getPhase() == GamePhase.INIT && view.getDice1() == 1 && view.getDice2() == 1));
+        if (idle) {
+            vertexConsumers.model(matrices, idleConsole, light);
+        } else {
+            renderCenterConsoleAndDiceOpaque(matrices, opaqueVc, light, view, animState, animProg, consoleOffsetY, consoleHovered);
+            renderElevatorPallets(matrices, opaqueVc, light, palletOffsetY, computePalletWidthScale(animState, animProg));
+        }
 
         // 洗牌聚拢残牌动画（非首次空桌开局时展示向中心槽汇入）
         if (animState == TableAnimState.SHUFFLING && view != null && view.getAnimDurationTicks() > 20) {
@@ -141,11 +163,11 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
         if (view == null || view.getPhase() == GamePhase.INIT || view.getPhase() == GamePhase.SKILL_SELECT) {
             // 未开局/刚落座/旁观走进房间时也立即完整展示四面 136 张备战牌墙，绝不渲染空白绿布桌
             for (int s = 0; s < 4; s++) {
-                matrices.push();
-                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(s * 90.0F));
-                renderWallStack(matrices, opaqueVc, light, 34, palletOffsetY);
+                matrices.pushPose();
+                matrices.mulPose(Axis.YP.rotationDegrees(s * 90.0F));
+                renderWallStack(matrices, vertexConsumers, light, 34, palletOffsetY);
                 if (view != null) renderMelds(matrices, opaqueVc, light, tracker, frameDt, view, s, -1);
-                matrices.pop();
+                matrices.popPose();
             }
         } else {
             float flightProgress = resolveDiscardFlightProgress(tracker, view);
@@ -163,11 +185,11 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
             int[] wallPerSide = distributeWallCounts(totalWall);
 
             for (int s = 0; s < 4; s++) {
-                matrices.push();
-                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(s * 90.0F));
+                matrices.pushPose();
+                matrices.mulPose(Axis.YP.rotationDegrees(s * 90.0F));
 
                 if (showWalls) {
-                    renderWallStack(matrices, opaqueVc, light, wallPerSide[s], wallRaiseY);
+                    renderWallStack(matrices, vertexConsumers, light, wallPerSide[s], wallRaiseY);
                 }
 
                 if (dealProgress > 0.001F) {
@@ -208,31 +230,33 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
                     }
                 }
 
-                matrices.pop();
+                matrices.popPose();
             }
         }
 
         // 5. 半透明通道：亚克力骰罩 + 本地准心瞄准高光框
-        VertexConsumer transVc = vertexConsumers.getBuffer(
-            RenderLayer.getEntityTranslucent(MahjongTileAtlas.ATLAS_TEXTURE));
-        renderCenterGlassCoverTranslucent(matrices, transVc, light, consoleOffsetY, consoleHovered);
-        if (view != null && view.getPhase() != GamePhase.INIT && !animState.isAnimatingStart()) {
-            renderCrosshairHighlightShellTranslucent(matrices, transVc, light, tracker, tablePos, view);
-            renderSameTileMatchShellsTranslucent(matrices, transVc, tracker, view);
+        if (!idle) {
+            VertexConsumer transVc = vertexConsumers.getBuffer(
+                RenderTypes.entityTranslucent(MahjongTileAtlas.ATLAS_TEXTURE));
+            renderCenterGlassCoverTranslucent(matrices, transVc, light, consoleOffsetY, consoleHovered);
+            if (view != null && view.getPhase() != GamePhase.INIT && !animState.isAnimatingStart()) {
+                renderCrosshairHighlightShellTranslucent(matrices, transVc, light, tracker, tablePos, view);
+                renderSameTileMatchShellsTranslucent(matrices, transVc, tracker, view);
+            }
         }
 
-        matrices.pop();
+        matrices.popPose();
 
         if (io.github.hiroaaaa.ballsports.core.client.RenderDetail.distant(tablePos)) return;
         if (view == null || view.getPhase() == GamePhase.INIT) {
             renderCenterLabel(matrices, vertexConsumers, light, tablePos, view,
-                "点击中央按骰开局 · 点击座椅入座", 0xFFF3E2A2, FELT_Y + 0.088F);
+                label("table.idle"), 0xFFF3E2A2, FELT_Y + 0.088F);
         } else {
             String centerText = view.getPhase() == GamePhase.SKILL_SELECT
-                ? net.minecraft.text.Text.translatable("skill.ballsports.mahjong.select_title").getString()
+                ? net.minecraft.network.chat.Component.translatable("skill.ballsports.mahjong.select_title").getString()
                 : animState.isAnimatingStart()
                 ? animBannerText(animState, view.getDice1(), view.getDice2())
-                : ("余" + view.getRemainingWallTiles() + (view.getPot() > 0 ? " · 供托" + view.getPot() : ""));
+                : (label("wall", view.getRemainingWallTiles()) + (view.getPot() > 0 ? " · " + label("pot", view.getPot()) : ""));
             renderCenterLabel(matrices, vertexConsumers, light, tablePos, view,
                 centerText, 0xFFF3E2A2, FELT_Y + 0.085F + consoleOffsetY);
         }
@@ -245,28 +269,19 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
     }
 
     private static int resolveStableTableLight(MahjongTableBlockEntity entity, int packedLight) {
-        if (entity.getWorld() == null) {
+        if (entity.getLevel() == null) {
             return packedLight;
         }
-        int aboveLight = WorldRenderer.getLightmapCoordinates(entity.getWorld(), entity.getPos().up());
+        int aboveLight = LightCoordsUtil.getLightCoords(entity.getLevel(), entity.getBlockPos().above());
         int blockL = Math.max(
-            LightmapTextureManager.getBlockLightCoordinates(packedLight),
-            LightmapTextureManager.getBlockLightCoordinates(aboveLight)
+            LightCoordsUtil.block(packedLight),
+            LightCoordsUtil.block(aboveLight)
         );
         int skyL = Math.max(
-            LightmapTextureManager.getSkyLightCoordinates(packedLight),
-            LightmapTextureManager.getSkyLightCoordinates(aboveLight)
+            LightCoordsUtil.sky(packedLight),
+            LightCoordsUtil.sky(aboveLight)
         );
-        return LightmapTextureManager.pack(Math.max(4, blockL), skyL);
-    }
-
-    private static ClientAnimTracker trackerFor(BlockPos pos) {
-        ClientAnimTracker t = ANIM_TRACKERS.get(pos);
-        if (t == null) {
-            t = new ClientAnimTracker();
-            ANIM_TRACKERS.put(pos, t);
-        }
-        return t;
+        return LightCoordsUtil.pack(Math.max(4, blockL), skyL);
     }
 
     private static float resolveMonotonicAnimProgress(ClientAnimTracker tr, MahjongClientView view, TableAnimState state) {
@@ -322,10 +337,10 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
     }
 
     private static String animBannerText(TableAnimState st, int d1, int d2) {
-        if (st == TableAnimState.SHUFFLING) return "盖板收牌洗牌中...";
-        if (st == TableAnimState.WALL_RISING) return "开槽升牌中...";
-        if (st == TableAnimState.DICE_ROLLING) return "掷骰中...";
-        if (st == TableAnimState.DEALING) return "点数 " + d1 + "+" + d2 + "=" + (d1 + d2) + " 发牌中";
+        if (st == TableAnimState.SHUFFLING) return label("table.shuffle");
+        if (st == TableAnimState.WALL_RISING) return label("table.wall");
+        if (st == TableAnimState.DICE_ROLLING) return label("table.roll");
+        if (st == TableAnimState.DEALING) return label("table.deal", d1, d2, d1 + d2);
         return "";
     }
 
@@ -385,7 +400,7 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
 
     // ---------- 1. 1.04F 中高台自动麻将桌体与深色封闭升牌暗槽 ----------
 
-    private static void renderAutomaticTableBody(MatrixStack matrices, VertexConsumer vc, int light) {
+    private static void renderAutomaticTableBody(PoseStack matrices, VertexConsumer vc, int light) {
         int wood = MahjongTileAtlas.CELL_WOOD_DARK;
         int acrylic = MahjongTileAtlas.CELL_CONSOLE_METAL;
         int brass = MahjongTileAtlas.CELL_BRASS_GOLD;
@@ -399,15 +414,15 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
         // 中央收腰主立柱 [0.135..0.695] 与四向斜撑台阶
         drawSolidBox(matrices, vc, light, 0.0F, 0.135F, 0.0F, 0.54F, 0.560F, 0.54F, wood, wood, 218, 210, 204);
         for (int s = 0; s < 4; s++) {
-            matrices.push();
-            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(s * 90.0F));
+            matrices.pushPose();
+            matrices.mulPose(Axis.YP.rotationDegrees(s * 90.0F));
             drawSolidBox(matrices, vc, light, 0.0F, 0.475F, 0.365F, 0.14F, 0.095F, 0.20F, wood, wood, 212, 206, 200);
             drawSolidBox(matrices, vc, light, 0.0F, 0.570F, 0.465F, 0.18F, 0.125F, 0.25F, wood, wood, 222, 216, 210);
 
             // 抽屉面板与黄铜小拉手（紧贴机箱外裙 [0.695..0.919]）
             drawSolidBox(matrices, vc, light, 0.32F, 0.735F, 0.822F, 0.44F, 0.088F, 0.024F, wood, wood, 245, 238, 230);
             drawSolidBox(matrices, vc, light, 0.32F, 0.773F, 0.842F, 0.14F, 0.016F, 0.016F, brass, brass, 250, 244, 230);
-            matrices.pop();
+            matrices.popPose();
         }
 
         // 洗牌机箱下底壳 [0.695..0.800]（1.62F×1.62F，高于 0.665F 沙发座垫，双腿舒适容膝）
@@ -452,8 +467,8 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
         float slotDepth = MahjongTableLayout.WALL_SLOT_OUTER_Z - MahjongTableLayout.WALL_SLOT_INNER_Z;
 
         for (int s = 0; s < 4; s++) {
-            matrices.push();
-            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(s * 90.0F));
+            matrices.pushPose();
+            matrices.mulPose(Axis.YP.rotationDegrees(s * 90.0F));
             // 外缘手牌/副露绿绒带
             drawSolidBox(matrices, vc, light, 0.0F, feltBot, outerFeltZ, outerFeltSpan, 0.026F, outerFeltDepth,
                 felt, felt, 246, 255, 246);
@@ -464,7 +479,7 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
                 outerFeltSpan, 0.126F, 0.004F, acrylic, acrylic, 95, 100, 108);
             drawSolidBox(matrices, vc, light, 0.0F, 0.815F, MahjongTableLayout.WALL_SLOT_OUTER_Z - 0.002F,
                 outerFeltSpan, 0.126F, 0.004F, acrylic, acrylic, 95, 100, 108);
-            matrices.pop();
+            matrices.popPose();
         }
 
         // 红木加高外框（顶面 1.040F，外径 1.96F，N/S 全宽、E/W 内缩，角部零重合）
@@ -505,7 +520,7 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
         }
     }
 
-    private static void renderElevatorPallets(MatrixStack matrices,
+    private static void renderElevatorPallets(PoseStack matrices,
                                               VertexConsumer vc,
                                               int light,
                                               float palletOffsetY,
@@ -516,16 +531,16 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
         float baseY = FELT_Y - 0.024F + palletOffsetY;
 
         for (int s = 0; s < 4; s++) {
-            matrices.push();
-            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(s * 90.0F));
+            matrices.pushPose();
+            matrices.mulPose(Axis.YP.rotationDegrees(s * 90.0F));
             drawSolidBox(matrices, vc, light, 0.0F, baseY, slotCenterZ,
                 palletW, 0.024F, palletD,
                 MahjongTileAtlas.CELL_FELT, MahjongTileAtlas.CELL_CONSOLE_METAL, 240, 252, 242);
-            matrices.pop();
+            matrices.popPose();
         }
     }
 
-    private static void renderShufflingInwardTiles(MatrixStack matrices, VertexConsumer vc, int light, float animProg) {
+    private static void renderShufflingInwardTiles(PoseStack matrices, VertexConsumer vc, int light, float animProg) {
         if (animProg < 0.15F || animProg > 0.85F) {
             return;
         }
@@ -536,25 +551,25 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
             float rad = (float) Math.toRadians(ang);
             float tx = (float) Math.cos(rad) * rDist;
             float tz = (float) Math.sin(rad) * rDist;
-            matrices.push();
+            matrices.pushPose();
             matrices.translate(tx, FELT_Y + 0.004F, tz);
-            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-ang));
+            matrices.mulPose(Axis.YP.rotationDegrees(-ang));
             drawTwoToneFlatTile(matrices, vc, light, 0.0F, 0.0F, 0.0F, TW * 0.9F, TD * 0.85F, TH * 0.9F,
                 MahjongTileAtlas.CELL_BACK, false, 255, 255, 255);
-            matrices.pop();
+            matrices.popPose();
         }
     }
 
     // ---------- 2. 四向宽大豪华单人皮质沙发椅（宽 1.02F / 坐垫 0.545F / 扶手 0.720F / 靠背外仰 +11° 达 ~1.37F） ----------
 
-    private static void renderFourPhysicalChairs(MatrixStack matrices, VertexConsumer vc, int light) {
+    private static void renderFourPhysicalChairs(PoseStack matrices, VertexConsumer vc, int light) {
         int wood = MahjongTileAtlas.CELL_WOOD_DARK;
         int brass = MahjongTileAtlas.CELL_BRASS_GOLD;
         int leather = MahjongTileAtlas.CELL_LEATHER_QUILT;
 
         for (int s = 0; s < 4; s++) {
-            matrices.push();
-            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(s * 90.0F));
+            matrices.pushPose();
+            matrices.mulPose(Axis.YP.rotationDegrees(s * 90.0F));
 
             // 1. 四只短粗胡桃木底座脚配黄铜脚套（[0.000..0.140]，Z ∈ [1.04..1.84]）
             for (float sx = -1.0F; sx <= 1.0F; sx += 2.0F) {
@@ -585,9 +600,9 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
             }
 
             // 5. 高大厚实外仰靠背 [0.665..1.485]：绕 POSITIVE_X(+11.0°) 旋转，随 Y 升高向 +Z（远离桌心方向）优雅后仰
-            matrices.push();
+            matrices.pushPose();
             matrices.translate(0.0F, MahjongTableLayout.CHAIR_SEAT_Y, 1.730F);
-            matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(11.0F));
+            matrices.mulPose(Axis.XP.rotationDegrees(11.0F));
             // 厚实腰枕、菱格主靠背、软包头枕皇冠与后背胡桃木饰壳
             drawSolidBox(matrices, vc, light, 0.0F, 0.000F, -0.025F, 0.710F, 0.255F, 0.165F, leather, leather, 255, 248, 246);
             drawSolidBox(matrices, vc, light, 0.0F, 0.255F, 0.005F, 0.770F, 0.390F, 0.155F, leather, leather, 250, 244, 242);
@@ -597,15 +612,15 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
             }
             drawSolidBox(matrices, vc, light, 0.0F, -0.020F, 0.115F, 0.920F, 0.850F, 0.036F, wood, wood, 238, 230, 222);
             drawSolidBox(matrices, vc, light, 0.0F, 0.760F, 0.136F, 0.500F, 0.018F, 0.008F, brass, brass, 252, 244, 226);
-            matrices.pop();
+            matrices.popPose();
 
-            matrices.pop();
+            matrices.popPose();
         }
     }
 
     // ---------- 3. 中央升起式电动控制台 + 透明骰盘 + 双 3D 骰子 ----------
 
-    private static void renderCenterConsoleAndDiceOpaque(MatrixStack matrices,
+    private static void renderCenterConsoleAndDiceOpaque(PoseStack matrices,
                                                          VertexConsumer vc,
                                                          int light,
                                                          MahjongClientView view,
@@ -636,8 +651,8 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
             {78, 212, 138}, {236, 98, 98}, {92, 168, 242}, {242, 198, 76}
         };
         for (int s = 0; s < 4; s++) {
-            matrices.push();
-            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(s * 90.0F));
+            matrices.pushPose();
+            matrices.mulPose(Axis.YP.rotationDegrees(s * 90.0F));
             boolean isActive = view != null && view.getCurrentSeat() == s && st == TableAnimState.PLAYING;
             int[] bc = btnColors[s];
             int boost = isActive ? 35 : 0;
@@ -649,7 +664,7 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
             int indB = isActive ? 110 : 104;
             drawSolidBox(matrices, vc, light, 0.0F, baseY + 0.017F, ch * 0.87F, 0.095F, 0.004F, 0.008F,
                 MahjongTileAtlas.CELL_BLANK, MahjongTileAtlas.CELL_BLANK, indR, indG, indB);
-            matrices.pop();
+            matrices.popPose();
         }
 
         int d1 = view != null ? view.getDice1() : 1;
@@ -677,7 +692,7 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
         renderSingleDice(matrices, vc, light, 0.030F, baseY + 0.024F + d2Bounce, 0.012F, diceSize, d2, d2SpinX, d2SpinY, d2SpinZ);
     }
 
-    private static void renderCenterGlassCoverTranslucent(MatrixStack matrices,
+    private static void renderCenterGlassCoverTranslucent(PoseStack matrices,
                                                           VertexConsumer vc,
                                                           int light,
                                                           float liftY,
@@ -690,7 +705,7 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
         drawSolidBox(matrices, vc, light, 0.0F, baseY, 0.0F, 0.156F, 0.046F, 0.156F, glass, glass, r, g, b);
     }
 
-    private static void renderCrosshairHighlightShellTranslucent(MatrixStack matrices,
+    private static void renderCrosshairHighlightShellTranslucent(PoseStack matrices,
                                                                  VertexConsumer vc,
                                                                  int light,
                                                                  ClientAnimTracker tracker,
@@ -704,11 +719,12 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
         int count = closed.size();
         boolean hasDrawn = view.hasDrawnTile(viewerSeat);
         float handShiftX = handShiftForView(view, viewerSeat, count, hasDrawn);
+        float handTilt = TableTopDownCamera.mahjongHandTilt(tablePos);
         int uiHoverId = MahjongCrosshairController.getUiHoveredDiscardTile();
         boolean uiMatched = false;
 
-        matrices.push();
-        matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(viewerSeat * 90.0F));
+        matrices.pushPose();
+        matrices.mulPose(Axis.YP.rotationDegrees(viewerSeat * 90.0F));
         for (int i = 0; i < count; i++) {
             boolean hovered = MahjongCrosshairController.isTileHovered(tablePos, i, false);
             if (!hovered && !uiMatched && uiHoverId >= 0 && closed.get(i) == uiHoverId) {
@@ -721,17 +737,15 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
             }
             float x = MahjongTableLayout.closedTileCenterX(i, count, hasDrawn, handShiftX);
             float lift = tracker.tileLift[viewerSeat][Math.min(13, i)];
-            float tiltDeg = MahjongTableLayout.HAND_TILT_DEG - Math.min(1.0F, lift / 0.052F) * 6.0F;
             float pad = 0.004F;
-            matrices.push();
-            matrices.translate(x, FELT_Y + 0.004F + lift - pad * 0.5F, MahjongTableLayout.HAND_Z);
-            matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(tiltDeg));
+            matrices.pushPose();
+            poseHandTile(matrices, x, handTilt, lift, 0);
             drawSolidBox(matrices, vc, light,
-                0.0F, 0.0F, 0.0F,
+                0.0F, -(TH + pad) * 0.5F, 0.0F,
                 TW + pad, TH + pad, TD + pad,
                 MahjongTileAtlas.CELL_HIGHLIGHT, MahjongTileAtlas.CELL_HIGHLIGHT,
                 selected ? 120 : 255, selected ? 255 : 228, selected ? 185 : 100);
-            matrices.pop();
+            matrices.popPose();
         }
         if (hasDrawn) {
             boolean hovered = MahjongCrosshairController.isTileHovered(tablePos, count, true);
@@ -742,23 +756,26 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
             if (hovered || selected) {
                 float x = MahjongTableLayout.drawnTileCenterX(count, true, handShiftX);
                 float lift = tracker.tileLift[viewerSeat][Math.min(13, count)];
-                float tiltDeg = MahjongTableLayout.HAND_TILT_DEG - Math.min(1.0F, lift / 0.052F) * 6.0F;
                 float pad = 0.004F;
-                matrices.push();
-                matrices.translate(x, FELT_Y + 0.004F + lift - pad * 0.5F, MahjongTableLayout.HAND_Z);
-                matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(tiltDeg));
+                matrices.pushPose();
+                poseHandTile(matrices, x, handTilt, lift, 0);
                 drawSolidBox(matrices, vc, light,
-                    0.0F, 0.0F, 0.0F,
+                    0.0F, -(TH + pad) * 0.5F, 0.0F,
                     TW + pad, TH + pad, TD + pad,
                     MahjongTileAtlas.CELL_HIGHLIGHT, MahjongTileAtlas.CELL_HIGHLIGHT,
                     selected ? 120 : 255, selected ? 255 : 228, selected ? 185 : 100);
-                matrices.pop();
+                matrices.popPose();
             }
         }
-        matrices.pop();
+        matrices.popPose();
     }
 
-    private static void renderSingleDice(MatrixStack matrices,
+    private static void poseHandTile(PoseStack matrices, float x, float handTilt, float lift, float slideY) {
+        matrices.translate(x, MahjongTableLayout.HAND_CENTER_Y + slideY + lift, MahjongTableLayout.HAND_CENTER_Z);
+        matrices.mulPose(Axis.XP.rotationDegrees(handTilt - Math.min(1.0F, lift / 0.052F) * 6.0F));
+    }
+
+    private static void renderSingleDice(PoseStack matrices,
                                          VertexConsumer vc,
                                          int light,
                                          float cx,
@@ -769,15 +786,15 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
                                          float rotX,
                                          float rotY,
                                          float rotZ) {
-        matrices.push();
+        matrices.pushPose();
         matrices.translate(cx, baseY + size * 0.5F, cz);
-        matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(rotY));
-        matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(rotX));
-        matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(rotZ));
+        matrices.mulPose(Axis.YP.rotationDegrees(rotY));
+        matrices.mulPose(Axis.XP.rotationDegrees(rotX));
+        matrices.mulPose(Axis.ZP.rotationDegrees(rotZ));
 
         float h = size * 0.5F;
-        MatrixStack.Entry entry = matrices.peek();
-        Matrix4f mat = entry.getPositionMatrix();
+        PoseStack.Pose entry = matrices.last();
+        Matrix4f mat = entry.pose();
 
         int topCell = MahjongTileAtlas.cellForDiceValue(topValue);
         int bottomCell = MahjongTileAtlas.cellForDiceValue(7 - topValue);
@@ -793,7 +810,7 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
         emitQuad(vc, entry, mat, light, -h, -h, -h, -h, -h, h, -h, h, h, -h, h, -h, -1, 0, 0, sideC, 235, 235, 235);
         emitQuad(vc, entry, mat, light, h, -h, h, h, -h, -h, h, h, -h, h, h, h, 1, 0, 0, sideD, 235, 235, 235);
 
-        matrices.pop();
+        matrices.popPose();
     }
 
     // ---------- 4. 牌山 / 手牌（含四家平滑抬起同步）/ 副露 / 牌河 ----------
@@ -809,30 +826,41 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
         return per;
     }
 
-    private void renderWallStack(MatrixStack matrices, VertexConsumer vc, int light, int count, float raiseOffsetY) {
-        int stacks = (count + 1) / 2;
-        if (stacks <= 0) {
-            return;
+    private void renderWallStack(PoseStack matrices, SportsGeometry buffers, int light, int count, float raiseOffsetY) {
+        if (count <= 0) return;
+        // Only anonymous face-down tiles are shared. Hands and discards belong to the current view.
+        if (walls[count] == null) {
+            SportsGeometry wall = new SportsGeometry();
+            bakeWall(new PoseStack(), wall.getBuffer(RenderTypes.entityCutout(MahjongTileAtlas.ATLAS_TEXTURE)), count);
+            walls[count] = wall;
         }
+        matrices.pushPose();
+        matrices.translate(0.0F, raiseOffsetY, 0.0F);
+        buffers.model(matrices, walls[count], light);
+        matrices.popPose();
+    }
+
+    private static void bakeWall(PoseStack matrices, VertexConsumer vc, int count) {
+        int stacks = (count + 1) / 2;
         float step = 0.062F;
         float startX = -((17 - 1) * step) * 0.5F;
-        float baseY = FELT_Y + 0.004F + raiseOffsetY;
+        float baseY = FELT_Y + 0.004F;
         float wallW = 0.060F;
         float wallL = 0.090F;
         float tileThick = 0.038F;
         for (int i = 0; i < stacks; i++) {
             float x = startX + i * step;
             float z = MahjongTableLayout.WALL_Z;
-            drawTwoToneFlatTile(matrices, vc, light, x, baseY, z, wallW, tileThick, wallL,
+            drawTwoToneFlatTile(matrices, vc, 0, x, baseY, z, wallW, tileThick, wallL,
                 MahjongTileAtlas.CELL_BACK, false, 255, 255, 255);
             if (i * 2 + 1 < count) {
-                drawTwoToneFlatTile(matrices, vc, light, x, baseY + tileThick + 0.003F, z, wallW, tileThick, wallL,
+                drawTwoToneFlatTile(matrices, vc, 0, x, baseY + tileThick + 0.003F, z, wallW, tileThick, wallL,
                     MahjongTileAtlas.CELL_BACK, false, 255, 255, 255);
             }
         }
     }
 
-    private void renderClosedHand(MatrixStack matrices,
+    private void renderClosedHand(PoseStack matrices,
                                   VertexConsumer vc,
                                   int light,
                                   ClientAnimTracker tracker,
@@ -850,6 +878,7 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
         boolean reveal = showdown || seat == view.getViewerSeat()
             || (view.getViewerSeat() < 0 && !view.isHideHandsFromSpectators());
         boolean isViewerSeat = (seat == view.getViewerSeat());
+        float handTilt = isViewerSeat ? TableTopDownCamera.mahjongHandTilt(tablePos) : MahjongTableLayout.HAND_TILT_DEG;
 
         int visibleCount = dealProgress >= 0.999F ? count : Math.min(count, (int) Math.ceil(dealProgress * count));
         float slideY = dealProgress >= 0.999F ? 0.0F : -0.055F * (1.0F - dealProgress);
@@ -906,13 +935,11 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
                 drawTwoToneFlatTile(matrices, vc, light, x, FELT_Y + 0.004F, MahjongTableLayout.HAND_Z,
                     TW * 0.90F, TD * 0.84F, TH * 0.88F, faceCell, true, 255, 255, 255);
             } else {
-                float tiltDeg = MahjongTableLayout.HAND_TILT_DEG - Math.min(1.0F, curLift / 0.052F) * 6.0F;
-                matrices.push();
-                matrices.translate(x, FELT_Y + 0.004F + slideY + curLift, MahjongTableLayout.HAND_Z);
-                matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(tiltDeg));
-                drawTwoToneStandingTile(matrices, vc, light, 0.0F, 0.0F, 0.0F,
+                matrices.pushPose();
+                poseHandTile(matrices, x, handTilt, curLift, slideY);
+                drawTwoToneStandingTile(matrices, vc, light, 0.0F, -TH * 0.5F, 0.0F,
                     TW, TH, TD, faceCell, hasFace, tintR, tintG, tintB);
-                matrices.pop();
+                matrices.popPose();
             }
         }
 
@@ -962,13 +989,11 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
                 drawTwoToneFlatTile(matrices, vc, light, x, FELT_Y + 0.004F, MahjongTableLayout.HAND_Z,
                     TW * 0.90F, TD * 0.84F, TH * 0.88F, faceCell, true, 255, 255, 255);
             } else {
-                float tiltDeg = MahjongTableLayout.HAND_TILT_DEG - Math.min(1.0F, curLift / 0.052F) * 6.0F;
-                matrices.push();
-                matrices.translate(x, FELT_Y + 0.004F + slideY + curLift, MahjongTableLayout.HAND_Z);
-                matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(tiltDeg));
-                drawTwoToneStandingTile(matrices, vc, light, 0.0F, 0.0F, 0.0F,
+                matrices.pushPose();
+                poseHandTile(matrices, x, handTilt, curLift, slideY);
+                drawTwoToneStandingTile(matrices, vc, light, 0.0F, -TH * 0.5F, 0.0F,
                     TW, TH, TD, faceCell, hasFace, tintR, tintG, tintB);
-                matrices.pop();
+                matrices.popPose();
             }
         }
     }
@@ -977,7 +1002,7 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
         return MahjongTableLayout.computeHandShiftX(closedCount, hasDrawn, view.getMeldLayout(seat));
     }
 
-    private void renderMelds(MatrixStack matrices,
+    private void renderMelds(PoseStack matrices,
                              VertexConsumer vc,
                              int light,
                              ClientAnimTracker tracker,
@@ -1006,17 +1031,17 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
                         tracker.meldMatchLift[seat][slotIdx], matched, frameDt))
                     : (matched ? MahjongSameTileMatcher.MATCH_LIFT_HEIGHT : 0.0F);
                 float glow = Math.min(1.0F, lift / MahjongSameTileMatcher.MATCH_LIFT_HEIGHT);
-                int tileLight = glow > 0.02F ? LightmapTextureManager.MAX_LIGHT_COORDINATE : light;
+                int tileLight = glow > 0.02F ? LightCoordsUtil.FULL_BRIGHT : light;
                 int r = 255;
                 int g = glow > 0.02F ? Math.round(255 - 8.0F * glow) : 255;
                 int b = glow > 0.02F ? Math.round(255 - 64.0F * glow) : 255;
                 if (Math.abs(p.getRotYDeg()) > 0.1F) {
-                    matrices.push();
+                    matrices.pushPose();
                     matrices.translate(p.getCenterX(), FELT_Y + 0.004F + p.getLift() + lift, p.getCenterZ());
-                    matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(p.getRotYDeg()));
+                    matrices.mulPose(Axis.YP.rotationDegrees(p.getRotYDeg()));
                     drawTwoToneFlatTile(matrices, vc, tileLight, 0.0F, 0.0F, 0.0F,
                         mw, mt, ml, cell, !faceDown, r, g, b);
-                    matrices.pop();
+                    matrices.popPose();
                 } else {
                     drawTwoToneFlatTile(matrices, vc, tileLight, p.getCenterX(), FELT_Y + 0.004F + p.getLift() + lift, p.getCenterZ(),
                         mw, mt, ml, cell, !faceDown, r, g, b);
@@ -1031,11 +1056,11 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
         }
     }
 
-    private static void renderSameTileMatchShellsTranslucent(MatrixStack matrices,
+    private static void renderSameTileMatchShellsTranslucent(PoseStack matrices,
                                                              VertexConsumer vc,
                                                              ClientAnimTracker tracker,
                                                              MahjongClientView view) {
-        int brightLight = LightmapTextureManager.MAX_LIGHT_COORDINATE;
+        int brightLight = LightCoordsUtil.FULL_BRIGHT;
         float rw = TW * 0.985F;
         float rl = TH * 0.94F;
         float rt = TD * 0.85F;
@@ -1045,8 +1070,8 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
         float pad = 0.0045F;
 
         for (int s = 0; s < 4; s++) {
-            matrices.push();
-            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(s * 90.0F));
+            matrices.pushPose();
+            matrices.mulPose(Axis.YP.rotationDegrees(s * 90.0F));
 
             List<Integer> river = view.getRiver(s);
             int rn = Math.min(river.size(), 36);
@@ -1061,13 +1086,13 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
                 boolean isLast = (s == view.getLastDiscardSeat() && i == river.size() - 1);
                 float drawY = (isLast ? (FELT_Y + 0.007F) : (FELT_Y + 0.004F)) + lift;
                 if (i == riichiIdx) {
-                    matrices.push();
+                    matrices.pushPose();
                     matrices.translate(drawX, drawY - pad * 0.4F, drawZ);
-                    matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(90.0F));
+                    matrices.mulPose(Axis.YP.rotationDegrees(90.0F));
                     drawSolidBox(matrices, vc, brightLight, 0.0F, 0.0F, 0.0F,
                         rw + pad, rt + pad, rl + pad,
                         MahjongTileAtlas.CELL_HIGHLIGHT, MahjongTileAtlas.CELL_HIGHLIGHT, 255, 224, 102);
-                    matrices.pop();
+                    matrices.popPose();
                 } else {
                     drawSolidBox(matrices, vc, brightLight, drawX, drawY - pad * 0.4F, drawZ,
                         rw + pad, rt + pad, rl + pad,
@@ -1091,13 +1116,13 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
                     if (!faceDown && lift > 0.002F) {
                         float drawY = FELT_Y + 0.004F + p.getLift() + lift - pad * 0.4F;
                         if (Math.abs(p.getRotYDeg()) > 0.1F) {
-                            matrices.push();
+                            matrices.pushPose();
                             matrices.translate(p.getCenterX(), drawY, p.getCenterZ());
-                            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(p.getRotYDeg()));
+                            matrices.mulPose(Axis.YP.rotationDegrees(p.getRotYDeg()));
                             drawSolidBox(matrices, vc, brightLight, 0.0F, 0.0F, 0.0F,
                                 mw + pad, mt + pad, ml + pad,
                                 MahjongTileAtlas.CELL_HIGHLIGHT, MahjongTileAtlas.CELL_HIGHLIGHT, 255, 224, 102);
-                            matrices.pop();
+                            matrices.popPose();
                         } else {
                             drawSolidBox(matrices, vc, brightLight, p.getCenterX(), drawY, p.getCenterZ(),
                                 mw + pad, mt + pad, ml + pad,
@@ -1108,7 +1133,7 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
                 }
             }
 
-            matrices.pop();
+            matrices.popPose();
         }
     }
 
@@ -1117,8 +1142,8 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
      * - 仅对除出牌者本人以外的其余三家玩家及旁观者（viewerSeat == -1）可见；
      * - Billboard 面向当前本地玩家相机，周期 2.35s 平滑弹起 -> 悬浮微动 -> 收起淡出。
      */
-    private void renderFloatingDiscardShowcase(MatrixStack matrices,
-                                               VertexConsumerProvider vertexConsumers,
+    private void renderFloatingDiscardShowcase(PoseStack matrices,
+                                               SportsGeometry vertexConsumers,
                                                ClientAnimTracker tracker,
                                                BlockPos tablePos,
                                                MahjongClientView view) {
@@ -1156,13 +1181,13 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
         float bobY = (float) Math.sin(elapsed * 0.0065D) * 0.014F;
         float anchorY = FELT_Y + 0.42F + bobY;
 
-        MinecraftClient mc = MinecraftClient.getInstance();
+        Minecraft mc = Minecraft.getInstance();
         float billboardYaw = tracker.shownDiscardSeat * 90.0F + 180.0F;
         if (mc != null && mc.gameRenderer != null) {
-            Camera cam = mc.gameRenderer.getCamera();
+            Camera cam = mc.gameRenderer.mainCamera();
             double wx = tablePos.getX() + 0.5D + offsetX;
             double wz = tablePos.getZ() + 0.5D + offsetZ;
-            billboardYaw = (float) Math.toDegrees(Math.atan2(cam.getPos().x - wx, cam.getPos().z - wz));
+            billboardYaw = (float) Math.toDegrees(Math.atan2(cam.position().x - wx, cam.position().z - wz));
         }
 
         float scale = 1.98F * popScale;
@@ -1170,22 +1195,22 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
         float h = TH * scale;
         float d = TD * scale;
         int cell = MahjongTileAtlas.cellForTileId(tracker.shownDiscardTile);
-        int brightLight = LightmapTextureManager.MAX_LIGHT_COORDINATE;
+        int brightLight = LightCoordsUtil.FULL_BRIGHT;
 
-        matrices.push();
+        matrices.pushPose();
         matrices.translate(0.5D + offsetX, anchorY, 0.5D + offsetZ);
-        matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(billboardYaw));
-        matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-10.0F));
+        matrices.mulPose(Axis.YP.rotationDegrees(billboardYaw));
+        matrices.mulPose(Axis.XP.rotationDegrees(-10.0F));
 
         VertexConsumer opaqueVc = vertexConsumers.getBuffer(
-            RenderLayer.getEntityCutoutNoCull(MahjongTileAtlas.ATLAS_TEXTURE));
+            RenderTypes.entityCutout(MahjongTileAtlas.ATLAS_TEXTURE));
         drawTwoToneStandingTile(matrices, opaqueVc, brightLight,
             0.0F, -h * 0.5F, 0.0F,
             w, h, d,
             cell, true, 255, 252, 236);
 
         VertexConsumer transVc = vertexConsumers.getBuffer(
-            RenderLayer.getEntityTranslucent(MahjongTileAtlas.ATLAS_TEXTURE));
+            RenderTypes.entityTranslucent(MahjongTileAtlas.ATLAS_TEXTURE));
         float pad = 0.010F * popScale;
         drawSolidBox(matrices, transVc, brightLight,
             0.0F, -h * 0.5F - pad * 0.5F, 0.0F,
@@ -1193,10 +1218,10 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
             MahjongTileAtlas.CELL_HIGHLIGHT, MahjongTileAtlas.CELL_HIGHLIGHT,
             255, 224, 108);
 
-        matrices.pop();
+        matrices.popPose();
     }
 
-    private void renderRiver(MatrixStack matrices,
+    private void renderRiver(PoseStack matrices,
                              VertexConsumer vc,
                              int light,
                              ClientAnimTracker tracker,
@@ -1241,16 +1266,16 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
             int r = glow > 0.02F ? 255 : baseR;
             int g = glow > 0.02F ? Math.round(baseG + (246.0F - baseG) * glow) : baseG;
             int b = glow > 0.02F ? Math.round(baseB + (182.0F - baseB) * glow) : baseB;
-            int tileLight = glow > 0.02F ? LightmapTextureManager.MAX_LIGHT_COORDINATE : light;
+            int tileLight = glow > 0.02F ? LightCoordsUtil.FULL_BRIGHT : light;
             int cell = MahjongTileAtlas.cellForTileId(tileId);
 
             if (isRiichiTile) {
-                matrices.push();
+                matrices.pushPose();
                 matrices.translate(drawX, drawY, drawZ);
-                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(90.0F));
+                matrices.mulPose(Axis.YP.rotationDegrees(90.0F));
                 drawTwoToneFlatTile(matrices, vc, tileLight, 0.0F, 0.0F, 0.0F, rw, rt, rl,
                     cell, true, r, g, b);
-                matrices.pop();
+                matrices.popPose();
             } else {
                 drawTwoToneFlatTile(matrices, vc, tileLight, drawX, drawY, drawZ, rw, rt, rl,
                     cell, true, r, g, b);
@@ -1291,17 +1316,17 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
         if (viewerSeat >= 0 && viewerSeat < 4) {
             return viewerSeat * 90.0F;
         }
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc != null && mc.gameRenderer != null && mc.gameRenderer.getCamera() != null) {
-            Camera cam = mc.gameRenderer.getCamera();
-            Vec3d camPos = cam.getPos();
+        Minecraft mc = Minecraft.getInstance();
+        if (mc != null && mc.gameRenderer != null && mc.gameRenderer.mainCamera() != null) {
+            Camera cam = mc.gameRenderer.mainCamera();
+            Vec3 camPos = cam.position();
             return computeViewerFacingAngleDeg(-1, anchorWorldX, anchorWorldZ, camPos.x, camPos.z);
         }
         return 0.0F;
     }
 
-    private void renderFlatWorldText(MatrixStack matrices,
-                                     VertexConsumerProvider vertexConsumers,
+    private void renderFlatWorldText(PoseStack matrices,
+                                     SportsGeometry vertexConsumers,
                                      int light,
                                      float localX,
                                      float localY,
@@ -1315,28 +1340,26 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
         if ((line1 == null || line1.isEmpty()) && (line2 == null || line2.isEmpty())) {
             return;
         }
-        matrices.push();
+        matrices.pushPose();
         matrices.translate(localX, localY, localZ);
-        matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(angleYDeg));
-        matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-90.0F));
+        matrices.mulPose(Axis.YP.rotationDegrees(angleYDeg));
+        matrices.mulPose(Axis.XP.rotationDegrees(-90.0F));
         matrices.scale(scale, -scale, scale);
-        Matrix4f mat = matrices.peek().getPositionMatrix();
+        Matrix4f mat = matrices.last().pose();
         if (line1 != null && !line1.isEmpty()) {
-            int w1 = this.textRenderer.getWidth(line1);
+            int w1 = this.textRenderer.width(line1);
             float y1 = (line2 != null && !line2.isEmpty()) ? -8.5F : -4.0F;
-            this.textRenderer.draw(line1, -w1 * 0.5F, y1, color1, false,
-                mat, vertexConsumers, TextRenderer.TextLayerType.NORMAL, 0x60000000, light);
+            vertexConsumers.text(line1, -w1 * 0.5F, y1, color1, mat, 0x60000000, light);
         }
         if (line2 != null && !line2.isEmpty()) {
-            int w2 = this.textRenderer.getWidth(line2);
-            this.textRenderer.draw(line2, -w2 * 0.5F, 1.5F, color2, false,
-                mat, vertexConsumers, TextRenderer.TextLayerType.NORMAL, 0x60000000, light);
+            int w2 = this.textRenderer.width(line2);
+            vertexConsumers.text(line2, -w2 * 0.5F, 1.5F, color2, mat, 0x60000000, light);
         }
-        matrices.pop();
+        matrices.popPose();
     }
 
-    private void renderCenterLabel(MatrixStack matrices,
-                                   VertexConsumerProvider vertexConsumers,
+    private void renderCenterLabel(PoseStack matrices,
+                                   SportsGeometry vertexConsumers,
                                    int light,
                                    BlockPos tablePos,
                                    MahjongClientView view,
@@ -1352,12 +1375,11 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
             text, argb, null, 0);
     }
 
-    private void renderSeatEdgeLabels(MatrixStack matrices,
-                                      VertexConsumerProvider vertexConsumers,
+    private void renderSeatEdgeLabels(PoseStack matrices,
+                                      SportsGeometry vertexConsumers,
                                       int light,
                                       BlockPos tablePos,
                                       MahjongClientView view) {
-        String[] winds = new String[] {"东", "南", "西", "北"};
         float labelY = FELT_Y + 0.005F;
         float[] xz = new float[2];
         for (int s = 0; s < 4; s++) {
@@ -1371,7 +1393,7 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
             int windIdx = (view != null && view.getPhase() != GamePhase.INIT)
                 ? ((s - view.getDealerSeat() + 4) & 3)
                 : (s & 3);
-            String wind = winds[windIdx];
+            String wind = MahjongText.wind(windIdx);
             if (view == null || view.getPhase() == GamePhase.INIT) {
                 String seatName = (view != null && view.isSeatOccupied(s) && view.getSeatName(s) != null)
                     ? view.getSeatName(s) : "";
@@ -1385,16 +1407,16 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
 
             boolean isDealer = (s == view.getDealerSeat());
             boolean isTurn = (s == view.getCurrentSeat());
-            String line1 = wind + (isDealer ? "[庄] " : " ") + view.getScore(s);
+            String line1 = wind + (isDealer ? label("table.dealer") : " ") + view.getScore(s);
             int c1 = isTurn ? 0xFFFFE67A : (isDealer ? 0xFFF7C97E : 0xFFEAF6EA);
 
             StringBuilder tags = new StringBuilder();
             if (view.isWon(s)) {
-                tags.append("胡");
+                tags.append(label("table.won"));
             } else if (view.isRiichi(s)) {
-                tags.append("立直");
+                tags.append(label("riichi"));
             } else if (view.isSeatTenpai(s)) {
-                tags.append("听牌");
+                tags.append(label("tenpai"));
             }
             int lackOrd = view.getLackSuitOrdinal(s);
             if (lackOrd >= 0 && lackOrd < TileSuit.values().length) {
@@ -1403,7 +1425,7 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
                     if (tags.length() > 0) {
                         tags.append("·");
                     }
-                    tags.append("缺").append(shortSuitChar(lackSuit));
+                    tags.append(label("table.void")).append(shortSuitChar(lackSuit));
                 }
             }
             String line2 = tags.length() > 0 ? tags.toString() : null;
@@ -1428,13 +1450,13 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
 
     private static String shortSuitChar(TileSuit suit) {
         if (suit == TileSuit.WAN) {
-            return "万";
+            return label("suit.wan");
         }
         if (suit == TileSuit.BING) {
-            return "筒";
+            return label("suit.bing");
         }
         if (suit == TileSuit.TIAO) {
-            return "条";
+            return label("suit.tiao");
         }
         return "";
     }
@@ -1445,7 +1467,7 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
         return 1.0F - inv * inv * inv;
     }
 
-    private static void drawTwoToneStandingTile(MatrixStack matrices,
+    private static void drawTwoToneStandingTile(PoseStack matrices,
                                                 VertexConsumer vc,
                                                 int light,
                                                 float cx,
@@ -1467,8 +1489,8 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
         float zSplit = cz - d * 0.18F;
         float zFront = cz + d * 0.50F;
 
-        MatrixStack.Entry entry = matrices.peek();
-        Matrix4f mat = entry.getPositionMatrix();
+        PoseStack.Pose entry = matrices.last();
+        Matrix4f mat = entry.pose();
 
         int backCell = MahjongTileAtlas.CELL_BACK;
         emitQuad(vc, entry, mat, light, x1, y0, zBack, x0, y0, zBack, x0, y1, zBack, x1, y1, zBack,
@@ -1496,7 +1518,7 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
             1.0F, 0.0F, 0.0F, sideCell, (r * 232) / 255, (g * 232) / 255, (b * 232) / 255);
     }
 
-    private static void drawTwoToneFlatTile(MatrixStack matrices,
+    private static void drawTwoToneFlatTile(PoseStack matrices,
                                             VertexConsumer vc,
                                             int light,
                                             float cx,
@@ -1518,8 +1540,8 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
         float z0 = cz - len * 0.5F;
         float z1 = cz + len * 0.5F;
 
-        MatrixStack.Entry entry = matrices.peek();
-        Matrix4f mat = entry.getPositionMatrix();
+        PoseStack.Pose entry = matrices.last();
+        Matrix4f mat = entry.pose();
 
         int lowerCell = faceUp ? MahjongTileAtlas.CELL_BACK : MahjongTileAtlas.CELL_SIDE;
         int upperCell = faceUp ? MahjongTileAtlas.CELL_SIDE : MahjongTileAtlas.CELL_BACK;
@@ -1548,7 +1570,7 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
             1.0F, 0.0F, 0.0F, upperCell, (r * 226) / 255, (g * 226) / 255, (b * 226) / 255);
     }
 
-    private static void drawSolidBox(MatrixStack matrices,
+    private static void drawSolidBox(PoseStack matrices,
                                      VertexConsumer vc,
                                      int light,
                                      float cx,
@@ -1569,8 +1591,8 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
         float z0 = cz - len * 0.5F;
         float z1 = cz + len * 0.5F;
 
-        MatrixStack.Entry entry = matrices.peek();
-        Matrix4f mat = entry.getPositionMatrix();
+        PoseStack.Pose entry = matrices.last();
+        Matrix4f mat = entry.pose();
 
         emitQuad(vc, entry, mat, light, x0, y1, z1, x1, y1, z1, x1, y1, z0, x0, y1, z0,
             0.0F, 1.0F, 0.0F, topCell, r, g, b);
@@ -1587,7 +1609,7 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
     }
 
     private static void emitQuad(VertexConsumer vc,
-                                 MatrixStack.Entry entry,
+                                 PoseStack.Pose entry,
                                  Matrix4f mat,
                                  int light,
                                  float x0, float y0, float z0,
@@ -1602,13 +1624,13 @@ public class MahjongTableRenderer implements BlockEntityRenderer<MahjongTableBlo
         float u1 = MahjongTileAtlas.u1(cell);
         float v1 = MahjongTileAtlas.v1(cell);
 
-        vc.vertex(mat, x0, y0, z0).color(r, g, b, 255).texture(u0, v1)
-            .overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, nx, ny, nz);
-        vc.vertex(mat, x1, y1, z1).color(r, g, b, 255).texture(u1, v1)
-            .overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, nx, ny, nz);
-        vc.vertex(mat, x2, y2, z2).color(r, g, b, 255).texture(u1, v0)
-            .overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, nx, ny, nz);
-        vc.vertex(mat, x3, y3, z3).color(r, g, b, 255).texture(u0, v0)
-            .overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, nx, ny, nz);
+        vc.addVertex(mat, x0, y0, z0).setColor(r, g, b, 255).setUv(u0, v1)
+            .setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(entry, nx, ny, nz);
+        vc.addVertex(mat, x1, y1, z1).setColor(r, g, b, 255).setUv(u1, v1)
+            .setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(entry, nx, ny, nz);
+        vc.addVertex(mat, x2, y2, z2).setColor(r, g, b, 255).setUv(u1, v0)
+            .setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(entry, nx, ny, nz);
+        vc.addVertex(mat, x3, y3, z3).setColor(r, g, b, 255).setUv(u0, v0)
+            .setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(entry, nx, ny, nz);
     }
 }

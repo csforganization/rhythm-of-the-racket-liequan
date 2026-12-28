@@ -7,19 +7,19 @@ import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiPiece;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiVfx;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiSeatEntity;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiTableBlockEntity;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.OverlayTexture;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.render.block.entity.BlockEntityRenderer;
-import net.minecraft.client.render.block.entity.BlockEntityRendererFactory;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.state.property.Properties;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.RotationAxis;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import io.github.hiroaaaa.ballsports.core.client.render.SportsGeometry;
+import io.github.hiroaaaa.ballsports.core.client.render.SportsBlockRenderer;
+import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import com.mojang.math.Axis;
 
 /**
  * 3D block entity renderer for the 3x3 Xiangqi table:
@@ -27,7 +27,7 @@ import net.minecraft.util.math.RotationAxis;
  * selection lift + legal dot/capture markers, last-move highlights, pulsing check halo,
  * and 7-tick smooth/cannon-arc move & capture shake animations.
  */
-public class XiangqiTableRenderer implements BlockEntityRenderer<XiangqiTableBlockEntity> {
+public class XiangqiTableRenderer extends SportsBlockRenderer.Table<XiangqiTableBlockEntity> {
 
     private static final int WALNUT = 0x87452d;
     private static final int DARK_WALNUT = 0x5c2e1e;
@@ -63,46 +63,41 @@ public class XiangqiTableRenderer implements BlockEntityRenderer<XiangqiTableBlo
         return (slot >= 0 && slot < PIECE_TEXTURES.length) ? PIECE_TEXTURES[slot] : null;
     }
 
-    public XiangqiTableRenderer(BlockEntityRendererFactory.Context context) {
+    public XiangqiTableRenderer(BlockEntityRendererProvider.Context context) {
     }
 
     @Override
-    public boolean rendersOutsideBoundingBox(XiangqiTableBlockEntity table) {
-        return false;
-    }
-
-    @Override
-    public void render(XiangqiTableBlockEntity table, float delta, MatrixStack matrices,
-                       VertexConsumerProvider buffers, int light, int overlay) {
-        matrices.push();
+    public void render(XiangqiTableBlockEntity table, float delta, PoseStack matrices,
+                       SportsGeometry buffers, int light, int overlay) {
+        matrices.pushPose();
         matrices.translate(0.5D, 0.0D, 0.5D);
         Direction front = Direction.SOUTH;
-        if (table.getCachedState().contains(Properties.HORIZONTAL_FACING)) {
-            front = table.getCachedState().get(Properties.HORIZONTAL_FACING);
+        if (table.getBlockState().hasProperty(BlockStateProperties.HORIZONTAL_FACING)) {
+            front = table.getBlockState().getValue(BlockStateProperties.HORIZONTAL_FACING);
         }
-        matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float) -Math.atan2(front.getOffsetX(), -front.getOffsetZ())));
+        matrices.mulPose(Axis.YP.rotation((float) -Math.atan2(front.getStepX(), -front.getStepZ())));
 
         Mesh m = new Mesh(matrices, buffers, light);
-        m.distant = io.github.hiroaaaa.ballsports.core.client.RenderDetail.distant(table.getPos());
-        for (int i = 0; i < STATIC_VERTICES.size(); i++) STATIC_VERTICES.get(i).accept(m);
+        m.distant = io.github.hiroaaaa.ballsports.core.client.RenderDetail.distant(table.getBlockPos());
+        buffers.model(matrices, body, light);
 
-        long worldTime = table.getWorld() != null ? table.getWorld().getTime() : 0L;
+        long worldTime = table.getLevel() != null ? table.getLevel().getGameTime() : 0L;
         renderBoardOverlaysAndPieces(m, table, worldTime, delta);
-        matrices.pop();
+        matrices.popPose();
     }
 
-    // Capture only local coordinates. Light, transforms and buffers belong to the current frame.
-    private static final java.util.List<java.util.function.Consumer<Mesh>> STATIC_VERTICES = bake();
+    private final SportsGeometry body = bake();
+    private final SportsGeometry[][] pieces = new SportsGeometry[2][PIECE_TEXTURES.length];
 
-    private static java.util.List<java.util.function.Consumer<Mesh>> bake() {
-        Mesh m = new Mesh(null, null, 0);
-        m.vertices = new java.util.ArrayList<>();
+    private static SportsGeometry bake() {
+        SportsGeometry geometry = new SportsGeometry();
+        Mesh m = new Mesh(new PoseStack(), geometry, 0);
         renderTableBase(m);
         renderChairs(m);
         renderBoardSurface(m);
         renderBoardGridLines3D(m);
 
-        return m.vertices;
+        return geometry;
     }
 
     private static void renderTableBase(Mesh m) {
@@ -209,13 +204,11 @@ public class XiangqiTableRenderer implements BlockEntityRenderer<XiangqiTableBlo
         return (4.5D - row) * XiangqiVfx.CELL_STEP_Z;
     }
 
-    private static void renderBoardOverlaysAndPieces(Mesh m, XiangqiTableBlockEntity table, long worldTime, float delta) {
+    private void renderBoardOverlaysAndPieces(Mesh m, XiangqiTableBlockEntity table, long worldTime, float delta) {
         XiangqiBoard board = table.board();
-        BlockPos pos = table.getPos();
-        double stepX = XiangqiVfx.CELL_STEP_X;
-        double stepZ = XiangqiVfx.CELL_STEP_Z;
-        double r = Math.min(stepX, stepZ) * 0.46D;
-        double h = 0.032D;
+        BlockPos pos = table.getBlockPos();
+        double r = XiangqiVfx.PIECE_RADIUS;
+        double h = XiangqiVfx.PIECE_HEIGHT;
         double baseY = XiangqiVfx.BOARD_TOP_Y;
         double overlayY = XiangqiVfx.BOARD_GRID_Y + 0.0012D;
 
@@ -237,7 +230,7 @@ public class XiangqiTableRenderer implements BlockEntityRenderer<XiangqiTableBlo
             if (gIdx >= 0) {
                 int gc = XiangqiMove.colOf(gIdx);
                 int gr = XiangqiMove.rowOf(gIdx);
-                double pulse = 0.5D + 0.5D * Math.sin((worldTime + delta) * 0.28D);
+                double pulse = 0.5D + 0.5D * Math.sin(((double) worldTime + (double) delta) * 0.28D);
                 int glowColor = blend(CHECK_RED, SELECT_GOLD, pulse);
                 double rr = r * (1.02D + 0.14D * pulse);
                 m.ringFlat(cellX(gc), overlayY + 0.0005D, cellZ(gr), r * 0.86D, rr, glowColor, 20);
@@ -245,8 +238,8 @@ public class XiangqiTableRenderer implements BlockEntityRenderer<XiangqiTableBlo
         }
 
         // 3. Server-synced selection (all clients see lifted piece) & local hover pointer + legal markers
-        MinecraftClient mc = MinecraftClient.getInstance();
-        int localSeat = mc != null && mc.player != null ? table.seatOf(mc.player.getUuid()) : -1;
+        Minecraft mc = Minecraft.getInstance();
+        int localSeat = mc != null && mc.player != null ? table.seatOf(mc.player.getUUID()) : -1;
         int selSeat = table.selectedSeat();
         int selCol = table.selectedCol();
         int selRow = table.selectedRow();
@@ -321,11 +314,24 @@ public class XiangqiTableRenderer implements BlockEntityRenderer<XiangqiTableBlo
                     double arc = table.lastWasCannon() ? 0.14D : 0.055D;
                     py += Math.sin(smoothT * Math.PI) * arc;
                 } else if (hasSyncedSelection && col == selCol && row == selRow) {
-                    double bob = 0.004D * Math.sin((worldTime + delta) * 0.24D);
+                    double bob = 0.004D * Math.sin(((double) worldTime + (double) delta) * 0.24D);
                     py += 0.12D * smoothLift + bob;
                 }
 
-                drawPiece3D(m, piece, px, py, pz, r, h);
+                int slot = XiangqiPiece.slotOf(piece);
+                if (slot < 0) continue;
+                SportsGeometry[] models = pieces[m.distant ? 1 : 0];
+                if (models[slot] == null) {
+                    SportsGeometry model = new SportsGeometry();
+                    Mesh baked = new Mesh(new PoseStack(), model, 0);
+                    baked.distant = m.distant;
+                    drawPiece3D(baked, piece, 0, 0, 0, r, h);
+                    models[slot] = model;
+                }
+                m.matrices.pushPose();
+                m.matrices.translate(px, py, pz);
+                m.buffers.model(m.matrices, models[slot], m.light);
+                m.matrices.popPose();
             }
         }
 
@@ -335,7 +341,7 @@ public class XiangqiTableRenderer implements BlockEntityRenderer<XiangqiTableBlo
             boolean legalHover = hasSyncedSelection && selSeat == localSeat
                     && XiangqiClientState.isLegalTarget(pos, hovCol, hovRow);
             int ptrColor = legalHover ? LEGAL_JADE : HOVER_GLOW;
-            double hoverBob = 0.012D * Math.sin((worldTime + delta) * 0.26D);
+            double hoverBob = 0.012D * Math.sin(((double) worldTime + (double) delta) * 0.26D);
             double tipY = baseY + (hoveringLifted ? (0.12D * smoothLift + h + 0.075D)
                     : (XiangqiPiece.isEmpty(board.pieceAt(hovCol, hovRow)) ? 0.075D : h + 0.075D)) + hoverBob;
             m.use(TEX_GRAIN);
@@ -362,15 +368,14 @@ public class XiangqiTableRenderer implements BlockEntityRenderer<XiangqiTableBlo
     }
 
     private static final class Mesh {
-        private final MatrixStack matrices;
-        private final VertexConsumerProvider buffers;
+        private final PoseStack matrices;
+        private final SportsGeometry buffers;
         private final int light;
         private VertexConsumer out;
         private Identifier current;
         private boolean distant;
-        private java.util.List<java.util.function.Consumer<Mesh>> vertices;
 
-        Mesh(MatrixStack matrices, VertexConsumerProvider buffers, int light) {
+        Mesh(PoseStack matrices, SportsGeometry buffers, int light) {
             this.matrices = matrices;
             this.buffers = buffers;
             this.light = light;
@@ -381,27 +386,19 @@ public class XiangqiTableRenderer implements BlockEntityRenderer<XiangqiTableBlo
                 return;
             }
             current = tex;
-            if (vertices != null) {
-                vertices.add(mesh -> mesh.use(tex));
-                return;
-            }
-            out = buffers.getBuffer(RenderLayer.getEntityCutoutNoCull(tex));
+            out = buffers.getBuffer(RenderTypes.entityCutout(tex));
         }
 
         void point(double x, double y, double z, int c, float u, float v, float nx, float ny, float nz) {
-            if (vertices != null) {
-                vertices.add(mesh -> mesh.point(x, y, z, c, u, v, nx, ny, nz));
-                return;
-            }
-            MatrixStack.Entry entry = matrices.peek();
+            PoseStack.Pose entry = matrices.last();
             // Board and pieces follow the sampled light of the table position; a packed full-bright
             // value turned the whole set into a glowing slab under Iris/Oculus shaders.
-            out.vertex(entry.getPositionMatrix(), (float) x, (float) y, (float) z)
-                    .color((c >> 16) & 255, (c >> 8) & 255, c & 255, 255)
-                    .texture(u, v)
-                    .overlay(OverlayTexture.DEFAULT_UV)
-                    .light(light)
-                    .normal(entry, nx, ny, nz);
+            out.addVertex(entry.pose(), (float) x, (float) y, (float) z)
+                    .setColor((c >> 16) & 255, (c >> 8) & 255, c & 255, 255)
+                    .setUv(u, v)
+                    .setOverlay(OverlayTexture.NO_OVERLAY)
+                    .setLight(light)
+                    .setNormal(entry, nx, ny, nz);
         }
 
         void top(double x, double y, double z, double w, double d, int c) {

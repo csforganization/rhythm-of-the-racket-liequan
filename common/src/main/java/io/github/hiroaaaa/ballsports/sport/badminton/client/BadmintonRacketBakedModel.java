@@ -1,24 +1,19 @@
 package io.github.hiroaaaa.ballsports.sport.badminton.client;
 
-import net.minecraft.block.BlockState;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.render.model.json.ModelOverrideList;
-import net.minecraft.client.render.model.json.ModelTransformation;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.random.Random;
-
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
+import io.github.hiroaaaa.ballsports.core.client.render.EquipmentModel;
+import io.github.hiroaaaa.ballsports.core.platform.ClientPlatformHelper.ItemColor;
+import net.minecraft.client.renderer.item.ItemModel;
+import net.minecraft.client.renderer.item.ModelRenderProperties;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.core.Direction;
+import org.joml.Matrix4fc;
 
 /**
- * 羽毛球拍的自定义 3D 烘焙模型（纯原版 32-int {@link BakedQuad}，兼容光影与 Sodium/Embeddium）：
+ * 羽毛球拍的自定义 3D 烘焙模型（原版物品图集）：
  * - 手柄 + 锥套 + 细中杆 + T 形三通；
- * - 20 段等距椭圆形镂空拍框（支持自定义染色）+ 横纵交织细拍网线细节。
+ * - 24 段等距椭圆形镂空拍框（支持自定义染色）+ 横纵交织细拍网线细节。
  */
-public final class BadmintonRacketBakedModel implements BakedModel {
+public final class BadmintonRacketBakedModel {
 
 	private static final float PX = 1.0F / 16.0F;
 	private static final int SEGMENTS = 24;
@@ -40,40 +35,22 @@ public final class BadmintonRacketBakedModel implements BakedModel {
 	private static final float[] UV_GRIP = {0.0F, 8.0F, 8.0F, 16.0F};
 	private static final float[] UV_STRING = {8.0F, 8.0F, 16.0F, 16.0F};
 
-	private final BakedModel original;
-	private final Sprite sprite;
-	private final boolean tintable;
-	private volatile List<BakedQuad> cachedQuads;
+	private final TextureAtlasSprite sprite;
 
-	public BadmintonRacketBakedModel(BakedModel original, boolean tintable) {
-		this.original = original;
-		this.sprite = original.getParticleSprite();
-		this.tintable = tintable;
+	private BadmintonRacketBakedModel(TextureAtlasSprite sprite) {
+		this.sprite = sprite;
 	}
 
-	@Override
-	public List<BakedQuad> getQuads(BlockState state, Direction face, Random random) {
-		if (face != null) {
-			return Collections.emptyList();
-		}
-		List<BakedQuad> quads = this.cachedQuads;
-		if (quads == null) {
-			quads = buildAll();
-			this.cachedQuads = quads;
-		}
-		return quads;
+	public static ItemModel bake(ModelRenderProperties properties, Matrix4fc transform, ItemColor color) {
+		EquipmentModel.Builder out = new EquipmentModel.Builder(properties, transform, color, 1);
+		BadmintonRacketBakedModel racket = new BadmintonRacketBakedModel(out.sprite());
+		racket.buildHandleAndShaft(out, 0);
+		racket.buildOvalRim(out, 0);
+		racket.buildStringNet(out);
+		return out.build();
 	}
 
-	private List<BakedQuad> buildAll() {
-		List<BakedQuad> out = new ArrayList<BakedQuad>(220);
-		int tint = this.tintable ? 0 : -1;
-		buildHandleAndShaft(out, tint);
-		buildOvalRim(out, tint);
-		buildStringNet(out);
-		return Collections.unmodifiableList(out);
-	}
-
-	private void buildHandleAndShaft(List<BakedQuad> out, int tint) {
+	private void buildHandleAndShaft(EquipmentModel.Builder out, int tint) {
 		// 底端尾盖与加长防滑手胶握把（握持中心落在 y ≈ 2.6 像素）
 		box(out, 7.05F, 0.0F, 7.18F, 8.95F, 0.42F, 8.82F, UV_CARBON, -1);
 		box(out, 7.18F, 0.42F, 7.28F, 8.82F, 5.40F, 8.72F, UV_GRIP, -1);
@@ -86,7 +63,7 @@ public final class BadmintonRacketBakedModel implements BakedModel {
 		box(out, 7.36F, 15.50F, 7.66F, 8.64F, 16.30F, 8.34F, UV_FRAME, tint);
 	}
 
-	private void buildOvalRim(List<BakedQuad> out, int tint) {
+	private void buildOvalRim(EquipmentModel.Builder out, int tint) {
 		double step = (Math.PI * 2.0) / SEGMENTS;
 		float zFront = CZ + RIM_HALF_Z;
 		float zBack = CZ - RIM_HALF_Z;
@@ -118,7 +95,7 @@ public final class BadmintonRacketBakedModel implements BakedModel {
 			// 外环侧壁与内环侧壁
 			float nxOut = (s0 + s1) * 0.5F;
 			float nyOut = -(c0 + c1) * 0.5F;
-			Direction outDir = Direction.getFacing(nxOut, nyOut, 0.0F);
+			Direction outDir = Direction.getApproximateNearest(nxOut, nyOut, 0.0F);
 			emitQuad(out, UV_FRAME, outDir,
 					ox0, oy0, zBack, ox0, oy0, zFront, ox1, oy1, zFront, ox1, oy1, zBack, tint);
 
@@ -128,7 +105,7 @@ public final class BadmintonRacketBakedModel implements BakedModel {
 		}
 	}
 
-	private void buildStringNet(List<BakedQuad> out) {
+	private void buildStringNet(EquipmentModel.Builder out) {
 		float z0 = CZ - 0.055F;
 		float z1 = CZ + 0.055F;
 		float wire = 0.065F;
@@ -166,7 +143,7 @@ public final class BadmintonRacketBakedModel implements BakedModel {
 		}
 	}
 
-	private void box(List<BakedQuad> out, float x0, float y0, float z0,
+	private void box(EquipmentModel.Builder out, float x0, float y0, float z0,
 					 float x1, float y1, float z1, float[] uv, int tintIndex) {
 		emitQuad(out, uv, Direction.UP, x0, y1, z0, x0, y1, z1, x1, y1, z1, x1, y1, z0, tintIndex);
 		emitQuad(out, uv, Direction.DOWN, x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1, tintIndex);
@@ -176,7 +153,7 @@ public final class BadmintonRacketBakedModel implements BakedModel {
 		emitQuad(out, uv, Direction.EAST, x1, y0, z0, x1, y1, z0, x1, y1, z1, x1, y0, z1, tintIndex);
 	}
 
-	private void emitQuad(List<BakedQuad> out, float[] uv, Direction dir,
+	private void emitQuad(EquipmentModel.Builder out, float[] uv, Direction dir,
 						  float x0, float y0, float z0,
 						  float x1, float y1, float z1,
 						  float x2, float y2, float z2,
@@ -187,88 +164,12 @@ public final class BadmintonRacketBakedModel implements BakedModel {
 		float vx2 = x2 * PX, vy2 = y2 * PX, vz2 = z2 * PX;
 		float vx3 = x3 * PX, vy3 = y3 * PX, vz3 = z3 * PX;
 
-		float ax = vx1 - vx0, ay = vy1 - vy0, az = vz1 - vz0;
-		float bx = vx3 - vx0, by = vy3 - vy0, bz = vz3 - vz0;
-		float nx = ay * bz - az * by;
-		float ny = az * bx - ax * bz;
-		float nz = ax * by - ay * bx;
-		float len = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
-		int packedNormal = 0;
-		if (len > 1.0e-6F) {
-			nx /= len;
-			ny /= len;
-			nz /= len;
-			int nbx = ((byte) Math.round(nx * 127.0F)) & 0xFF;
-			int nby = ((byte) Math.round(ny * 127.0F)) & 0xFF;
-			int nbz = ((byte) Math.round(nz * 127.0F)) & 0xFF;
-			packedNormal = nbx | (nby << 8) | (nbz << 16);
-		}
+		float u0 = this.sprite.getU((uv[0] + 0.1F) / 16.0F);
+		float v0 = this.sprite.getV((uv[1] + 0.1F) / 16.0F);
+		float u1 = this.sprite.getU((uv[2] - 0.1F) / 16.0F);
+		float v1 = this.sprite.getV((uv[3] - 0.1F) / 16.0F);
 
-		float u0 = this.sprite.getFrameU((uv[0] + 0.1F) / 16.0F);
-		float v0 = this.sprite.getFrameV((uv[1] + 0.1F) / 16.0F);
-		float u1 = this.sprite.getFrameU((uv[2] - 0.1F) / 16.0F);
-		float v1 = this.sprite.getFrameV((uv[3] - 0.1F) / 16.0F);
-
-		int[] data = new int[32];
-		packVertex(data, 0, vx0, vy0, vz0, u0, v0, packedNormal);
-		packVertex(data, 1, vx1, vy1, vz1, u1, v0, packedNormal);
-		packVertex(data, 2, vx2, vy2, vz2, u1, v1, packedNormal);
-		packVertex(data, 3, vx3, vy3, vz3, u0, v1, packedNormal);
-
-		out.add(new BakedQuad(data, tintIndex, dir, this.sprite, true));
-	}
-
-	private static void packVertex(int[] data, int vertexIndex,
-								   float x, float y, float z, float u, float v, int packedNormal) {
-		int base = vertexIndex * 8;
-		data[base] = Float.floatToRawIntBits(x);
-		data[base + 1] = Float.floatToRawIntBits(y);
-		data[base + 2] = Float.floatToRawIntBits(z);
-		data[base + 3] = -1;
-		data[base + 4] = Float.floatToRawIntBits(u);
-		data[base + 5] = Float.floatToRawIntBits(v);
-		data[base + 6] = 0;
-		data[base + 7] = packedNormal;
-	}
-
-	@Override
-	public boolean useAmbientOcclusion() {
-		return false;
-	}
-
-	@Override
-	public boolean hasDepth() {
-		return true;
-	}
-
-	@Override
-	public boolean isSideLit() {
-		return true;
-	}
-
-	@Override
-	public boolean isBuiltin() {
-		return false;
-	}
-
-	@Override
-	public Sprite getParticleSprite() {
-		return this.sprite != null ? this.sprite : (this.original != null ? this.original.getParticleSprite() : null);
-	}
-
-	@Override
-	public ModelTransformation getTransformation() {
-		if (this.original != null && this.original.getTransformation() != null) {
-			return this.original.getTransformation();
-		}
-		return ModelTransformation.NONE;
-	}
-
-	@Override
-	public ModelOverrideList getOverrides() {
-		if (this.original != null && this.original.getOverrides() != null) {
-			return this.original.getOverrides();
-		}
-		return ModelOverrideList.EMPTY;
+		out.rectangle(dir, tintIndex, -1, u0, v0, u1, v1,
+				vx0, vy0, vz0, vx1, vy1, vz1, vx2, vy2, vz2, vx3, vy3, vz3);
 	}
 }

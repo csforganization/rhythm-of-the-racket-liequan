@@ -7,24 +7,12 @@
 		"PIP"
 	],
 	"key": {
-		"R": {
-			"item": "minecraft:red_dye"
-		},
-		"K": {
-			"item": "minecraft:slime_ball"
-		},
-		"B": {
-			"item": "minecraft:black_dye"
-		},
-		"P": {
-			"tag": "minecraft:planks"
-		},
-		"C": {
-			"item": "minecraft:crafting_table"
-		},
-		"I": {
-			"item": "minecraft:iron_ingot"
-		}
+		"R": "minecraft:red_dye",
+		"K": "minecraft:slime_ball",
+		"B": "minecraft:black_dye",
+		"P": "#minecraft:planks",
+		"C": "minecraft:crafting_table",
+		"I": "minecraft:iron_ingot"
 	},
 	"result": {
 		"id": "ballsports:racket_workbench",

@@ -1,12 +1,8 @@
 {
 	"type": "minecraft:crafting_shapeless",
 	"ingredients": [
-		{
-			"item": "minecraft:book"
-		},
-		{
-			"item": "ballsports:pingpong_ball"
-		}
+		"minecraft:book",
+		"ballsports:pingpong_ball"
 	],
 	"result": {
 		"id": "ballsports:pingpong_guidebook"

@@ -4,19 +4,32 @@ import io.github.hiroaaaa.ballsports.sport.baseball.core.BaseballPhysics.V;
 
 /** Batter coordinates in metres: right, up, towards the pitcher. Time in game ticks. */
 public final class Batting {
-	public static final int CONTACT = 3, END = 15;
+	public static final int CONTACT = 3, CONTACT_END = 5, END = 15, BUFFER = 3;
 	public static final float SIDE = 80;
-	public static final double WIDTH = 0.34, HEIGHT = 0.42;
-	public boolean active;
+	public static final double WIDTH = 0.34, HEIGHT = 0.42, CENTER = 0.72, PLATE = 0.54;
+	public boolean active, leftHanded;
 	public float bodyLockYaw, aimX, aimY;
 	private float dx, dy;
 	private int slot;
 
 	public void enter(float yaw, int selected) {
+		enter(yaw, selected, false);
+	}
+
+	public void enter(float yaw, int selected, boolean left) {
 		active = true;
+		leftHanded = left;
 		slot = selected;
-		bodyLockYaw = yaw + SIDE;
+		bodyLockYaw = yaw + (left ? -SIDE : SIDE);
 		aimX = aimY = dx = dy = 0;
+	}
+
+	public float forwardYaw() {
+		return bodyLockYaw - (leftHanded ? -SIDE : SIDE);
+	}
+
+	public double zoneCenter() {
+		return leftHanded ? -CENTER : CENTER;
 	}
 
 	/** The menu itself belongs to vanilla. Only the gameplay press releases the stance. */
@@ -55,7 +68,7 @@ public final class Batting {
 		float delta = (yaw - bodyLockYaw) % 360;
 		if (delta > 180) delta -= 360;
 		if (delta < -180) delta += 360;
-		return bodyLockYaw + Math.max(-88, Math.min(86, delta));
+		return bodyLockYaw + (leftHanded ? Math.max(-86, Math.min(88, delta)) : Math.max(-88, Math.min(86, delta)));
 	}
 
 	public static float limit(float value) {
@@ -77,14 +90,17 @@ public final class Batting {
 	}
 
 	public static V zone(double x, double y) {
-		return new V(0.72 + WIDTH * x, 1.10 + HEIGHT * y, 0.54);
+		return new V(CENTER + WIDTH * x, 1.10 + HEIGHT * y, PLATE);
 	}
 
 	public static final class Pose {
 		public final V grip, axis, sweet;
 		public final double turn, crouch, pivot;
 
-		private Pose(V grip, V axis, double turn, double crouch, double pivot) {
+		private final boolean leftHanded;
+
+		private Pose(V grip, V axis, double turn, double crouch, double pivot, boolean leftHanded) {
+			this.leftHanded = leftHanded;
 			this.grip = grip;
 			this.axis = axis.unit();
 			this.sweet = grip.add(this.axis.scale(0.84));
@@ -99,7 +115,7 @@ public final class Batting {
 			double yaw = body + Math.toRadians(turn);
 			V shoulder = new V(side * 0.335 * Math.cos(yaw), 1.30 - crouch, -side * 0.335 * Math.sin(yaw));
 			V wrist = hand(right);
-			if (!right) wrist = mix(shoulder.add(new V(-0.04, -0.60, 0.06)), wrist, weight);
+			if (right == leftHanded) wrist = mix(shoulder.add(new V(side * 0.04, -0.60, 0.06)), wrist, weight);
 			V reach = wrist.add(shoulder.scale(-1));
 			V pole = new V(side * 0.65, -1, -0.45);
 			V normal = reach.unit();
@@ -110,7 +126,7 @@ public final class Batting {
 		}
 
 		public V hand(boolean right) {
-			return grip.add(axis.scale(right ? 0.095 : -0.095));
+			return grip.add(axis.scale(right != leftHanded ? 0.095 : -0.095));
 		}
 	}
 
@@ -120,6 +136,12 @@ public final class Batting {
 
 	/** All cameras and the swept contact test sample the same grip and barrel axis. */
 	public static Pose pose(double x, double y, double tick, double blend) {
+		return pose(x, y, tick, blend, false);
+	}
+
+	// Aim stays in screen coordinates. Mirror the swing around the batter's center line.
+	public static Pose pose(double x, double y, double tick, double blend, boolean leftHanded) {
+		if (leftHanded) x = -x;
 		double load = smooth(tick) * (1 - smooth((tick - 1) / 2));
 		double recover = smooth((tick - 8) / 7);
 		double sweep = smooth((tick - 1) / 4);
@@ -139,9 +161,15 @@ public final class Batting {
 				.add(new V(0.30*arc, 0, 0.23*arc + 2.35*recover*(1-recover) + 0.40*finish*(1-finish)));
 		V axis = mix(upright, mix(barrel, new V(-0.62, 0.66, -0.46), smooth((tick - 4) / 2.7)),
 				smooth((tick - 1) / 1.6) * (1 - recover));
-		return new Pose(mix(new V(0.39, 1.07, 0.22), grip, blend),
-				mix(new V(0.21, 0.66, -0.69), axis, blend), turn * blend,
-				(0.065 - 0.04*y + 0.035*load) * blend, sweep * (1 - recover) * blend);
+		grip = mix(new V(0.39, 1.07, 0.22), grip, blend);
+		axis = mix(new V(0.21, 0.66, -0.69), axis, blend);
+		if (leftHanded) {
+			grip = new V(-grip.x, grip.y, grip.z);
+			axis = new V(-axis.x, axis.y, axis.z);
+			turn = -turn;
+		}
+		return new Pose(grip, axis, turn * blend, (0.065 - 0.04*y + 0.035*load) * blend,
+				sweep * (1 - recover) * blend, leftHanded);
 	}
 
 	public static final class Contact {
@@ -154,15 +182,27 @@ public final class Batting {
 		}
 	}
 
+	/** Guided practice uses the same crossing as the strike-zone marker. A pitch only
+	 * crosses the plate once, including when a substep ends exactly on the plane. */
+	public Contact plateContact(V start, V end, double tick, double duration) {
+		if (start.z <= PLATE || end.z > PLATE) return null;
+		double fraction = (start.z - PLATE) / (start.z - end.z);
+		double phase = tick + duration * fraction;
+		if (phase < 1 || phase > CONTACT_END) return null;
+		V center = new V(zoneCenter() + WIDTH * aimX, 1.10 + HEIGHT * aimY, PLATE);
+		Contact hit = new Contact(mix(start, end, fraction).add(center.scale(-1)), phase);
+		return hit.horizontal * hit.horizontal + hit.height * hit.height <= 1 ? hit : null;
+	}
+
 	/** Minimize relative distance over both moving segments. Defer a still approaching
 	 * endpoint to the next substep so the leading edge cannot steal a centered hit. */
 	public Contact sweep(V start, V end, double tick, double duration) {
-		if (tick < 1 || tick >= 5 || end.z >= start.z) return null;
-		V a = start.add(pose(aimX, aimY, tick, 1).sweet.scale(-1));
-		V b = end.add(pose(aimX, aimY, tick + duration, 1).sweet.scale(-1));
+		if (tick < 1 || tick >= CONTACT_END || end.z >= start.z) return null;
+		V a = start.add(pose(aimX, aimY, tick, 1, leftHanded).sweet.scale(-1));
+		V b = end.add(pose(aimX, aimY, tick + duration, 1, leftHanded).sweet.scale(-1));
 		V d = b.add(a.scale(-1));
 		double t = -a.dot(d) / Math.max(1e-12, d.dot(d));
-		if (t > 1 && tick + duration < 5) return null;
+		if (t > 1 && tick + duration < CONTACT_END) return null;
 		t = Math.max(0, Math.min(1, t));
 		V gap = a.add(d.scale(t));
 		Contact hit = new Contact(gap, tick + t * duration);

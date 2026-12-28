@@ -3,13 +3,12 @@ package io.github.hiroaaaa.ballsports.sport.pingpong.equipment;
 import io.github.hiroaaaa.ballsports.sport.pingpong.item.CustomPingPongPaddleItem;
 import io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongBladeItem;
 import io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongRubberItem;
-import net.minecraft.item.ItemStack;
-import net.minecraft.recipe.RecipeSerializer;
-import net.minecraft.recipe.SpecialCraftingRecipe;
-import net.minecraft.recipe.book.CraftingRecipeCategory;
-import net.minecraft.recipe.input.CraftingRecipeInput;
-import net.minecraft.registry.RegistryWrapper;
-import net.minecraft.world.World;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.RecipeSerializer;
+import net.minecraft.world.item.crafting.CustomRecipe;
+import net.minecraft.world.item.crafting.CraftingBookCategory;
+import net.minecraft.world.item.crafting.CraftingInput;
+import net.minecraft.world.level.Level;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -21,19 +20,20 @@ import java.util.List;
  * 2) Re-rubber active side: 1 x {@link CustomPingPongPaddleItem} + 1 x {@link PingPongRubberItem}
  *    (replaces currently active side rubber while keeping blade & opposite rubber).
  */
-public class PaddleAssemblyRecipe extends SpecialCraftingRecipe {
+public class PaddleAssemblyRecipe extends CustomRecipe {
 
-	public PaddleAssemblyRecipe(CraftingRecipeCategory category) {
-		super(category);
+	@Override
+	public CraftingBookCategory category() {
+		return CraftingBookCategory.EQUIPMENT;
 	}
 
 	@Override
-	public boolean matches(CraftingRecipeInput input, World world) {
+	public boolean matches(CraftingInput input, Level world) {
 		int blades = 0;
 		int rubbers = 0;
 		int paddles = 0;
-		for (int i = 0; i < input.getSize(); i++) {
-			ItemStack stack = input.getStackInSlot(i);
+		for (int i = 0; i < input.size(); i++) {
+			ItemStack stack = input.getItem(i);
 			if (stack.isEmpty()) {
 				continue;
 			}
@@ -53,13 +53,13 @@ public class PaddleAssemblyRecipe extends SpecialCraftingRecipe {
 	}
 
 	@Override
-	public ItemStack craft(CraftingRecipeInput input, RegistryWrapper.WrapperLookup lookup) {
+	public ItemStack assemble(CraftingInput input) {
 		PingPongBladeItem foundBlade = null;
 		ItemStack existingPaddle = ItemStack.EMPTY;
 		List<RubberType> rubbers = new ArrayList<RubberType>(2);
 
-		for (int i = 0; i < input.getSize(); i++) {
-			ItemStack stack = input.getStackInSlot(i);
+		for (int i = 0; i < input.size(); i++) {
+			ItemStack stack = input.getItem(i);
 			if (stack.isEmpty()) {
 				continue;
 			}
@@ -86,12 +86,7 @@ public class PaddleAssemblyRecipe extends SpecialCraftingRecipe {
 	}
 
 	@Override
-	public boolean fits(int width, int height) {
-		return width * height >= 2;
-	}
-
-	@Override
-	public RecipeSerializer<?> getSerializer() {
+	public RecipeSerializer<PaddleAssemblyRecipe> getSerializer() {
 		return PingPongEquipmentRegistry.PADDLE_ASSEMBLY_SERIALIZER;
 	}
 }

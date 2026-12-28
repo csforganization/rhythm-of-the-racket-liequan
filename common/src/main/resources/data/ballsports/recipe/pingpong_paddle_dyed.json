@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:crafting_dye",
+  "dye": "#minecraft:dyes",
+  "group": "ballsports:dyed_rackets",
+  "result": {
+    "id": "ballsports:pingpong_paddle"
+  },
+  "target": "ballsports:pingpong_paddle"
+}

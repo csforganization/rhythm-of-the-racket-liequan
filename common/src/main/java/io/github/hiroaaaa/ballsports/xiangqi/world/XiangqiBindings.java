@@ -1,30 +1,34 @@
 package io.github.hiroaaaa.ballsports.xiangqi.world;
 
+import io.github.hiroaaaa.ballsports.BallSportsMod;
+import net.minecraft.world.level.saveddata.SavedDataType;
+import net.minecraft.core.UUIDUtil;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.nbt.NbtElement;
-import net.minecraft.nbt.NbtList;
-import net.minecraft.registry.RegistryWrapper;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.PersistentState;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.saveddata.SavedData;
 
 /**
  * Dimension-scoped persistent maid seat bindings for Xiangqi tables (Stage-2 TLM bridge ready).
  */
-public final class XiangqiBindings extends PersistentState {
+public final class XiangqiBindings extends SavedData {
 
-    private static final Type<XiangqiBindings> TYPE = new Type<XiangqiBindings>(XiangqiBindings::new, XiangqiBindings::read, null);
+    private static final SavedDataType<XiangqiBindings> TYPE = new SavedDataType<>(
+            BallSportsMod.id("xiangqi_seats"), XiangqiBindings::new,
+            CompoundTag.CODEC.xmap(XiangqiBindings::read, XiangqiBindings::save), null);
     private final Map<BlockPos, UUID[]> tables = new HashMap<BlockPos, UUID[]>();
     private final Map<UUID, BlockPos> index = new HashMap<UUID, BlockPos>();
     private final Map<UUID, UUID> keepers = new HashMap<UUID, UUID>();
 
-    public static XiangqiBindings get(ServerWorld world) {
-        return world.getPersistentStateManager().getOrCreate(TYPE, "ballsports_xiangqi_seats");
+    public static XiangqiBindings get(ServerLevel world) {
+        return world.getDataStorage().computeIfAbsent(TYPE);
     }
 
     public boolean mayRelease(UUID maidId, UUID playerId) {
@@ -55,7 +59,7 @@ public final class XiangqiBindings extends PersistentState {
         seats[seat] = maidId;
         index.put(maidId, pos);
         keepers.put(maidId, keeper);
-        markDirty();
+        setDirty();
         return true;
     }
 
@@ -74,7 +78,7 @@ public final class XiangqiBindings extends PersistentState {
         if (index.remove(maidId, pos)) {
             keepers.remove(maidId);
         }
-        markDirty();
+        setDirty();
     }
 
     public void swapSeats(BlockPos pos, int a, int b) {
@@ -88,7 +92,7 @@ public final class XiangqiBindings extends PersistentState {
         UUID t = seats[a];
         seats[a] = seats[b];
         seats[b] = t;
-        markDirty();
+        setDirty();
     }
 
     public boolean refresh(BlockPos pos, UUID[] maids) {
@@ -105,19 +109,19 @@ public final class XiangqiBindings extends PersistentState {
         return changed;
     }
 
-    public static XiangqiTableBlockEntity find(ServerWorld world, UUID maidId) {
+    public static XiangqiTableBlockEntity find(ServerLevel world, UUID maidId) {
         if (world == null || maidId == null) {
             return null;
         }
         BlockPos pos = get(world).index.get(maidId);
-        if (pos == null || !world.isChunkLoaded(pos)) {
+        if (pos == null || !world.hasChunkAt(pos)) {
             return null;
         }
-        net.minecraft.block.entity.BlockEntity be = world.getBlockEntity(pos);
+        net.minecraft.world.level.block.entity.BlockEntity be = world.getBlockEntity(pos);
         return be instanceof XiangqiTableBlockEntity ? (XiangqiTableBlockEntity) be : null;
     }
 
-    public static void died(ServerWorld world, UUID maidId) {
+    public static void died(ServerLevel world, UUID maidId) {
         XiangqiTableBlockEntity table = find(world, maidId);
         if (table != null) {
             int seat = table.seatOf(maidId);
@@ -136,25 +140,25 @@ public final class XiangqiBindings extends PersistentState {
                     keepers.remove(id);
                 }
             }
-            markDirty();
+            setDirty();
         }
     }
 
-    @Override
-    public NbtCompound writeNbt(NbtCompound tag, RegistryWrapper.WrapperLookup lookup) {
-        NbtList list = new NbtList();
+    private CompoundTag save() {
+        CompoundTag tag = new CompoundTag();
+        ListTag list = new ListTag();
         for (Map.Entry<BlockPos, UUID[]> e : tables.entrySet()) {
-            NbtCompound item = new NbtCompound();
+            CompoundTag item = new CompoundTag();
             item.putInt("x", e.getKey().getX());
             item.putInt("y", e.getKey().getY());
             item.putInt("z", e.getKey().getZ());
             UUID[] seats = e.getValue();
             for (int i = 0; i < 2; i++) {
                 if (seats[i] != null) {
-                    item.putUuid("s" + i, seats[i]);
+                    item.store("s" + i, UUIDUtil.CODEC, seats[i]);
                     UUID keeper = keepers.get(seats[i]);
                     if (keeper != null) {
-                        item.putUuid("k" + i, keeper);
+                        item.store("k" + i, UUIDUtil.CODEC, keeper);
                     }
                 }
             }
@@ -164,21 +168,21 @@ public final class XiangqiBindings extends PersistentState {
         return tag;
     }
 
-    private static XiangqiBindings read(NbtCompound tag, RegistryWrapper.WrapperLookup lookup) {
+    private static XiangqiBindings read(CompoundTag tag) {
         XiangqiBindings state = new XiangqiBindings();
-        NbtList list = tag.getList("tables", NbtElement.COMPOUND_TYPE);
+        ListTag list = tag.getListOrEmpty("tables");
         for (int i = 0; i < list.size(); i++) {
-            NbtCompound item = list.getCompound(i);
-            BlockPos pos = new BlockPos(item.getInt("x"), item.getInt("y"), item.getInt("z"));
+            CompoundTag item = list.getCompoundOrEmpty(i);
+            BlockPos pos = new BlockPos(item.getIntOr("x", 0), item.getIntOr("y", 0), item.getIntOr("z", 0));
             UUID[] seats = new UUID[2];
             boolean any = false;
             for (int s = 0; s < 2; s++) {
-                if (item.containsUuid("s" + s)) {
-                    UUID id = item.getUuid("s" + s);
+                if (item.read("s" + s, UUIDUtil.CODEC).isPresent()) {
+                    UUID id = item.read("s" + s, UUIDUtil.CODEC).orElse(null);
                     seats[s] = id;
                     state.index.put(id, pos);
-                    if (item.containsUuid("k" + s)) {
-                        state.keepers.put(id, item.getUuid("k" + s));
+                    if (item.read("k" + s, UUIDUtil.CODEC).isPresent()) {
+                        state.keepers.put(id, item.read("k" + s, UUIDUtil.CODEC).orElse(null));
                     }
                     any = true;
                 }

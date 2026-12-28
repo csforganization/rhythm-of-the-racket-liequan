@@ -17,8 +17,8 @@ import io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongBallItem;
 import io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongHallBuilderItem;
 import io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem;
 import io.github.hiroaaaa.ballsports.core.registry.Registrar;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 
 /** 物品注册表。 */
 public final class ModItems {
@@ -63,24 +63,24 @@ public final class ModItems {
 
 	public static void register() {
 		// 注册走 Registrar（延迟构造，避免 Forge 注册表已冻结报错）
-		Registrar.item("pingpong_paddle", () -> new PingPongPaddleItem(new Item.Settings().maxCount(1)), v -> PINGPONG_PADDLE = v);
-		Registrar.item("pingpong_ball", () -> new PingPongBallItem(new Item.Settings().maxCount(16)), v -> PINGPONG_BALL = v);
-		Registrar.item("pingpong_hall_builder", () -> new PingPongHallBuilderItem(new Item.Settings().maxCount(1)), v -> PINGPONG_HALL_BUILDER = v);
-		Registrar.item("giant_pingpong_hall_builder", () -> new GiantPingPongHallBuilderItem(new Item.Settings().maxCount(1)), v -> GIANT_PINGPONG_HALL_BUILDER = v);
-		Registrar.item("badminton_racket", () -> new BadmintonRacketItem(new Item.Settings().maxCount(1)), v -> BADMINTON_RACKET = v);
+		Registrar.item("pingpong_paddle", props -> new PingPongPaddleItem(props.stacksTo(1)), v -> PINGPONG_PADDLE = v);
+		Registrar.item("pingpong_ball", props -> new PingPongBallItem(props.stacksTo(16)), v -> PINGPONG_BALL = v);
+		Registrar.item("pingpong_hall_builder", props -> new PingPongHallBuilderItem(props.stacksTo(1)), v -> PINGPONG_HALL_BUILDER = v);
+		Registrar.item("giant_pingpong_hall_builder", props -> new GiantPingPongHallBuilderItem(props.stacksTo(1)), v -> GIANT_PINGPONG_HALL_BUILDER = v);
+		Registrar.item("badminton_racket", props -> new BadmintonRacketItem(props.stacksTo(1)), v -> BADMINTON_RACKET = v);
 		Registrar.item("volleyball", VolleyballItem::new, i -> VOLLEYBALL = i);
-		Registrar.item("beach_volleyball_court", () -> new VolleyBuilder(false, true), i -> BEACH_COURT = i);
-		Registrar.item("volleyball_court", () -> new VolleyBuilder(false), i -> VOLLEY_COURT = i);
-		Registrar.item("volleyball_hall", () -> new VolleyBuilder(true), i -> VOLLEY_HALL = i);
-		Registrar.item("shuttlecock", () -> new ShuttlecockItem(new Item.Settings().maxCount(16)), v -> SHUTTLECOCK = v);
-		Registrar.item("badminton_hall_builder", () -> new BadmintonHallBuilderItem(new Item.Settings().maxCount(1)), v -> BADMINTON_HALL_BUILDER = v);
-		Registrar.item("card_parlor", () -> new io.github.hiroaaaa.ballsports.card.CardParlorBuilderItem(new Item.Settings().maxCount(1)), v -> CARD_PARLOR = v);
-		Registrar.item("mahjong_parlor_builder", () -> new MahjongParlorBuilderItem(new Item.Settings().maxCount(1)), v -> MAHJONG_PARLOR_BUILDER = v);
-		Registrar.item("xiangqi_parlor", () -> new XiangqiParlorBuilderItem(new Item.Settings().maxCount(1)), v -> XIANGQI_PARLOR = v);
-		Registrar.item("pingpong_guidebook", () -> new BallSportsGuidebookItem(new Item.Settings().maxCount(1)), v -> PINGPONG_GUIDEBOOK = v);
-		Registrar.item("billiards_cue", () -> new BilliardsCueItem(new Item.Settings().maxCount(1)), v -> BILLIARDS_CUE = v);
-		Registrar.item("billiards_rest_cue", () -> new BilliardsRestCueItem(new Item.Settings().maxCount(1)), v -> BILLIARDS_REST_CUE = v);
-		Registrar.item("billiards_hall_builder", () -> new BilliardsHallBuilderItem(new Item.Settings().maxCount(1)), v -> BILLIARDS_HALL_BUILDER = v);
+		Registrar.item("beach_volleyball_court", props -> new VolleyBuilder(props, false, true), i -> BEACH_COURT = i);
+		Registrar.item("volleyball_court", props -> new VolleyBuilder(props, false), i -> VOLLEY_COURT = i);
+		Registrar.item("volleyball_hall", props -> new VolleyBuilder(props, true), i -> VOLLEY_HALL = i);
+		Registrar.item("shuttlecock", props -> new ShuttlecockItem(props.stacksTo(16)), v -> SHUTTLECOCK = v);
+		Registrar.item("badminton_hall_builder", props -> new BadmintonHallBuilderItem(props.stacksTo(1)), v -> BADMINTON_HALL_BUILDER = v);
+		Registrar.item("card_parlor", props -> new io.github.hiroaaaa.ballsports.card.CardParlorBuilderItem(props.stacksTo(1)), v -> CARD_PARLOR = v);
+		Registrar.item("mahjong_parlor_builder", props -> new MahjongParlorBuilderItem(props.stacksTo(1)), v -> MAHJONG_PARLOR_BUILDER = v);
+		Registrar.item("xiangqi_parlor", props -> new XiangqiParlorBuilderItem(props.stacksTo(1)), v -> XIANGQI_PARLOR = v);
+		Registrar.item("pingpong_guidebook", props -> new BallSportsGuidebookItem(props.stacksTo(1)), v -> PINGPONG_GUIDEBOOK = v);
+		Registrar.item("billiards_cue", props -> new BilliardsCueItem(props.stacksTo(1)), v -> BILLIARDS_CUE = v);
+		Registrar.item("billiards_rest_cue", props -> new BilliardsRestCueItem(props.stacksTo(1)), v -> BILLIARDS_REST_CUE = v);
+		Registrar.item("billiards_hall_builder", props -> new BilliardsHallBuilderItem(props.stacksTo(1)), v -> BILLIARDS_HALL_BUILDER = v);
 
 		PingPongEquipmentRegistry.register();
 	}

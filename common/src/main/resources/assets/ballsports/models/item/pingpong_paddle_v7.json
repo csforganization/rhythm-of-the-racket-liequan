@@ -2236,23 +2236,6 @@
 				0.50
 			]
 		},
-		"firstperson_lefthand": {
-			"rotation": [
-				10,
-				-72,
-				-8
-			],
-			"translation": [
-				0.6,
-				2.4,
-				0.5
-			],
-			"scale": [
-				0.50,
-				0.50,
-				0.50
-			]
-		},
 		"gui": {
 			"rotation": [
 				16,

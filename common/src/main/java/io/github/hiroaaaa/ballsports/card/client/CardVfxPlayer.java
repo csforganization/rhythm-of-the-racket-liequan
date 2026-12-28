@@ -11,15 +11,15 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
-import net.minecraft.block.entity.BlockEntity;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.world.ClientWorld;
-import net.minecraft.particle.DustParticleEffect;
-import net.minecraft.particle.ParticleEffect;
-import net.minecraft.particle.ParticleTypes;
-import net.minecraft.state.property.Properties;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.particles.DustParticleOptions;
+import net.minecraft.core.particles.ParticleOptions;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import org.joml.Vector3f;
 
 /**
@@ -31,14 +31,14 @@ public final class CardVfxPlayer {
     private static final double MAX_DISTANCE_SQ = 48.0D * 48.0D;
     private static final double FELT_SURFACE_OFFSET = 0.99D;
 
-    private static final DustParticleEffect DUST_GOLD = dust(0xFFD86B, 0.76F);
-    private static final DustParticleEffect DUST_AMBER = dust(0xFF9A2E, 0.78F);
-    private static final DustParticleEffect DUST_CRIMSON = dust(0xD93832, 0.76F);
-    private static final DustParticleEffect DUST_CYAN = dust(0x3CE5D0, 0.74F);
-    private static final DustParticleEffect DUST_EMERALD = dust(0x4EE8A8, 0.74F);
-    private static final DustParticleEffect DUST_VIOLET = dust(0xB86BFF, 0.80F);
-    private static final DustParticleEffect DUST_SAKURA = dust(0xFF9EC4, 0.72F);
-    private static final DustParticleEffect[] DUST_UNO = {
+    private static final DustParticleOptions DUST_GOLD = dust(0xFFD86B, 0.76F);
+    private static final DustParticleOptions DUST_AMBER = dust(0xFF9A2E, 0.78F);
+    private static final DustParticleOptions DUST_CRIMSON = dust(0xD93832, 0.76F);
+    private static final DustParticleOptions DUST_CYAN = dust(0x3CE5D0, 0.74F);
+    private static final DustParticleOptions DUST_EMERALD = dust(0x4EE8A8, 0.74F);
+    private static final DustParticleOptions DUST_VIOLET = dust(0xB86BFF, 0.80F);
+    private static final DustParticleOptions DUST_SAKURA = dust(0xFF9EC4, 0.72F);
+    private static final DustParticleOptions[] DUST_UNO = {
             dust(CardVfx.UNO_RGB[0], 0.80F),
             dust(CardVfx.UNO_RGB[1], 0.80F),
             dust(CardVfx.UNO_RGB[2], 0.80F),
@@ -61,11 +61,11 @@ public final class CardVfxPlayer {
     private CardVfxPlayer() {
     }
 
-    private static DustParticleEffect dust(int rgb, float scale) {
+    private static DustParticleOptions dust(int rgb, float scale) {
         float r = ((rgb >> 16) & 0xFF) / 255.0F;
         float g = ((rgb >> 8) & 0xFF) / 255.0F;
         float b = (rgb & 0xFF) / 255.0F;
-        return new DustParticleEffect(new Vector3f(r, g, b), scale);
+        return new DustParticleOptions(net.minecraft.util.ARGB.colorFromFloat(1.0F, r, g, b), scale);
     }
 
     public static void reset() {
@@ -76,11 +76,11 @@ public final class CardVfxPlayer {
         if (pos == null || event == null || event.preset == null) {
             return;
         }
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc == null || mc.world == null || mc.player == null) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.level == null || mc.player == null) {
             return;
         }
-        if (mc.player.squaredDistanceTo(pos.getX() + 0.5D, pos.getY() + 0.5D, pos.getZ() + 0.5D) > MAX_DISTANCE_SQ) {
+        if (mc.player.distanceToSqr(pos.getX() + 0.5D, pos.getY() + 0.5D, pos.getZ() + 0.5D) > MAX_DISTANCE_SQ) {
             return;
         }
         List<Timeline> list = ACTIVE.get(pos);
@@ -94,17 +94,17 @@ public final class CardVfxPlayer {
         list.add(new Timeline(event));
     }
 
-    public static void onClientTick(MinecraftClient mc) {
-        if (mc == null || mc.world == null || mc.player == null || mc.isPaused() || ACTIVE.isEmpty()) {
+    public static void onClientTick(Minecraft mc) {
+        if (mc == null || mc.level == null || mc.player == null || mc.isPaused() || ACTIVE.isEmpty()) {
             return;
         }
-        ClientWorld world = mc.world;
+        ClientLevel world = mc.level;
         Iterator<Map.Entry<BlockPos, List<Timeline>>> it = ACTIVE.entrySet().iterator();
         while (it.hasNext()) {
             Map.Entry<BlockPos, List<Timeline>> entry = it.next();
             BlockPos pos = entry.getKey();
-            if (mc.player.squaredDistanceTo(pos.getX() + 0.5D, pos.getY() + 0.5D, pos.getZ() + 0.5D) > MAX_DISTANCE_SQ
-                    || !world.isChunkLoaded(pos)
+            if (mc.player.distanceToSqr(pos.getX() + 0.5D, pos.getY() + 0.5D, pos.getZ() + 0.5D) > MAX_DISTANCE_SQ
+                    || !world.hasChunkAt(pos)
                     || !(LoadedBlocks.stateOrAir(world, pos).getBlock() instanceof CardTableBlock)) {
                 it.remove();
                 continue;
@@ -131,7 +131,7 @@ public final class CardVfxPlayer {
         }
     }
 
-    private static void tickTimeline(ClientWorld world, BlockPos pos, CardTableBlockEntity table, Timeline tl) {
+    private static void tickTimeline(ClientLevel world, BlockPos pos, CardTableBlockEntity table, Timeline tl) {
         CardVfx.Event ev = tl.event;
         int t = tl.elapsed;
         double cx = pos.getX() + 0.5D;
@@ -273,7 +273,7 @@ public final class CardVfxPlayer {
                 break;
             }
             case UNO_DRAW2: {
-                DustParticleEffect uno = unoDust(ev.colorIndex);
+                DustParticleOptions uno = unoDust(ev.colorIndex);
                 if (t == 0) {
                     emitRing(world, tl, cx, cy + 0.10D, cz, 0.18D, 8, uno, 0.02D);
                 } else if (t % 3 == 0 && ev.targetSeat >= 0) {
@@ -309,7 +309,7 @@ public final class CardVfxPlayer {
                 if (t % 2 == 0) {
                     double ang = ev.direction * t * 0.52D;
                     double r = 0.26D;
-                    DustParticleEffect uno = unoDust(ev.colorIndex);
+                    DustParticleOptions uno = unoDust(ev.colorIndex);
                     spawn(world, tl, uno, cx + Math.cos(ang) * r, cy + 0.14D, cz + Math.sin(ang) * r, 0.0D, 0.012D, 0.0D);
                     spawn(world, tl, uno, cx - Math.cos(ang) * r, cy + 0.14D, cz - Math.sin(ang) * r, 0.0D, 0.012D, 0.0D);
                     if (t == 6) {
@@ -380,28 +380,28 @@ public final class CardVfxPlayer {
     }
 
     private static double[] seatPos(CardTableBlockEntity table, int seatIndex, double radialScale) {
-        Direction front = table.getCachedState().get(Properties.HORIZONTAL_FACING);
-        double facingRad = Math.atan2(front.getOffsetX(), -front.getOffsetZ());
+        Direction front = table.getBlockState().getValue(BlockStateProperties.HORIZONTAL_FACING);
+        double facingRad = Math.atan2(front.getStepX(), -front.getStepZ());
         CardLayout layout = table.rules.layout();
         int seats = table.rules.seats();
         return CardVfx.seatAnchorOffsetXZ(layout, seats, seatIndex, facingRad, radialScale);
     }
 
-    private static DustParticleEffect unoDust(int colorIndex) {
+    private static DustParticleOptions unoDust(int colorIndex) {
         if (colorIndex >= 0 && colorIndex < DUST_UNO.length) {
             return DUST_UNO[colorIndex];
         }
         return DUST_GOLD;
     }
 
-    private static void emitWinnerSpark(ClientWorld world,
+    private static void emitWinnerSpark(ClientLevel world,
                                         CardTableBlockEntity table,
                                         Timeline tl,
                                         int seatMask,
                                         double cx,
                                         double cy,
                                         double cz,
-                                        DustParticleEffect dust) {
+                                        DustParticleOptions dust) {
         int seats = table.rules.seats();
         for (int i = 0; i < seats; i++) {
             if ((seatMask & (1 << i)) == 0) {
@@ -415,14 +415,14 @@ public final class CardVfxPlayer {
         }
     }
 
-    private static void emitRing(ClientWorld world,
+    private static void emitRing(ClientLevel world,
                                  Timeline tl,
                                  double cx,
                                  double cy,
                                  double cz,
                                  double radius,
                                  int points,
-                                 ParticleEffect effect,
+                                 ParticleOptions effect,
                                  double vy) {
         for (int i = 0; i < points; i++) {
             double ang = (2.0D * Math.PI * i) / points;
@@ -430,9 +430,9 @@ public final class CardVfxPlayer {
         }
     }
 
-    private static void emitBurst(ClientWorld world,
+    private static void emitBurst(ClientLevel world,
                                   Timeline tl,
-                                  ParticleEffect effect,
+                                  ParticleOptions effect,
                                   double cx,
                                   double cy,
                                   double cz,
@@ -445,9 +445,9 @@ public final class CardVfxPlayer {
         }
     }
 
-    private static void spawn(ClientWorld world,
+    private static void spawn(ClientLevel world,
                               Timeline tl,
-                              ParticleEffect effect,
+                              ParticleOptions effect,
                               double x,
                               double y,
                               double z,

@@ -7,18 +7,10 @@
 		"OWO"
 	],
 	"key": {
-		"B": {
-			"item": "ballsports:blue_court_floor"
-		},
-		"W": {
-			"item": "ballsports:white_court_floor"
-		},
-		"O": {
-			"item": "ballsports:orange_court_floor"
-		},
-		"S": {
-			"item": "minecraft:string"
-		}
+		"B": "ballsports:blue_court_floor",
+		"W": "ballsports:white_court_floor",
+		"O": "ballsports:orange_court_floor",
+		"S": "minecraft:string"
 	},
 	"result": {
 		"id": "ballsports:volleyball_court",

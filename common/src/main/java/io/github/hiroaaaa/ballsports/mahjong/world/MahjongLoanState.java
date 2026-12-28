@@ -1,13 +1,15 @@
 package io.github.hiroaaaa.ballsports.mahjong.world;
 
+import io.github.hiroaaaa.ballsports.BallSportsMod;
+import net.minecraft.world.level.saveddata.SavedDataType;
+import net.minecraft.core.UUIDUtil;
 import io.github.hiroaaaa.ballsports.mahjong.core.wagering.WageringItemEntry;
 import io.github.hiroaaaa.ballsports.mahjong.core.wagering.WageringLoanLedger;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.nbt.NbtElement;
-import net.minecraft.nbt.NbtList;
-import net.minecraft.registry.RegistryWrapper;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.world.PersistentState;
+import net.minecraft.world.level.saveddata.SavedData;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -19,15 +21,13 @@ import java.util.UUID;
 /**
  * 主世界持久化麻将贷款欠款账本（随存档保存，跨玩家死亡/重登/切维度/服务器重启永久生效）。
  */
-public final class MahjongLoanState extends PersistentState {
+public final class MahjongLoanState extends SavedData {
 
     public static final String STORAGE_KEY = "ballsports_mahjong_loans";
 
-    public static final Type<MahjongLoanState> TYPE = new Type<>(
-        MahjongLoanState::new,
-        MahjongLoanState::fromNbt,
-        null
-    );
+    public static final SavedDataType<MahjongLoanState> TYPE = new SavedDataType<>(
+            BallSportsMod.id("mahjong_loans"), MahjongLoanState::new,
+            CompoundTag.CODEC.xmap(MahjongLoanState::fromNbt, MahjongLoanState::save), null);
 
     private final WageringLoanLedger ledger = new WageringLoanLedger();
     private final Map<UUID, List<WageringItemEntry>> pendingDeliveries = new LinkedHashMap<UUID, List<WageringItemEntry>>();
@@ -36,39 +36,39 @@ public final class MahjongLoanState extends PersistentState {
     }
 
     public static MahjongLoanState get(MinecraftServer server) {
-        if (server == null || server.getOverworld() == null) {
+        if (server == null || server.overworld() == null) {
             return new MahjongLoanState();
         }
-        return server.getOverworld().getPersistentStateManager().getOrCreate(TYPE, STORAGE_KEY);
+        return server.overworld().getDataStorage().computeIfAbsent(TYPE);
     }
 
-    public static MahjongLoanState fromNbt(NbtCompound nbt, RegistryWrapper.WrapperLookup registryLookup) {
+    public static MahjongLoanState fromNbt(CompoundTag nbt) {
         MahjongLoanState state = new MahjongLoanState();
-        if (nbt != null && nbt.contains("Players", NbtElement.LIST_TYPE)) {
-            NbtList players = nbt.getList("Players", NbtElement.COMPOUND_TYPE);
+        if (nbt != null && nbt.getList("Players").isPresent()) {
+            ListTag players = nbt.getListOrEmpty("Players");
             Map<UUID, List<WageringItemEntry>> loaded = new LinkedHashMap<UUID, List<WageringItemEntry>>();
             for (int i = 0; i < players.size(); i++) {
-                NbtCompound pc = players.getCompound(i);
-                if (!pc.containsUuid("Uuid")) {
+                CompoundTag pc = players.getCompoundOrEmpty(i);
+                if (!pc.read("Uuid", UUIDUtil.CODEC).isPresent()) {
                     continue;
                 }
-                UUID uuid = pc.getUuid("Uuid");
-                List<WageringItemEntry> entries = readEntryList(pc.getList("Debts", NbtElement.COMPOUND_TYPE));
+                UUID uuid = pc.read("Uuid", UUIDUtil.CODEC).orElse(null);
+                List<WageringItemEntry> entries = readEntryList(pc.getListOrEmpty("Debts"));
                 if (!entries.isEmpty()) {
                     loaded.put(uuid, entries);
                 }
             }
             state.ledger.loadSnapshot(loaded);
         }
-        if (nbt != null && nbt.contains("PendingDeliveries", NbtElement.LIST_TYPE)) {
-            NbtList list = nbt.getList("PendingDeliveries", NbtElement.COMPOUND_TYPE);
+        if (nbt != null && nbt.getList("PendingDeliveries").isPresent()) {
+            ListTag list = nbt.getListOrEmpty("PendingDeliveries");
             for (int i = 0; i < list.size(); i++) {
-                NbtCompound pc = list.getCompound(i);
-                if (!pc.containsUuid("Uuid")) {
+                CompoundTag pc = list.getCompoundOrEmpty(i);
+                if (!pc.read("Uuid", UUIDUtil.CODEC).isPresent()) {
                     continue;
                 }
-                UUID uuid = pc.getUuid("Uuid");
-                List<WageringItemEntry> items = readEntryList(pc.getList("Items", NbtElement.COMPOUND_TYPE));
+                UUID uuid = pc.read("Uuid", UUIDUtil.CODEC).orElse(null);
+                List<WageringItemEntry> items = readEntryList(pc.getListOrEmpty("Items"));
                 if (!items.isEmpty()) {
                     state.pendingDeliveries.put(uuid, new ArrayList<WageringItemEntry>(items));
                 }
@@ -77,28 +77,28 @@ public final class MahjongLoanState extends PersistentState {
         return state;
     }
 
-    @Override
-    public NbtCompound writeNbt(NbtCompound nbt, RegistryWrapper.WrapperLookup registryLookup) {
-        NbtList players = new NbtList();
+    private CompoundTag save() {
+        CompoundTag nbt = new CompoundTag();
+        ListTag players = new ListTag();
         for (Map.Entry<UUID, List<WageringItemEntry>> e : ledger.snapshotAllDebts().entrySet()) {
             if (e.getValue() == null || e.getValue().isEmpty()) {
                 continue;
             }
-            NbtCompound pc = new NbtCompound();
-            pc.putUuid("Uuid", e.getKey());
+            CompoundTag pc = new CompoundTag();
+            pc.store("Uuid", UUIDUtil.CODEC, e.getKey());
             pc.put("Debts", writeEntryList(e.getValue()));
             players.add(pc);
         }
         nbt.put("Players", players);
 
-        NbtList pending = new NbtList();
+        ListTag pending = new ListTag();
         for (Map.Entry<UUID, List<WageringItemEntry>> e : pendingDeliveries.entrySet()) {
             List<WageringItemEntry> merged = WageringItemEntry.mergeByItemId(e.getValue());
             if (merged.isEmpty()) {
                 continue;
             }
-            NbtCompound pc = new NbtCompound();
-            pc.putUuid("Uuid", e.getKey());
+            CompoundTag pc = new CompoundTag();
+            pc.store("Uuid", UUIDUtil.CODEC, e.getKey());
             pc.put("Items", writeEntryList(merged));
             pending.add(pc);
         }
@@ -125,7 +125,7 @@ public final class MahjongLoanState extends PersistentState {
     public int addDebt(UUID playerId, String itemId, int amount) {
         int added = ledger.addDebt(playerId, itemId, amount);
         if (added > 0) {
-            markDirty();
+            setDirty();
         }
         return added;
     }
@@ -135,13 +135,13 @@ public final class MahjongLoanState extends PersistentState {
             return;
         }
         ledger.addDebts(playerId, entries);
-        markDirty();
+        setDirty();
     }
 
     public int reclaimDebt(UUID playerId, String itemId, int availableCount) {
         int taken = ledger.reclaimDebt(playerId, itemId, availableCount);
         if (taken > 0) {
-            markDirty();
+            setDirty();
         }
         return taken;
     }
@@ -152,7 +152,7 @@ public final class MahjongLoanState extends PersistentState {
         WageringLoanLedger.WinOffsetResult res = ledger.settleWinnerAndOffsetDebts(
             winnerId, grossWinnings, winnerMatchLoans);
         if (!res.getOffsetPriorDebts().isEmpty() || !res.getUnpaidMatchLoans().isEmpty()) {
-            markDirty();
+            setDirty();
         }
         return res;
     }
@@ -182,7 +182,7 @@ public final class MahjongLoanState extends PersistentState {
         List<WageringItemEntry> merged = WageringItemEntry.mergeByItemId(list);
         list.clear();
         list.addAll(merged);
-        markDirty();
+        setDirty();
     }
 
     public void consumePendingDelivery(UUID playerId, String itemId, int deliveredCount) {
@@ -210,14 +210,14 @@ public final class MahjongLoanState extends PersistentState {
         } else {
             pendingDeliveries.put(playerId, next);
         }
-        markDirty();
+        setDirty();
     }
 
-    private static NbtList writeEntryList(List<WageringItemEntry> entries) {
-        NbtList list = new NbtList();
+    private static ListTag writeEntryList(List<WageringItemEntry> entries) {
+        ListTag list = new ListTag();
         for (int i = 0; i < entries.size(); i++) {
             WageringItemEntry e = entries.get(i);
-            NbtCompound c = new NbtCompound();
+            CompoundTag c = new CompoundTag();
             c.putString("Item", e.getItemId());
             c.putInt("Count", e.getCount());
             list.add(c);
@@ -225,15 +225,15 @@ public final class MahjongLoanState extends PersistentState {
         return list;
     }
 
-    private static List<WageringItemEntry> readEntryList(NbtList list) {
+    private static List<WageringItemEntry> readEntryList(ListTag list) {
         if (list == null || list.isEmpty()) {
             return Collections.emptyList();
         }
         List<WageringItemEntry> out = new ArrayList<WageringItemEntry>(list.size());
         for (int i = 0; i < list.size(); i++) {
-            NbtCompound c = list.getCompound(i);
-            String itemId = c.getString("Item");
-            int cnt = c.getInt("Count");
+            CompoundTag c = list.getCompoundOrEmpty(i);
+            String itemId = c.getStringOr("Item", "");
+            int cnt = c.getIntOr("Count", 0);
             if (!itemId.isEmpty() && cnt > 0) {
                 out.add(new WageringItemEntry(itemId, Math.min(cnt, WageringLoanLedger.MAX_SAFE_COUNT)));
             }

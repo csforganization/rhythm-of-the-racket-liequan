@@ -5,7 +5,7 @@ import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Random;
-import net.minecraft.nbt.NbtCompound;
+import net.minecraft.nbt.CompoundTag;
 
 /**
  * Authoritative 9x10 Chinese Chess board, legal move generator, Zobrist repetition/perpetual-check
@@ -107,6 +107,19 @@ public final class XiangqiBoard {
     private static final int[] ORTHO_DX = {1, -1, 0, 0};
     private static final int[] ORTHO_DY = {0, 0, 1, -1};
 
+    // Vacating a rank, file or diagonal horse leg can expose the general. Moving onto
+    // its rank or file can add a cannon screen. Only skip rechecks when initially safe.
+    private static final boolean[][] CHECK_LINES = new boolean[CELLS][CELLS];
+    static {
+        for (int g = 0; g < CELLS; g++) {
+            for (int i = 0; i < CELLS; i++) {
+                int dx = Math.abs(XiangqiMove.colOf(i) - XiangqiMove.colOf(g));
+                int dy = Math.abs(XiangqiMove.rowOf(i) - XiangqiMove.rowOf(g));
+                CHECK_LINES[g][i] = dx == 0 || dy == 0 || (dx == 1 && dy == 1);
+            }
+        }
+    }
+
     private final int[] cells = new int[CELLS];
     private int redGeneralIdx = -1;
     private int blackGeneralIdx = -1;
@@ -124,6 +137,8 @@ public final class XiangqiBoard {
     private final List<HistoryEntry> history = new ArrayList<HistoryEntry>();
     private final SearchUndo[] searchStack = new SearchUndo[128];
     private int searchPly;
+    // Legal move filtering finishes before recursion. Each board owns its scratch space.
+    private int[] pseudoMoves;
 
     public XiangqiBoard() {
         for (int i = 0; i < searchStack.length; i++) {
@@ -459,16 +474,20 @@ public final class XiangqiBoard {
     }
 
     private int generateMovesInternal(int[] out, boolean capturesOnly) {
-        int[] pseudo = new int[MAX_LEGAL_MOVES];
+        if (pseudoMoves == null) pseudoMoves = new int[MAX_LEGAL_MOVES];
+        int[] pseudo = pseudoMoves;
         int pseudoCount = generatePseudoMoves(turn, pseudo, capturesOnly);
         int count = 0;
         XiangqiSide mover = turn;
-        for (int i = 0; i < pseudoCount; i++) {
+        int g = generalIndex(mover);
+        // Checking once up front pays off only with several candidates.
+        boolean[] lines = g >= 0 && pseudoCount > 3 && !isInCheck(mover) ? CHECK_LINES[g] : null;
+        for (int i = 0; i < pseudoCount && count < out.length; i++) {
             int pm = pseudo[i];
-            makeMovePacked(pm);
-            boolean illegal = isInCheck(mover);
-            unmakeMove();
-            if (!illegal && count < out.length) {
+            // A capture leaves its destination occupied, so it cannot add a new cannon screen.
+            boolean independent = lines != null && !lines[XiangqiMove.fromOf(pm)]
+                    && (capturesOnly || !lines[XiangqiMove.toOf(pm)]);
+            if (independent || keepsGeneralSafe(pm, mover)) {
                 out[count++] = pm;
             }
         }
@@ -476,14 +495,12 @@ public final class XiangqiBoard {
     }
 
     public boolean hasAnyLegalMove() {
-        int[] pseudo = new int[MAX_LEGAL_MOVES];
+        if (pseudoMoves == null) pseudoMoves = new int[MAX_LEGAL_MOVES];
+        int[] pseudo = pseudoMoves;
         int pseudoCount = generatePseudoMoves(turn, pseudo, false);
         XiangqiSide mover = turn;
         for (int i = 0; i < pseudoCount; i++) {
-            makeMovePacked(pseudo[i]);
-            boolean illegal = isInCheck(mover);
-            unmakeMove();
-            if (!illegal) {
+            if (keepsGeneralSafe(pseudo[i], mover)) {
                 return true;
             }
         }
@@ -510,12 +527,30 @@ public final class XiangqiBoard {
         if (!isPieceGeometryValid(piece, fromCol, fromRow, toCol, toRow, target != XiangqiPiece.EMPTY)) {
             return false;
         }
-        int pm = XiangqiMove.pack(fromIdx, toIdx);
-        XiangqiSide mover = turn;
-        makeMovePacked(pm);
-        boolean illegal = isInCheck(mover);
-        unmakeMove();
-        return !illegal;
+        return keepsGeneralSafe(XiangqiMove.pack(fromIdx, toIdx), turn);
+    }
+
+    // A legality probe needs only the attack map. Only a general move or capture changes the cached general indices.
+    private boolean keepsGeneralSafe(int move, XiangqiSide mover) {
+        int from = XiangqiMove.fromOf(move);
+        int to = XiangqiMove.toOf(move);
+        int moved = cells[from], captured = cells[to];
+        if (Math.abs(moved) == XiangqiPiece.RED_GENERAL || Math.abs(captured) == XiangqiPiece.RED_GENERAL) {
+            makeMovePacked(move);
+            try {
+                return !isInCheck(mover);
+            } finally {
+                unmakeMove();
+            }
+        }
+        cells[from] = XiangqiPiece.EMPTY;
+        cells[to] = moved;
+        try {
+            return !isInCheck(mover);
+        } finally {
+            cells[to] = captured;
+            cells[from] = moved;
+        }
     }
 
     private boolean isPieceGeometryValid(int piece, int fc, int fr, int tc, int tr, boolean capture) {
@@ -923,6 +958,12 @@ public final class XiangqiBoard {
         return isOngoing() && plies > 0 && history.size() >= plies;
     }
 
+    /** Restore the position just before the requester's last move, including any reply. */
+    public int undoDepth(XiangqiSide requester) {
+        int plies = turn == requester ? 2 : 1;
+        return requester != null && canUndo(plies) ? plies : 0;
+    }
+
     public XiangqiMoveEvent undoPlies(int plies, XiangqiSide requester) {
         if (!canUndo(plies)) {
             return null;
@@ -980,7 +1021,7 @@ public final class XiangqiBoard {
         return XiangqiMoveEvent.simple(XiangqiMoveEvent.Type.DRAW, requester, null, endReason.key);
     }
 
-    public void writeNbt(NbtCompound tag) {
+    public void writeNbt(CompoundTag tag) {
         tag.putIntArray("xqCells", cells);
         tag.putInt("xqTurn", turn.id);
         tag.putInt("xqNoCap", noCaptureHalfMoves);
@@ -992,24 +1033,24 @@ public final class XiangqiBoard {
         tag.putInt("xqLastToRow", lastToRow);
     }
 
-    public void readNbt(NbtCompound tag) {
+    public void readNbt(CompoundTag tag) {
         if (tag == null || !tag.contains("xqCells")) {
             return;
         }
-        int[] loaded = tag.getIntArray("xqCells");
+        int[] loaded = tag.getIntArray("xqCells").orElseGet(() -> new int[0]);
         if (loaded.length == CELLS) {
             System.arraycopy(loaded, 0, cells, 0, CELLS);
         }
-        turn = XiangqiSide.byId(tag.getInt("xqTurn"));
-        noCaptureHalfMoves = tag.getInt("xqNoCap");
+        turn = XiangqiSide.byId(tag.getIntOr("xqTurn", 0));
+        noCaptureHalfMoves = tag.getIntOr("xqNoCap", 0);
         Status[] st = Status.values();
-        int stOrd = tag.getInt("xqStatus");
+        int stOrd = tag.getIntOr("xqStatus", 0);
         status = stOrd >= 0 && stOrd < st.length ? st[stOrd] : Status.ONGOING;
-        endReason = EndReason.byOrdinal(tag.getInt("xqReason"));
-        lastFromCol = tag.contains("xqLastFromCol") ? tag.getInt("xqLastFromCol") : -1;
-        lastFromRow = tag.contains("xqLastFromRow") ? tag.getInt("xqLastFromRow") : -1;
-        lastToCol = tag.contains("xqLastToCol") ? tag.getInt("xqLastToCol") : -1;
-        lastToRow = tag.contains("xqLastToRow") ? tag.getInt("xqLastToRow") : -1;
+        endReason = EndReason.byOrdinal(tag.getIntOr("xqReason", 0));
+        lastFromCol = tag.contains("xqLastFromCol") ? tag.getIntOr("xqLastFromCol", 0) : -1;
+        lastFromRow = tag.contains("xqLastFromRow") ? tag.getIntOr("xqLastFromRow", 0) : -1;
+        lastToCol = tag.contains("xqLastToCol") ? tag.getIntOr("xqLastToCol", 0) : -1;
+        lastToRow = tag.contains("xqLastToRow") ? tag.getIntOr("xqLastToRow", 0) : -1;
         history.clear();
         searchPly = 0;
         recomputeHash();

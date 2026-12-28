@@ -3,8 +3,8 @@ package io.github.hiroaaaa.ballsports.sport.pingpong.equipment;
 import io.github.hiroaaaa.ballsports.core.util.PlayerHand;
 import io.github.hiroaaaa.ballsports.sport.pingpong.item.CustomPingPongPaddleItem;
 import io.github.hiroaaaa.ballsports.sport.pingpong.physics.PaddlePhysicsProfile;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.item.ItemStack;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.ItemStack;
 
 /**
  * Resolves the effective {@link PaddlePhysicsProfile} for any player or maid holding a ping-pong paddle
@@ -42,7 +42,7 @@ public final class PaddleProfileResolver {
 		if (entity == null) {
 			return PaddlePhysicsProfile.BASELINE;
 		}
-		return resolveForStack(entity.getMainHandStack(), hand,
+		return resolveForStack(entity.getMainHandItem(), hand,
 				power, isLoop, isDrive, isPush, isChop, isFarTable, incomingSpeed);
 	}
 

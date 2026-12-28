@@ -6,6 +6,7 @@ import io.github.hiroaaaa.ballsports.card.client.AirClient;
 import io.github.hiroaaaa.ballsports.card.MinigameCameraPreset;
 import io.github.hiroaaaa.ballsports.aeroplane.AirBoard;
 import io.github.hiroaaaa.ballsports.card.BoardHud;
+import io.github.hiroaaaa.ballsports.card.BoardMotion;
 import io.github.hiroaaaa.ballsports.card.CardTableBlock;
 import io.github.hiroaaaa.ballsports.card.CardTableBlockEntity;
 import io.github.hiroaaaa.ballsports.card.CardTablePartBlock;
@@ -20,6 +21,7 @@ import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableBlockEntity;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableLayout;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTablePartBlock;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiVfx;
+import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiBoardPicking;
 import io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiRoundScreen;
 import io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiClientState;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiTableBlock;
@@ -27,24 +29,24 @@ import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiTablePartBlock;
 import io.github.hiroaaaa.ballsports.mahjong.client.MahjongCrosshairController;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiSeatEntity;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiTableBlockEntity;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.entity.BlockEntity;
-import net.minecraft.state.property.Properties;
-import net.minecraft.util.math.Direction;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.option.KeyBinding;
-import net.minecraft.client.sound.PositionedSoundInstance;
-import net.minecraft.entity.Entity;
-import net.minecraft.sound.SoundEvents;
-import net.minecraft.text.Text;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.hit.HitResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.BlockView;
-import net.minecraft.world.RaycastContext;
-import net.minecraft.world.World;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.core.Direction;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.core.BlockPos;
+import net.minecraft.util.Mth;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.Level;
 
 /**
  * Shared client controller for toggling between default first-person tabletop view
@@ -56,9 +58,15 @@ public final class TableTopDownCamera {
     public static final int KIND_MAHJONG = 1;
     public static final int KIND_CARD = 2;
     public static final int KIND_XIANGQI = 3;
+    private static final double SEATED_EYE_HEIGHT = MahjongTableLayout.SEATED_EYE_OFFSET_Y - MahjongTableLayout.SEAT_ENTITY_OFFSET_Y;
 
     /** Default U keybinding registered in BallSportsClient. */
-    public static KeyBinding keyToggleTopDown;
+    public static KeyMapping keyToggleTopDown;
+    public static KeyMapping keyOpenMenu;
+
+    public static boolean isMenuKey(net.minecraft.client.input.KeyEvent event) {
+        return keyOpenMenu != null && !keyOpenMenu.isUnbound() && keyOpenMenu.matches(event);
+    }
 
     public static final class CameraOverride {
         public final double x;
@@ -82,8 +90,7 @@ public final class TableTopDownCamera {
     private static final TableTopDownMath.State STATE = new TableTopDownMath.State();
     private static final TableTopDownMath.ZoomState ZOOM = new TableTopDownMath.ZoomState();
     private static TableTopDownMath.Pose lastTargetPose;
-    private static Vec3d lastActiveCamPos;
-    private static Vec3d lastActiveCamDir;
+    private static double overviewFov;
     private static long lastFrameNanos;
     private static long lastZoomFrameNanos;
     private static BlockPos zoomTablePos;
@@ -96,21 +103,18 @@ public final class TableTopDownCamera {
     public static void reset() {
         STATE.reset();
         resetZoom();
-        worldFov = 70.0D;
         perspective = null;
         lastTargetPose = null;
-        lastActiveCamPos = null;
-        lastActiveCamDir = null;
         lastFrameNanos = 0L;
         lastZoomFrameNanos = 0L;
     }
 
     private static final TableTopDownMath.Drag DRAG = new TableTopDownMath.Drag();
     private static boolean spectatorOrbit, thirdPersonOrbit;
-    private static net.minecraft.client.option.Perspective perspective;
+    private static net.minecraft.client.CameraType perspective;
 
-    private static TableTopDownMath.DragMode route(MinecraftClient mc) {
-        net.minecraft.client.option.Perspective current = mc.options.getPerspective();
+    private static TableTopDownMath.DragMode route(Minecraft mc) {
+        net.minecraft.client.CameraType current = mc.options.getCameraType();
         if (current != perspective) {
             perspective = current;
             thirdPersonOrbit = spectatorOrbit = false;
@@ -118,25 +122,25 @@ public final class TableTopDownCamera {
         return DRAG.route(STATE.isEnabled(), current.isFirstPerson(), current.ordinal());
     }
 
-    public static boolean viewKey(MinecraftClient mc, int key, int scan) {
+    public static boolean viewKey(Minecraft mc, int key, int scan) {
         if (matchesToggleKey(key, scan)) return toggle(mc);
-        if (!mc.options.togglePerspectiveKey.matchesKey(key, scan)) return false;
-        mc.options.setPerspective(mc.options.getPerspective().next());
-        mc.gameRenderer.onCameraEntitySet(mc.options.getPerspective().isFirstPerson() ? mc.getCameraEntity() : null);
-        mc.worldRenderer.scheduleTerrainUpdate();
+        if (!mc.options.keyTogglePerspective.matches(new net.minecraft.client.input.KeyEvent(key, scan, 0))) return false;
+        mc.options.setCameraType(mc.options.getCameraType().cycle());
+        mc.gameRenderer.checkEntityPostEffect(mc.options.getCameraType().isFirstPerson() ? mc.getCameraEntity() : null);
+        mc.levelRenderer.clearVisibleSections();
         route(mc);
         return true;
     }
-    private static double worldFov = 70;
 
     private static final AirBoard.View AIR=new AirBoard.View();
+    private static final double BOARD_PAN_LIMIT = Math.sqrt(2) * BoardMotion.SCALE;
     private static float airX,airY;
     private static boolean right,dragged;
     private static double travel;
-    public static boolean boardView(MinecraftClient mc) {
-        return AIR.mode!=0 && partyBlend==0 && mc.currentScreen==null && AirClient.seated(mc)!=null;
+    public static boolean boardView(Minecraft mc) {
+        return AIR.mode!=0 && partyBlend==0 && mc.gui.screen()==null && AirClient.seated(mc)!=null;
     }
-    public static boolean boardKey(MinecraftClient mc,int key,int action) {
+    public static boolean boardKey(Minecraft mc,int key,int action) {
         if ((key!=81 && key!=69 && key!=82) || !boardView(mc)) return false;
         if (action==1) {
             AIR.rotate(AirBoard.View.quarterForKey(key));
@@ -144,7 +148,7 @@ public final class TableTopDownCamera {
         }
         return true;
     }
-    public static boolean boardButton(MinecraftClient mc,int action) {
+    public static boolean boardButton(Minecraft mc,int action) {
         if (action==0 && right) {
             right=false;
             if (!dragged && boardView(mc)) AirClient.menu(mc);
@@ -167,7 +171,7 @@ public final class TableTopDownCamera {
         ZOOM.reset();
         DRAG.reset();
         spectatorOrbit = thirdPersonOrbit = false;
-        lastActiveCamPos = lastActiveCamDir = null;
+        overviewFov = 0;
         lastTargetPose = null;
     }
 
@@ -180,49 +184,50 @@ public final class TableTopDownCamera {
         return DRAG.release();
     }
 
-    public static boolean beginDrag(MinecraftClient mc, BlockPos pos, int kind, boolean blank) {
-        if (!blank || !mc.isWindowFocused() || mc.player == null || mc.world == null) return false;
+    public static boolean beginDrag(Minecraft mc, BlockPos pos, int kind, boolean blank) {
+        if (!blank || !mc.isWindowActive() || mc.player == null || mc.level == null) return false;
         syncSession(mc);
         if (!STATE.isSeated() && !watch(mc, pos, kind)) return false;
         route(mc);
         return DRAG.press(kind == zoomTableKind && pos.equals(zoomTablePos));
     }
 
-    public static boolean drag(MinecraftClient mc, double dx, double dy) {
-        if (!mc.isWindowFocused()) DRAG.release();
+    public static boolean drag(Minecraft mc, double dx, double dy) {
+        if (!mc.isWindowActive()) DRAG.release();
         if (!DRAG.armed() || mc.player == null) return false;
         syncSession(mc);
         TableTopDownMath.DragMode mode = route(mc);
         if (!DRAG.armed()) return false;
         float base = zoomTableKind == KIND_CARD ? TableTopDownMath.CARD_BASE_PITCH
                 : zoomTableKind == KIND_MAHJONG ? TableTopDownMath.MAHJONG_BASE_PITCH : TableTopDownMath.XIANGQI_BASE_PITCH;
-        if (DRAG.move(dx, dy, base, mc.player.getYaw(), mc.player.getPitch())) {
+        if (DRAG.move(dx, dy, base, mc.player.getYRot(), mc.player.getXRot())) {
             if (mode == TableTopDownMath.DragMode.FIRST_PERSON_LOOK) {
-                mc.player.setYaw(DRAG.lookYaw());
-                mc.player.setPitch(DRAG.lookPitch());
-                mc.player.prevYaw = DRAG.lookYaw();
-                mc.player.prevPitch = DRAG.lookPitch();
+                mc.player.setYRot(DRAG.lookYaw());
+                mc.player.setXRot(DRAG.lookPitch());
+                mc.player.yRotO = DRAG.lookYaw();
+                mc.player.xRotO = DRAG.lookPitch();
             } else if (zoomSpectator) spectatorOrbit = true;
             else if (!STATE.isEnabled()) thirdPersonOrbit = true;
         }
         return true;
     }
 
-    public static boolean beginWorldDrag(MinecraftClient mc) {
-        if (!STATE.isEnabled() || mc.currentScreen != null || zoomTablePos == null
-                || mc.getOverlay() != null || !mc.mouse.isCursorLocked()) return false;
+    public static boolean beginWorldDrag(Minecraft mc) {
+        if (!STATE.isEnabled() || mc.gui.screen() != null || zoomTablePos == null
+                || mc.gui.overlay() != null || !mc.mouseHandler.isMouseGrabbed()) return false;
         boolean hit = STATE.tableKind() == KIND_XIANGQI && XiangqiClientState.hoveredCol(zoomTablePos) >= 0
                 || STATE.tableKind() == KIND_MAHJONG && MahjongCrosshairController.getCurrentHit() != null
                 && MahjongCrosshairController.getCurrentHit().isHit();
         return beginDrag(mc, zoomTablePos, zoomTableKind, !hit);
     }
 
-    public static Vec3d cursorRay(MinecraftClient mc, double x, double y) {
-        double h = mc.getWindow().getScaledHeight();
-        double scale = Math.tan(Math.toRadians(worldFov * 0.5D)) / h;
-        org.joml.Vector3f ray = new org.joml.Vector3f((float)((2*x-mc.getWindow().getScaledWidth())*scale),
-                (float)((h-2*y)*scale), -1).rotate(mc.gameRenderer.getCamera().getRotation());
-        return new Vec3d(ray.x, ray.y, ray.z).normalize();
+    public static Vec3 cursorRay(Minecraft mc, double x, double y) {
+        // The framebuffer aspect can differ from the rounded GUI dimensions.
+        double u = 2 * x / mc.getWindow().getGuiScaledWidth() - 1;
+        double v = 1 - 2 * y / mc.getWindow().getGuiScaledHeight();
+        org.joml.Vector3f ray = mc.gameRenderer.mainCamera().getViewRotationProjectionMatrix(new org.joml.Matrix4f())
+                .invert().transformProject(new org.joml.Vector3f((float)u, (float)v, .5F));
+        return new Vec3(ray.x, ray.y, ray.z).normalize();
     }
 
     public static void resetZoom() {
@@ -241,8 +246,8 @@ public final class TableTopDownCamera {
     }
 
     public static double applyZoomToFov(double baseFovDeg) {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc == null || mc.world == null || mc.player == null) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.level == null || mc.player == null) {
             return baseFovDeg;
         }
         long now = System.nanoTime();
@@ -253,32 +258,58 @@ public final class TableTopDownCamera {
             long elapsed = now - lastZoomFrameNanos;
             if (elapsed >= 500_000L) {
                 lastZoomFrameNanos = now;
-                ZOOM.step(MathHelper.clamp(elapsed * 1.0e-9D, 0.001D, 0.05D));
+                ZOOM.step(Mth.clamp(elapsed * 1.0e-9D, 0.001D, 0.05D));
             }
         }
-        double fov=ZOOM.applyToFov(baseFovDeg);
-        if (AIR.raised>.001) fov=MathHelper.lerp(AIR.raised,fov,Math.toDegrees(2*Math.atan(Math.tan(Math.toRadians(35))/AIR.zoom)));
-        worldFov = MathHelper.lerp(partyBlend,fov,70.0D);
-        return worldFov;
+        double fov=ZOOM.applyToFov(Mth.lerp(STATE.smoothBlend(), baseFovDeg, Math.max(baseFovDeg, overviewFov)));
+        if (AIR.raised>.001) {
+            double half = Math.toRadians(Math.max(70, overviewFov) * .5);
+            // Scrolling out must never narrow an overview that already needs a wide projection.
+            double widest = Math.max(120, overviewFov + 5);
+            fov=Mth.lerp(AIR.raised,fov,Math.min(widest,Math.toDegrees(2*Math.atan(Math.tan(half)/AIR.zoom))));
+        }
+        return Mth.lerp(partyBlend,fov,70.0D);
     }
 
     public static boolean matchesToggleKey(int keyCode, int scanCode) {
         return keyToggleTopDown != null
                 && !keyToggleTopDown.isUnbound()
-                && keyToggleTopDown.matchesKey(keyCode, scanCode);
+                && keyToggleTopDown.matches(new net.minecraft.client.input.KeyEvent(keyCode, scanCode, 0));
     }
 
     public static boolean isTopDownEnabled() {
         return STATE.isEnabled();
     }
 
+    public static float mahjongHandTilt(BlockPos pos) {
+        if (zoomTableKind != KIND_MAHJONG || !STATE.isSeated() || !pos.equals(zoomTablePos)) {
+            return MahjongTableLayout.HAND_TILT_DEG;
+        }
+        return Mth.lerp(STATE.smoothBlend(), MahjongTableLayout.HAND_TILT_DEG, MahjongTableLayout.OVERHEAD_HAND_TILT_DEG);
+    }
+
     public static boolean isTopDownOrBlending() {
         return airExternal() || spectatorOrbit || thirdPersonOrbit || STATE.isEnabled() || STATE.blend() > 0.02F;
     }
 
-    public static boolean isOverheadAimActive(MinecraftClient mc) {
-        if ((partyBlend>0 || AIR.mode!=0) && mc!=null && mc.currentScreen==null && AirClient.seated(mc)!=null) return true;
-        if (!STATE.isEnabled() || mc == null || mc.currentScreen != null || mc.player == null) {
+    /** Board games and party minigames can move the camera without toggling the standard overhead view. */
+    public static boolean isTableCameraActive() {
+        return zoomTablePos != null && (isTopDownOrBlending() || AIR.mode != 0 || partyBlend > 0.0F
+                || isZoomed() || (STATE.isSeated() && perspective != null && !perspective.isFirstPerson()));
+    }
+
+    /** Seated models can project over the far rank when seen from above. */
+    public static boolean hidesTablePassenger(Entity passenger) {
+        if (zoomTablePos == null || !STATE.isSeated() || !isTopDownOrBlending()) return false;
+        Entity seat = passenger.getVehicle();
+        if (seat instanceof XiangqiSeatEntity) return zoomTablePos.equals(((XiangqiSeatEntity) seat).getTablePos());
+        if (seat instanceof MahjongSeatEntity) return zoomTablePos.equals(((MahjongSeatEntity) seat).getTablePos());
+        return seat instanceof CardSeatEntity && zoomTablePos.equals(((CardSeatEntity) seat).center());
+    }
+
+    public static boolean isOverheadAimActive(Minecraft mc) {
+        if ((partyBlend>0 || AIR.mode!=0) && mc!=null && mc.gui.screen()==null && AirClient.seated(mc)!=null) return true;
+        if (!STATE.isEnabled() || mc == null || mc.gui.screen() != null || mc.player == null) {
             return false;
         }
         if (STATE.tableKind() == KIND_MAHJONG) {
@@ -290,7 +321,7 @@ public final class TableTopDownCamera {
         return false;
     }
 
-    public static boolean isMahjongOverheadAimActive(MinecraftClient mc) {
+    public static boolean isMahjongOverheadAimActive(Minecraft mc) {
         return isOverheadAimActive(mc);
     }
 
@@ -303,30 +334,22 @@ public final class TableTopDownCamera {
         lastTargetPose = null;
     }
 
-    public static Vec3d getActiveAimOrigin(MinecraftClient mc, float tickDelta) {
-        if (lastActiveCamPos != null) {
-            return lastActiveCamPos;
+    public static Vec3 getActiveAimOrigin(Minecraft mc, float tickDelta) {
+        if (mc != null && mc.gameRenderer != null && mc.gameRenderer.mainCamera().isInitialized()) {
+            return mc.gameRenderer.mainCamera().position();
         }
-        if (mc != null && mc.gameRenderer != null && mc.gameRenderer.getCamera() != null) {
-            return mc.gameRenderer.getCamera().getPos();
-        }
-        return mc != null && mc.player != null ? mc.player.getCameraPosVec(tickDelta) : Vec3d.ZERO;
+        return mc != null && mc.player != null ? mc.player.getEyePosition(tickDelta) : Vec3.ZERO;
     }
 
-    public static Vec3d getActiveAimDirection(MinecraftClient mc, float tickDelta) {
-        if (lastActiveCamDir != null) {
-            return lastActiveCamDir;
+    public static Vec3 getActiveAimDirection(Minecraft mc, float tickDelta) {
+        if (mc != null && mc.gameRenderer != null && mc.gameRenderer.mainCamera().isInitialized()) {
+            org.joml.Vector3fc dir = mc.gameRenderer.mainCamera().forwardVector();
+            return new Vec3(dir.x(), dir.y(), dir.z());
         }
-        if (mc != null && mc.gameRenderer != null && mc.gameRenderer.getCamera() != null) {
-            double[] dir = TableTopDownMath.lookDirectionFromYawPitch(
-                    mc.gameRenderer.getCamera().getYaw(),
-                    mc.gameRenderer.getCamera().getPitch());
-            return new Vec3d(dir[0], dir[1], dir[2]);
-        }
-        return mc != null && mc.player != null ? mc.player.getRotationVec(tickDelta) : new Vec3d(0.0D, -1.0D, 0.0D);
+        return mc != null && mc.player != null ? mc.player.getViewVector(tickDelta) : new Vec3(0.0D, -1.0D, 0.0D);
     }
 
-    public static boolean toggle(MinecraftClient mc) {
+    public static boolean toggle(Minecraft mc) {
         syncSession(mc);
         if (!STATE.isSeated()) {
             return false;
@@ -339,22 +362,24 @@ public final class TableTopDownCamera {
             airX=airY=0;
             int mask = seated.party != null ? seated.party.mask : seated.mono != null ? seated.mono.mask : seated.air.mask;
             if (BoardHud.shouldSendViewToast(mask != 0)) {
-                mc.player.sendMessage(Text.translatable("air.ballsports.view"+AIR.mode),true);
+                mc.player.sendOverlayMessage(Component.translatable("air.ballsports.view"+AIR.mode));
             }
             return true;
         }
         thirdPersonOrbit = false;
         boolean next = STATE.toggle();
+        DRAG.reset();
+        ZOOM.reset();
         route(mc);
         if (mc != null && mc.getSoundManager() != null) {
-            mc.getSoundManager().play(PositionedSoundInstance.master(
+            mc.getSoundManager().play(SimpleSoundInstance.forUI(
                     SoundEvents.UI_BUTTON_CLICK, next ? 1.22F : 0.96F));
         }
         return true;
     }
 
-    public static boolean onWorldMouseScroll(MinecraftClient mc, double vertical, boolean holdingSportsGear) {
-        if (mc == null || mc.player == null || mc.world == null
+    public static boolean onWorldMouseScroll(Minecraft mc, double vertical, boolean holdingSportsGear) {
+        if (mc == null || mc.player == null || mc.level == null
                 || vertical == 0.0D || !Double.isFinite(vertical)) {
             return false;
         }
@@ -362,11 +387,11 @@ public final class TableTopDownCamera {
         if (boardView(mc)) { AIR.scroll(vertical); return true; }
         if (STATE.isSeated()) {
             if (STATE.tableKind() == KIND_MAHJONG || STATE.tableKind() == KIND_CARD || STATE.tableKind() == KIND_XIANGQI) {
-                return ZOOM.adjustByScroll(vertical);
+                return ZOOM.adjustByScroll(vertical, STATE.isEnabled());
             }
             return false;
         }
-        if (holdingSportsGear || mc.player.isSneaking()) {
+        if (holdingSportsGear || mc.player.isShiftKeyDown()) {
             return false;
         }
         FoundTable found = findSpectatedTable(mc);
@@ -386,23 +411,23 @@ public final class TableTopDownCamera {
         return false;
     }
 
-    public static boolean onCardRoundScroll(MinecraftClient mc, BlockPos tablePos, double vertical) {
-        if (mc == null || mc.player == null || mc.world == null || tablePos == null
+    public static boolean onCardRoundScroll(Minecraft mc, BlockPos tablePos, double vertical) {
+        if (mc == null || mc.player == null || mc.level == null || tablePos == null
                 || vertical == 0.0D || !Double.isFinite(vertical)) {
             return false;
         }
         return onTableScroll(mc, tablePos, KIND_CARD, vertical);
     }
 
-    public static boolean onTableScroll(MinecraftClient mc, BlockPos pos, int kind, double vertical) {
+    public static boolean onTableScroll(Minecraft mc, BlockPos pos, int kind, double vertical) {
         syncSession(mc);
-        if (mc.player == null || mc.world == null) return false;
-        if (STATE.isSeated()) return kind == zoomTableKind && pos.equals(zoomTablePos) && ZOOM.adjustByScroll(vertical);
+        if (mc.player == null || mc.level == null) return false;
+        if (STATE.isSeated()) return kind == zoomTableKind && pos.equals(zoomTablePos) && ZOOM.adjustByScroll(vertical, STATE.isEnabled());
         return watch(mc, pos, kind) && ZOOM.adjustByScroll(vertical);
     }
 
-    private static boolean watch(MinecraftClient mc, BlockPos pos, int kind) {
-        if (mc.player.squaredDistanceTo(Vec3d.ofCenter(pos)) > SPECTATOR_MAX_DIST_SQ) return false;
+    private static boolean watch(Minecraft mc, BlockPos pos, int kind) {
+        if (mc.player.distanceToSqr(Vec3.atCenterOf(pos)) > SPECTATOR_MAX_DIST_SQ) return false;
         if (!pos.equals(zoomTablePos) || zoomTableKind != kind || !zoomSpectator) {
             resetControls();
             zoomTablePos = pos;
@@ -412,28 +437,28 @@ public final class TableTopDownCamera {
         return true;
     }
 
-    public static boolean onMahjongPopupScroll(MinecraftClient mc, BlockPos tablePos, double vertical) {
-        if (mc == null || mc.player == null || mc.world == null || tablePos == null
+    public static boolean onMahjongPopupScroll(Minecraft mc, BlockPos tablePos, double vertical) {
+        if (mc == null || mc.player == null || mc.level == null || tablePos == null
                 || vertical == 0.0D || !Double.isFinite(vertical)) {
             return false;
         }
         syncSession(mc);
         if (STATE.isSeated() && STATE.tableKind() == KIND_MAHJONG) {
-            return ZOOM.adjustByScroll(vertical);
+            return ZOOM.adjustByScroll(vertical, STATE.isEnabled());
         }
         return false;
     }
 
-    public static void onClientTick(MinecraftClient mc) {
-        if (mc == null || mc.world == null || mc.player == null) {
+    public static void onClientTick(Minecraft mc) {
+        if (mc == null || mc.level == null || mc.player == null) {
             reset();
             return;
         }
-        if (!mc.isWindowFocused()) { releaseDrag(); right=false; }
+        if (!mc.isWindowActive()) { releaseDrag(); right=false; }
         route(mc);
         syncSession(mc);
-        if (mc.currentScreen == null && keyToggleTopDown != null) {
-            while (keyToggleTopDown.wasPressed()) {
+        if (mc.gui.screen() == null && keyToggleTopDown != null) {
+            while (keyToggleTopDown.consumeClick()) {
                 if (STATE.isSeated()) {
                     toggle(mc);
                 }
@@ -441,7 +466,7 @@ public final class TableTopDownCamera {
         }
     }
 
-    public static void onOverheadMouseDelta(MinecraftClient mc, double dx, double dy) {
+    public static void onOverheadMouseDelta(Minecraft mc, double dx, double dy) {
         if (partyBlend>0) return;
         if (AIR.mode!=0 && AirClient.seated(mc)!=null) {
             if (right) {
@@ -449,98 +474,128 @@ public final class TableTopDownCamera {
                 if (travel>3) { dragged=true; AIR.drag(dx); }
                 return;
             }
-            double speed=(.05+.17*mc.options.getMouseSensitivity().getValue())/AIR.zoom;
-            airX=MathHelper.clamp(airX+(float)(dx*speed),-42,42);
-            airY=MathHelper.clamp(airY+(float)(dy*speed),-42,42);
+            double speed=(.05+.17*mc.options.sensitivity().get())*.032/AIR.zoom;
+            airX=(float)Mth.clamp(airX+dx*speed,-BOARD_PAN_LIMIT,BOARD_PAN_LIMIT);
+            airY=(float)Mth.clamp(airY+dy*speed,-BOARD_PAN_LIMIT,BOARD_PAN_LIMIT);
             return;
         }
         if (mc == null || !STATE.isEnabled()
                 || (STATE.tableKind() != KIND_MAHJONG && STATE.tableKind() != KIND_XIANGQI)) {
             return;
         }
-        double sens = mc.options != null ? mc.options.getMouseSensitivity().getValue() : 0.5D;
+        double sens = mc.options != null ? mc.options.sensitivity().get() : 0.5D;
         double zoom = Math.max(1.0D, ZOOM.currentZoom());
         double scale = (0.0012D + sens * 0.0022D) / zoom;
-        STATE.applyFocusDelta(dx * scale, dy * scale);
+        // Include the diagonal so that all corners stay reachable after an orbit.
+        double limit = STATE.tableKind() == KIND_XIANGQI
+                ? Math.hypot(XiangqiVfx.BOARD_WIDTH, XiangqiVfx.BOARD_DEPTH) * .5
+                : Math.sqrt(2) * MahjongTableLayout.FELT_HALF + .16;
+        STATE.applyFocusDelta(dx * scale, dy * scale, limit);
     }
 
-    public static void onMahjongMouseDelta(MinecraftClient mc, double dx, double dy) {
+    public static void onMahjongMouseDelta(Minecraft mc, double dx, double dy) {
         onOverheadMouseDelta(mc, dx, dy);
     }
 
-    public static Text hudToggleHintText() {
+    public static Component hudToggleHintText() {
         String keyName = keyToggleTopDown != null
-                ? keyToggleTopDown.getBoundKeyLocalizedText().getString()
+                ? keyToggleTopDown.getTranslatedKeyMessage().getString()
                 : "U";
         String key = STATE.isEnabled()
                 ? "hud.ballsports.view_hint.first_person"
                 : "hud.ballsports.view_hint.topdown";
-        return Text.translatable(key, keyName);
+        return Component.translatable(key, keyName);
     }
 
-    public static Text hudZoomHintText() {
+    public static Component hudZoomHintText() {
         if (ZOOM.isZoomed()) {
             String mult = String.format(java.util.Locale.ROOT, "%.2f", ZOOM.targetZoom())
                     .replaceAll("0+$", "")
                     .replaceAll("\\.$", "");
-            return Text.translatable("hud.ballsports.view_hint.zoom_level", mult);
+            return Component.translatable("hud.ballsports.view_hint.zoom_level", mult);
         }
-        return Text.translatable("hud.ballsports.view_hint.zoom");
+        return Component.translatable("hud.ballsports.view_hint.zoom");
     }
 
-    public static CameraOverride computeCameraOverride(BlockView area,
+    public static CameraOverride computeCameraOverride(BlockGetter area,
                                                       Entity focusedEntity,
                                                       boolean thirdPerson,
-                                                      Vec3d vanillaPos,
+                                                      Vec3 vanillaPos,
                                                       float vanillaYaw,
                                                       float vanillaPitch) {
         long now = System.nanoTime();
         double dt = lastFrameNanos == 0L
                 ? 0.016D
-                : MathHelper.clamp((now - lastFrameNanos) * 1.0e-9D, 0.001D, 0.05D);
+                : Mth.clamp((now - lastFrameNanos) * 1.0e-9D, 0.001D, 0.05D);
         lastFrameNanos = now;
 
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc == null || mc.world == null || mc.player == null || focusedEntity != mc.player) return null;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.level == null || mc.player == null || focusedEntity != mc.player) return null;
         route(mc);
         partyBlend=0;
+        overviewFov=0;
+        CameraOverride raisedSeat = null;
+        Entity chair = focusedEntity.getVehicle();
+        // A scaled-down player's eye can be below the tiles or project two rows onto each other.
+        if (!thirdPerson && (chair instanceof XiangqiSeatEntity || chair instanceof CardSeatEntity
+                || chair instanceof MahjongSeatEntity) && vanillaPos.y < chair.getY() + SEATED_EYE_HEIGHT - 1.0e-4) {
+            double y = chair.getY() + SEATED_EYE_HEIGHT;
+            double ceiling = probeCeilingY(mc.level, focusedEntity, vanillaPos.x, vanillaPos.y, vanillaPos.z, y + .15);
+            y = Math.min(y, ceiling - .15);
+            if (y > vanillaPos.y) {
+                vanillaPos = new Vec3(vanillaPos.x, y, vanillaPos.z);
+                raisedSeat = new CameraOverride(vanillaPos.x, y, vanillaPos.z, vanillaYaw, vanillaPitch);
+            }
+        }
         CardTableBlockEntity air=AirClient.seated(mc);
         if (air!=null) {
             AIR.step(dt);
-            float blend=(float)MinigameCameraPreset.blend(air.party,mc.getRenderTickCounter().getTickDelta(false));
+            float blend=(float)MinigameCameraPreset.blend(air.party,mc.getDeltaTracker().getGameTimeDeltaPartialTick(false));
             partyBlend=blend;
-            if (AIR.raised<.001 && blend==0) return null;
-            Vec3d center=Vec3d.ofBottomCenter(air.getPos());
-            Vec3d side=mc.player.getPos().subtract(center).multiply(1,0,1).normalize();
+            if (AIR.raised<.001 && blend==0) return raisedSeat;
+            Vec3 center=Vec3.atBottomCenterOf(air.getBlockPos());
+            Vec3 side=mc.player.position().subtract(center).multiply(1,0,1).normalize();
             float yaw=(float)Math.toDegrees(Math.atan2(side.x,-side.z));
             yaw+=(float)AIR.yaw;
-            side=side.rotateY((float)-Math.toRadians(AIR.yaw));
-            float dx=airX, dy=airY;
-            Vec3d right=new Vec3d(side.z,0,-side.x);
-            Vec3d high=center.add(0,2.83,0).add(right.multiply(MathHelper.clamp(dx*.032,-1.25,1.25)))
-                    .add(side.multiply(MathHelper.clamp(dy*.032,-1.25,1.25)));
-            Vec3d target=center.add(side.multiply(.85)).add(0,2.64,0).lerp(high,AIR.vertical);
-            Vec3d eye=vanillaPos.lerp(target,AIR.raised);
-            float aim=yaw+dx*(float)(1-AIR.vertical);
-            float pitch=MathHelper.lerp((float)AIR.vertical,MathHelper.clamp(68.6f+dy,-85,89),90);
-            aim=MathHelper.lerpAngleDegrees((float)AIR.raised,vanillaYaw,aim);
-            pitch=MathHelper.lerp((float)AIR.raised,vanillaPitch,pitch);
+            side=side.yRot((float)-Math.toRadians(AIR.yaw));
+            Vec3 right=new Vec3(side.z,0,-side.x);
+            float pitch=Mth.lerp((float)AIR.vertical,68.6f,90);
+            double surface=center.y+BoardMotion.SURFACE;
+            double desiredHeight=Mth.lerp(AIR.vertical,2.64,2.83)-BoardMotion.SURFACE;
+            double height=desiredHeight;
+            Vec3 focus=center.add(right.scale(airX)).add(side.scale(airY));
+            Vec3 target=focus.add(side.scale(height/Math.tan(Math.toRadians(pitch))));
+            if (area instanceof Level && blend<1) {
+                double ceiling=probeCeilingY((Level)area,focusedEntity,target.x,surface+.15,target.z,surface+height+.15);
+                height=TableTopDownMath.clampHeightForCeiling(surface,desiredHeight,ceiling,.15);
+                pitch=TableTopDownMath.boardPitch(pitch,height,desiredHeight);
+                target=focus.add(side.scale(height/Math.tan(Math.toRadians(pitch))));
+            }
+            target=target.add(0,BoardMotion.SURFACE+height,0);
+            double extent=BoardMotion.SCALE*(Math.abs(side.x)+Math.abs(side.z));
+            int guiHeight=mc.getWindow().getGuiScaledHeight();
+            double width=BoardHud.Layout.boardWidthFraction(mc.getWindow().getGuiScaledWidth(),guiHeight);
+            double visibleHeight=BoardHud.Layout.boardHeightFraction(guiHeight);
+            overviewFov=TableTopDownMath.overviewFov(extent,extent,height,pitch,0,aspect(mc)*width/.9,visibleHeight,
+                    height < desiredHeight ? 145 : 115);
+            Vec3 eye=vanillaPos.lerp(target,AIR.raised);
+            float aim=Mth.rotLerp((float)AIR.raised,vanillaYaw,yaw);
+            pitch=Mth.lerp((float)AIR.raised,vanillaPitch,pitch);
             if (blend>0) {
                 MinigameCameraPreset p=MinigameCameraPreset.values()[air.party.arena.game];
                 float rot=(float)AirClient.rotation(air);
-                Vec3d offset=new Vec3d(p.track(air.party.arena),1.09+p.height,p.distance).rotateY(-rot);
+                Vec3 offset=new Vec3(p.track(air.party.arena),1.09+p.height,p.distance).yRot(-rot);
                 eye=eye.lerp(center.add(offset),blend);
-                aim=MathHelper.lerpAngleDegrees(blend,aim,(float)MinigameCameraPreset.yaw(rot));
-                pitch=MathHelper.lerp(blend,pitch,(float)p.pitch);
+                aim=Mth.rotLerp(blend,aim,(float)MinigameCameraPreset.yaw(rot));
+                pitch=Mth.lerp(blend,pitch,(float)p.pitch);
             }
             return new CameraOverride(eye.x,eye.y,eye.z,aim,pitch);
         }
         DRAG.step(dt);
         STATE.stepBlend(dt, thirdPersonOrbit || spectatorOrbit);
-        if (STATE.blend() <= 1.0e-4F || zoomTablePos == null || !mc.world.isChunkLoaded(zoomTablePos)) {
+        if (STATE.blend() <= 1.0e-4F || zoomTablePos == null || !mc.level.hasChunkAt(zoomTablePos)) {
             lastTargetPose = null;
-            lastActiveCamPos = lastActiveCamDir = null;
-            return null;
+            return raisedSeat;
         }
 
         TableTopDownMath.Pose targetPose = computeTargetPoseForCurrentSeat(mc, area, focusedEntity);
@@ -554,20 +609,16 @@ public final class TableTopDownCamera {
         }
 
         float s = STATE.smoothBlend();
-        Vec3d targetPos = new Vec3d(targetPose.x, targetPose.y, targetPose.z);
-        Vec3d blendedPos = vanillaPos.lerp(targetPos, s);
-        float blendedYaw = MathHelper.lerpAngleDegrees(s, vanillaYaw, targetPose.yaw);
-        float blendedPitch = MathHelper.lerp(s, vanillaPitch, targetPose.pitch);
-
-        double[] look = TableTopDownMath.lookDirectionFromYawPitch(blendedYaw, blendedPitch);
-        lastActiveCamPos = blendedPos;
-        lastActiveCamDir = new Vec3d(look[0], look[1], look[2]);
+        Vec3 targetPos = new Vec3(targetPose.x, targetPose.y, targetPose.z);
+        Vec3 blendedPos = vanillaPos.lerp(targetPos, s);
+        float blendedYaw = Mth.rotLerp(s, vanillaYaw, targetPose.yaw);
+        float blendedPitch = Mth.lerp(s, vanillaPitch, targetPose.pitch);
 
         return new CameraOverride(blendedPos.x, blendedPos.y, blendedPos.z, blendedYaw, blendedPitch);
     }
 
-    private static void syncSession(MinecraftClient mc) {
-        if (mc == null || mc.world == null || mc.player == null) {
+    private static void syncSession(Minecraft mc) {
+        if (mc == null || mc.level == null || mc.player == null) {
             STATE.updateSession(false, KIND_NONE, 0, 0, 0, -1);
             resetZoom();
             return;
@@ -579,8 +630,8 @@ public final class TableTopDownCamera {
         if (vehicle instanceof MahjongSeatEntity) {
             MahjongSeatEntity seatEnt = (MahjongSeatEntity) vehicle;
             BlockPos pos = seatEnt.getTablePos();
-            if (pos != null && mc.world.isChunkLoaded(pos)) {
-                BlockEntity be = LoadedBlocks.entity(mc.world, pos);
+            if (pos != null && mc.level.hasChunkAt(pos)) {
+                BlockEntity be = LoadedBlocks.entity(mc.level, pos);
                 if (be instanceof MahjongTableBlockEntity && !be.isRemoved()) {
                     int seatIdx = seatEnt.getSeatIndex();
                     STATE.updateSession(true, KIND_MAHJONG, pos.getX(), pos.getY(), pos.getZ(), seatIdx);
@@ -597,11 +648,11 @@ public final class TableTopDownCamera {
         } else if (vehicle instanceof CardSeatEntity) {
             CardSeatEntity seatEnt = (CardSeatEntity) vehicle;
             BlockPos seatCenter = seatEnt.center();
-            CardTableBlockEntity table = (seatCenter != null && mc.world.isChunkLoaded(seatCenter)) ? seatEnt.table() : null;
+            CardTableBlockEntity table = (seatCenter != null && mc.level.hasChunkAt(seatCenter)) ? seatEnt.table() : null;
             if (table != null && !table.isRemoved()) {
-                int seatIdx = table.seat(mc.player.getUuid());
+                int seatIdx = table.seat(mc.player.getUUID());
                 if (seatIdx >= 0) {
-                    BlockPos pos = table.getPos();
+                    BlockPos pos = table.getBlockPos();
                     STATE.updateSession(true, KIND_CARD, pos.getX(), pos.getY(), pos.getZ(), seatIdx);
                     if (!prevSeated || prevKind != KIND_CARD || prevSeat != seatIdx
                             || zoomSpectator || !pos.equals(zoomTablePos)) {
@@ -616,8 +667,8 @@ public final class TableTopDownCamera {
         } else if (vehicle instanceof XiangqiSeatEntity) {
             XiangqiSeatEntity seatEnt = (XiangqiSeatEntity) vehicle;
             BlockPos pos = seatEnt.getTablePos();
-            if (pos != null && mc.world.isChunkLoaded(pos)) {
-                BlockEntity be = LoadedBlocks.entity(mc.world, pos);
+            if (pos != null && mc.level.hasChunkAt(pos)) {
+                BlockEntity be = LoadedBlocks.entity(mc.level, pos);
                 if (be instanceof XiangqiTableBlockEntity && !be.isRemoved()) {
                     STATE.updateSession(true, KIND_XIANGQI, pos.getX(), pos.getY(), pos.getZ(), seatEnt.getSeatIndex());
                     if (!prevSeated || prevKind != KIND_XIANGQI || prevSeat != seatEnt.getSeatIndex()
@@ -651,20 +702,20 @@ public final class TableTopDownCamera {
         }
     }
 
-    private static FoundTable findSpectatedTable(MinecraftClient mc) {
-        if (mc.crosshairTarget instanceof BlockHitResult && mc.crosshairTarget.getType() == HitResult.Type.BLOCK) {
-            FoundTable hit = resolveWatchableTableAt(mc, ((BlockHitResult) mc.crosshairTarget).getBlockPos());
+    private static FoundTable findSpectatedTable(Minecraft mc) {
+        if (mc.hitResult instanceof BlockHitResult && mc.hitResult.getType() == HitResult.Type.BLOCK) {
+            FoundTable hit = resolveWatchableTableAt(mc, ((BlockHitResult) mc.hitResult).getBlockPos());
             if (hit != null) {
                 return hit;
             }
         }
-        Vec3d eye = mc.player.getEyePos();
-        Vec3d look = mc.player.getRotationVec(1.0F);
-        BlockHitResult ray = mc.world.raycast(new RaycastContext(
+        Vec3 eye = mc.player.getEyePosition();
+        Vec3 look = mc.player.getViewVector(1.0F);
+        BlockHitResult ray = mc.level.clip(new ClipContext(
                 eye,
-                eye.add(look.multiply(SPECTATOR_MAX_DIST)),
-                RaycastContext.ShapeType.OUTLINE,
-                RaycastContext.FluidHandling.NONE,
+                eye.add(look.scale(SPECTATOR_MAX_DIST)),
+                ClipContext.Block.OUTLINE,
+                ClipContext.Fluid.NONE,
                 mc.player));
         if (ray.getType() == HitResult.Type.BLOCK) {
             return resolveWatchableTableAt(mc, ray.getBlockPos());
@@ -672,11 +723,11 @@ public final class TableTopDownCamera {
         return null;
     }
 
-    private static FoundTable resolveWatchableTableAt(MinecraftClient mc, BlockPos hitPos) {
-        if (hitPos == null || !mc.world.isChunkLoaded(hitPos)) {
+    private static FoundTable resolveWatchableTableAt(Minecraft mc, BlockPos hitPos) {
+        if (hitPos == null || !mc.level.hasChunkAt(hitPos)) {
             return null;
         }
-        BlockState st = LoadedBlocks.stateOrAir(mc.world, hitPos);
+        BlockState st = LoadedBlocks.stateOrAir(mc.level, hitPos);
         BlockPos center = null;
         int kind = KIND_NONE;
         if (st.getBlock() instanceof XiangqiTableBlock) {
@@ -698,17 +749,17 @@ public final class TableTopDownCamera {
             center = CardTablePartBlock.centerPosOf(hitPos, st);
             kind = KIND_CARD;
         }
-        if (center == null || mc.player.squaredDistanceTo(Vec3d.ofCenter(center)) > SPECTATOR_MAX_DIST_SQ) {
+        if (center == null || mc.player.distanceToSqr(Vec3.atCenterOf(center)) > SPECTATOR_MAX_DIST_SQ) {
             return null;
         }
         return isWatchableTable(mc, center, kind) ? new FoundTable(center, kind) : null;
     }
 
-    private static boolean isWatchableTable(MinecraftClient mc, BlockPos center, int kind) {
-        if (center == null || mc.world == null || !mc.world.isChunkLoaded(center)) {
+    private static boolean isWatchableTable(Minecraft mc, BlockPos center, int kind) {
+        if (center == null || mc.level == null || !mc.level.hasChunkAt(center)) {
             return false;
         }
-        BlockEntity be = LoadedBlocks.entity(mc.world, center);
+        BlockEntity be = LoadedBlocks.entity(mc.level, center);
         if (be == null || be.isRemoved()) {
             return false;
         }
@@ -726,47 +777,47 @@ public final class TableTopDownCamera {
         return false;
     }
 
-    private static boolean isSpectatorSessionValid(MinecraftClient mc, BlockPos center, int kind) {
-        if (mc.currentScreen instanceof io.github.hiroaaaa.ballsports.card.client.CardScreen) {
-            return kind == KIND_CARD && center.equals(((io.github.hiroaaaa.ballsports.card.client.CardScreen)mc.currentScreen).tablePos())
-                    && mc.player.squaredDistanceTo(Vec3d.ofCenter(center)) <= SPECTATOR_MAX_DIST_SQ;
+    private static boolean isSpectatorSessionValid(Minecraft mc, BlockPos center, int kind) {
+        if (mc.gui.screen() instanceof io.github.hiroaaaa.ballsports.card.client.CardScreen) {
+            return kind == KIND_CARD && center.equals(((io.github.hiroaaaa.ballsports.card.client.CardScreen)mc.gui.screen()).tablePos())
+                    && mc.player.distanceToSqr(Vec3.atCenterOf(center)) <= SPECTATOR_MAX_DIST_SQ;
         }
-        if (mc.currentScreen instanceof XiangqiRoundScreen) {
-            return kind == KIND_XIANGQI && center.equals(((XiangqiRoundScreen)mc.currentScreen).tablePos())
-                    && mc.player.squaredDistanceTo(Vec3d.ofCenter(center)) <= SPECTATOR_MAX_DIST_SQ;
+        if (mc.gui.screen() instanceof XiangqiRoundScreen) {
+            return kind == KIND_XIANGQI && center.equals(((XiangqiRoundScreen)mc.gui.screen()).tablePos())
+                    && mc.player.distanceToSqr(Vec3.atCenterOf(center)) <= SPECTATOR_MAX_DIST_SQ;
         }
-        if (mc.currentScreen instanceof RoundScreen) {
-            RoundScreen rs = (RoundScreen) mc.currentScreen;
+        if (mc.gui.screen() instanceof RoundScreen) {
+            RoundScreen rs = (RoundScreen) mc.gui.screen();
             return kind == KIND_CARD && center.equals(rs.tablePos())
-                    && mc.player.squaredDistanceTo(Vec3d.ofCenter(center)) <= SPECTATOR_MAX_DIST_SQ;
+                    && mc.player.distanceToSqr(Vec3.atCenterOf(center)) <= SPECTATOR_MAX_DIST_SQ;
         }
-        if (mc.currentScreen != null) {
+        if (mc.gui.screen() != null) {
             return false;
         }
         return isSpectatorViewStillValid(mc, center, kind);
     }
 
-    private static boolean isSpectatorViewStillValid(MinecraftClient mc, BlockPos center, int kind) {
-        if (center == null || mc.player == null || mc.world == null) {
+    private static boolean isSpectatorViewStillValid(Minecraft mc, BlockPos center, int kind) {
+        if (center == null || mc.player == null || mc.level == null) {
             return false;
         }
-        if (mc.player.squaredDistanceTo(Vec3d.ofCenter(center)) > SPECTATOR_MAX_DIST_SQ) {
+        if (mc.player.distanceToSqr(Vec3.atCenterOf(center)) > SPECTATOR_MAX_DIST_SQ) {
             return false;
         }
         if (!isWatchableTable(mc, center, kind)) {
             return false;
         }
-        Vec3d toTable = Vec3d.ofCenter(center).subtract(mc.player.getEyePos());
+        Vec3 toTable = Vec3.atCenterOf(center).subtract(mc.player.getEyePosition());
         double len = toTable.length();
         if (len < 1.0e-4D) {
             return true;
         }
-        Vec3d look = mc.player.getRotationVec(1.0F);
-        return look.dotProduct(toTable.multiply(1.0D / len)) >= 0.15D;
+        Vec3 look = mc.player.getViewVector(1.0F);
+        return look.dot(toTable.scale(1.0D / len)) >= 0.15D;
     }
 
-    private static TableTopDownMath.Pose computeTargetPoseForCurrentSeat(MinecraftClient mc,
-                                                                        BlockView area,
+    private static TableTopDownMath.Pose computeTargetPoseForCurrentSeat(Minecraft mc,
+                                                                        BlockGetter area,
                                                                         Entity focusedEntity) {
         if (mc == null || mc.player == null || (!STATE.isSeated() && !zoomSpectator)) {
             return null;
@@ -784,8 +835,8 @@ public final class TableTopDownCamera {
         if (zoomSpectator) {
             centerX = zoomTablePos.getX() + 0.5D;
             centerZ = zoomTablePos.getZ() + 0.5D;
-            feltY = zoomTablePos.getY() + (zoomTableKind == KIND_XIANGQI ? XiangqiVfx.BOARD_TOP_Y : 0.96D);
-            seatFacingYaw = mc.player.getYaw();
+            feltY = zoomTablePos.getY() + (zoomTableKind == KIND_XIANGQI ? XiangqiBoardPicking.PICK_PLANE_Y_OFFSET : 0.96D);
+            seatFacingYaw = mc.player.getYRot();
             desiredHeight = zoomTableKind == KIND_CARD ? TableTopDownMath.CARD_DESIRED_HEIGHT : TableTopDownMath.XIANGQI_DESIRED_HEIGHT;
             basePitch = zoomTableKind == KIND_CARD ? TableTopDownMath.CARD_BASE_PITCH : TableTopDownMath.XIANGQI_BASE_PITCH;
             lookBias = 0;
@@ -807,7 +858,7 @@ public final class TableTopDownCamera {
             centerX = pos.getX() + 0.5D;
             feltY = pos.getY() + 0.96D;
             centerZ = pos.getZ() + 0.5D;
-            seatFacingYaw = seatEnt.getYaw();
+            seatFacingYaw = seatEnt.getYRot();
             desiredHeight = TableTopDownMath.CARD_DESIRED_HEIGHT;
             basePitch = TableTopDownMath.CARD_BASE_PITCH;
             lookBias = 0.12D;
@@ -816,18 +867,18 @@ public final class TableTopDownCamera {
             XiangqiSeatEntity seatEnt = (XiangqiSeatEntity) vehicle;
             BlockPos pos = seatEnt.getTablePos();
             centerX = pos.getX() + 0.5D;
-            feltY = pos.getY() + XiangqiVfx.BOARD_TOP_Y;
+            feltY = pos.getY() + XiangqiBoardPicking.PICK_PLANE_Y_OFFSET;
             centerZ = pos.getZ() + 0.5D;
             Direction facing = Direction.SOUTH;
-            if (area instanceof net.minecraft.world.World && ((net.minecraft.world.World) area).isChunkLoaded(pos) && area.getBlockState(pos).contains(Properties.HORIZONTAL_FACING)) {
-                facing = area.getBlockState(pos).get(Properties.HORIZONTAL_FACING);
+            if (area instanceof net.minecraft.world.level.Level && ((net.minecraft.world.level.Level) area).hasChunkAt(pos) && area.getBlockState(pos).hasProperty(BlockStateProperties.HORIZONTAL_FACING)) {
+                facing = area.getBlockState(pos).getValue(BlockStateProperties.HORIZONTAL_FACING);
             }
             seatFacingYaw = TableTopDownMath.xiangqiSeatFacingYaw(
-                    facing.getOffsetX(), facing.getOffsetZ(), seatEnt.getSeatIndex());
+                    facing.getStepX(), facing.getStepZ(), seatEnt.getSeatIndex());
             desiredHeight = TableTopDownMath.XIANGQI_DESIRED_HEIGHT;
             basePitch = TableTopDownMath.XIANGQI_BASE_PITCH;
-            lookBias = 0.06D;
-            mahjongAimPan = true;
+            lookBias = 0;
+            mahjongAimPan = false;
         } else {
             return null;
         }
@@ -840,8 +891,8 @@ public final class TableTopDownCamera {
                 STATE.focusX(), STATE.focusZ(), mahjongAimPan);
 
         double ceilingY = Double.POSITIVE_INFINITY;
-        if (area instanceof World) {
-            World world = (World) area;
+        if (area instanceof Level) {
+            Level world = (Level) area;
             double maxProbeY = feltY + desiredHeight + TableTopDownMath.DEFAULT_CEILING_MARGIN + 0.65D;
             ceilingY = Math.min(ceilingY, probeCeilingY(world, focusedEntity, centerX, feltY + 0.15D, centerZ, maxProbeY));
             ceilingY = Math.min(ceilingY, probeCeilingY(world, focusedEntity, nominal.x, feltY + 0.15D, nominal.z, maxProbeY));
@@ -856,39 +907,52 @@ public final class TableTopDownCamera {
         float pitch = DRAG.pitch(pose.pitch);
         double[] oldDir = TableTopDownMath.lookDirectionFromYawPitch(pose.yaw, pose.pitch);
         double[] newDir = TableTopDownMath.lookDirectionFromYawPitch(pose.yaw, pitch);
-        double distance = pose.effectiveHeight / -oldDir[1];
-        double h = Math.max(TableTopDownMath.MIN_SAFE_HEIGHT, -distance * newDir[1]);
+        double aimHeight = mahjongAimPan ? .055 : 0;
+        double distance = (pose.effectiveHeight - aimHeight) / -oldDir[1];
+        double h = Math.max(TableTopDownMath.MIN_SAFE_HEIGHT, aimHeight - distance * newDir[1]);
         pose = new TableTopDownMath.Pose(pose.x + distance * (oldDir[0] - newDir[0]), feltY + h,
                 pose.z + distance * (oldDir[2] - newDir[2]), pose.yaw, pitch, h);
 
-        if (area instanceof World) {
-            World world = (World) area;
-            Vec3d rayStart = new Vec3d(centerX, feltY + 0.28D, centerZ);
-            Vec3d camTarget = new Vec3d(pose.x, pose.y, pose.z);
-            BlockHitResult los = world.raycast(new RaycastContext(
+        if (area instanceof Level) {
+            Level world = (Level) area;
+            Vec3 rayStart = new Vec3(centerX, feltY + 0.28D, centerZ);
+            Vec3 camTarget = new Vec3(pose.x, pose.y, pose.z);
+            BlockHitResult los = world.clip(new ClipContext(
                     rayStart, camTarget,
-                    RaycastContext.ShapeType.VISUAL,
-                    RaycastContext.FluidHandling.NONE,
+                    ClipContext.Block.VISUAL,
+                    ClipContext.Fluid.NONE,
                     focusedEntity));
             if (los.getType() == HitResult.Type.BLOCK) {
-                Vec3d safe = rayStart.lerp(los.getPos(), 0.85D);
+                Vec3 safe = rayStart.lerp(los.getLocation(), 0.85D);
                 double safeY = Math.max(feltY + TableTopDownMath.MIN_SAFE_HEIGHT,
-                        Math.min(pose.y, los.getPos().y - TableTopDownMath.DEFAULT_CEILING_MARGIN));
+                        Math.min(pose.y, los.getLocation().y - TableTopDownMath.DEFAULT_CEILING_MARGIN));
                 pose = new TableTopDownMath.Pose(safe.x, safeY, safe.z, pose.yaw, pose.pitch, safeY - feltY);
             }
+        }
+        if (STATE.isSeated()) {
+            double yaw = Math.toRadians(pose.yaw);
+            double extent = zoomTableKind == KIND_XIANGQI ? Math.hypot(XiangqiVfx.BOARD_WIDTH, XiangqiVfx.BOARD_DEPTH) * .5
+                    : mahjongAimPan ? MahjongTableLayout.TABLE_HALF * (Math.abs(Math.sin(yaw)) + Math.abs(Math.cos(yaw))) : 1.5;
+            overviewFov = TableTopDownMath.overviewFov(extent, extent, pose.effectiveHeight - aimHeight,
+                    pose.pitch, lookBias, aspect(mc), zoomTableKind == KIND_CARD ? .8 : .66,
+                    mahjongAimPan && pose.effectiveHeight < desiredHeight ? 145 : 115);
         }
         return pose;
     }
 
-    private static double probeCeilingY(World world, Entity entity, double x, double startY, double z, double endY) {
-        BlockHitResult hit = world.raycast(new RaycastContext(
-                new Vec3d(x, startY, z),
-                new Vec3d(x, endY, z),
-                RaycastContext.ShapeType.VISUAL,
-                RaycastContext.FluidHandling.NONE,
+    private static double aspect(Minecraft mc) {
+        return (double) mc.getWindow().getWidth() / Math.max(1, mc.getWindow().getHeight());
+    }
+
+    private static double probeCeilingY(Level world, Entity entity, double x, double startY, double z, double endY) {
+        BlockHitResult hit = world.clip(new ClipContext(
+                new Vec3(x, startY, z),
+                new Vec3(x, endY, z),
+                ClipContext.Block.VISUAL,
+                ClipContext.Fluid.NONE,
                 entity));
         if (hit.getType() == HitResult.Type.BLOCK) {
-            return hit.getPos().y;
+            return hit.getLocation().y;
         }
         return Double.POSITIVE_INFINITY;
     }

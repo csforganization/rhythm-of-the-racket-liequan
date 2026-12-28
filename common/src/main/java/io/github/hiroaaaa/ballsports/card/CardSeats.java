@@ -167,7 +167,7 @@ public final class CardSeats {
                 : pick;
     }
 
-    void releaseAll(UUID[] owners, UUID[] maids, CardBindings bindings, net.minecraft.util.math.BlockPos pos,
+    void releaseAll(UUID[] owners, UUID[] maids, CardBindings bindings, net.minecraft.core.BlockPos pos,
                     java.util.function.IntConsumer dismount, java.util.function.Consumer<UUID> releaseMaid) {
         // Dismount while both UUID arrays still identify the passengers.
         for (int i = 0; i < owners.length; i++) {

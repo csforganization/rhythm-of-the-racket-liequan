@@ -3,6 +3,8 @@ package io.github.hiroaaaa.ballsports.core.client;
 import io.github.hiroaaaa.ballsports.core.util.PlayerHand;
 import io.github.hiroaaaa.ballsports.core.util.StrokeType;
 
+import static io.github.hiroaaaa.ballsports.core.server.PaddlePoseTracker.FULL_CHARGE_TICKS;
+
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -33,6 +35,24 @@ public final class PaddlePoseCache {
 		public float badmintonHoldCharge;
 		/** 遮挡发球准备动作剩余客户端 tick（第三人称侧身 + 副手挡胸演示） */
 		public int hiddenServeTicks;
+		private int charge;
+
+		public void setCharge(int ticks) {
+			charge = Math.max(-FULL_CHARGE_TICKS, Math.min(ticks, FULL_CHARGE_TICKS));
+		}
+
+		public boolean charging() {
+			return charge != 0;
+		}
+
+		public double chargeRatio(float partial) {
+			return charge == 0 ? 0 : Math.min(1, (Math.abs(charge) + partial) / FULL_CHARGE_TICKS);
+		}
+
+		public StrokeType preview() {
+			return charging() ? StrokeType.select(hand == PlayerHand.BACKHAND,
+					charge < 0, Math.sqrt(chargeRatio(0))) : stroke;
+		}
 	}
 
 	private static final Map<UUID, Pose> POSES = new HashMap<>();
@@ -64,7 +84,7 @@ public final class PaddlePoseCache {
 			pose.swingTotalTicks = Math.max(4, swingDurationTicks);
 			pose.swingTicks = pose.swingTotalTicks;
 			pose.swingPower = swingPower;
-			pose.swingStartWindup = net.minecraft.util.math.MathHelper.clamp((swingPower - 0.35F) / 0.65F, 0.0F, 1.0F);
+			pose.swingStartWindup = net.minecraft.util.Mth.clamp((swingPower - 0.35F) / 0.65F, 0.0F, 1.0F);
 		}
 	}
 
@@ -80,6 +100,7 @@ public final class PaddlePoseCache {
 	/** 每客户端 tick 调一次，推进所有人的挥拍与遮挡发球动作。 */
 	public static void tick() {
 		for (Pose pose : POSES.values()) {
+			if (pose.charging()) pose.setCharge(pose.charge + Integer.signum(pose.charge));
 			if (pose.swingTicks > 0) {
 				pose.swingTicks--;
 			}
@@ -107,8 +128,13 @@ public final class PaddlePoseCache {
 		}
 		int total = Math.max(1, pose.swingTotalTicks);
 		float elapsed = (total - pose.swingTicks)
-				+ net.minecraft.util.math.MathHelper.clamp(tickDelta, 0.0F, 1.0F);
-		return net.minecraft.util.math.MathHelper.clamp(elapsed / (float) total, 0.0F, 1.0F);
+				+ net.minecraft.util.Mth.clamp(tickDelta, 0.0F, 1.0F);
+		return net.minecraft.util.Mth.clamp(elapsed / (float) total, 0.0F, 1.0F);
+	}
+
+	public static void forget(UUID uuid) {
+		POSES.remove(uuid);
+		BallSportsModelPose.forget(uuid);
 	}
 
 	/** 退出世界时清空。 */

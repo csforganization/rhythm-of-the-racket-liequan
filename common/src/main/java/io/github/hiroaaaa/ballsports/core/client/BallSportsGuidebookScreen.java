@@ -6,13 +6,13 @@ import io.github.hiroaaaa.ballsports.sport.baseball.Baseball;
 import io.github.hiroaaaa.ballsports.sport.pingpong.equipment.PingPongEquipmentRegistry;
 import io.github.hiroaaaa.ballsports.whacamole.WhacAMole;
 import io.github.hiroaaaa.ballsports.sport.pingpong.item.CustomPingPongPaddleItem;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.widget.ButtonWidget;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.sound.SoundEvents;
-import net.minecraft.text.Text;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.network.chat.Component;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -39,9 +39,9 @@ public class BallSportsGuidebookScreen extends Screen {
 	private int x0;
 	private int y0;
 
-	private ButtonWidget prevBtn;
-	private ButtonWidget nextBtn;
-	private ButtonWidget indexBtn;
+	private Button prevBtn;
+	private Button nextBtn;
+	private Button indexBtn;
 
 	private final List<TocRegion> tocRegions = new ArrayList<>();
 	private ItemStack hoveredRecipeStack = ItemStack.EMPTY;
@@ -67,26 +67,26 @@ public class BallSportsGuidebookScreen extends Screen {
 	}
 
 	public BallSportsGuidebookScreen() {
-		super(Text.translatable("item.ballsports.pingpong_guidebook"));
+		super(Component.translatable("item.ballsports.pingpong_guidebook"));
 	}
 
 	@Override
 	protected void init() {
-		book = new GuideLayout(key -> Text.translatable(key).getString(), textRenderer::getWidth, textRenderer.fontHeight);
+		book = new GuideLayout(key -> Component.translatable(key).getString(), font::width, font.lineHeight);
 		spreads = (book.pages.size()+1)/2;
 		spread = Math.min(spread,spreads-1);
 		this.x0 = (this.width - BOOK_W) / 2;
 		this.y0 = (this.height - BOOK_H) / 2;
 
-		this.prevBtn = this.addDrawableChild(ButtonWidget.builder(Text.literal("<"), b -> setSpread(this.spread - 1))
-				.dimensions(this.x0 + 18, this.y0 + BOOK_H - 25, 22, 16)
+		this.prevBtn = this.addRenderableWidget(Button.builder(Component.literal("<"), b -> setSpread(this.spread - 1))
+				.bounds(this.x0 + 18, this.y0 + BOOK_H - 25, 22, 16)
 				.build());
-		this.nextBtn = this.addDrawableChild(ButtonWidget.builder(Text.literal(">"), b -> setSpread(this.spread + 1))
-				.dimensions(this.x0 + BOOK_W - 40, this.y0 + BOOK_H - 25, 22, 16)
+		this.nextBtn = this.addRenderableWidget(Button.builder(Component.literal(">"), b -> setSpread(this.spread + 1))
+				.bounds(this.x0 + BOOK_W - 40, this.y0 + BOOK_H - 25, 22, 16)
 				.build());
-		this.indexBtn = this.addDrawableChild(ButtonWidget.builder(
-						Text.translatable("guide.ballsports.btn.index"), b -> setSpread(0))
-				.dimensions(this.x0 + (BOOK_W / 2) - 24, this.y0 + BOOK_H - 25, 48, 16)
+		this.indexBtn = this.addRenderableWidget(Button.builder(
+						Component.translatable("guide.ballsports.btn.index"), b -> setSpread(0))
+				.bounds(this.x0 + (BOOK_W / 2) - 24, this.y0 + BOOK_H - 25, 48, 16)
 				.build());
 
 		updateNavButtons();
@@ -96,8 +96,8 @@ public class BallSportsGuidebookScreen extends Screen {
 		int clamped = Math.max(0, Math.min(spreads - 1, next));
 		if (clamped != this.spread) {
 			this.spread = clamped;
-			if (this.client != null && this.client.player != null) {
-				this.client.player.playSound(SoundEvents.ITEM_BOOK_PAGE_TURN, 0.7F, 1.0F);
+			if (this.minecraft != null && this.minecraft.player != null) {
+				this.minecraft.player.playSound(SoundEvents.BOOK_PAGE_TURN, 0.7F, 1.0F);
 			}
 			updateNavButtons();
 		}
@@ -110,7 +110,7 @@ public class BallSportsGuidebookScreen extends Screen {
 	}
 
 	@Override
-	public boolean shouldPause() {
+	public boolean isPauseScreen() {
 		return false;
 	}
 
@@ -127,7 +127,8 @@ public class BallSportsGuidebookScreen extends Screen {
 	}
 
 	@Override
-	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+	public boolean keyPressed(net.minecraft.client.input.KeyEvent event) {
+	    int keyCode = event.key(), scanCode = event.scancode(), modifiers = event.modifiers();
 		if (keyCode == 262 || keyCode == 68) {
 			setSpread(this.spread + 1);
 			return true;
@@ -140,11 +141,13 @@ public class BallSportsGuidebookScreen extends Screen {
 			setSpread(0);
 			return true;
 		}
-		return super.keyPressed(keyCode, scanCode, modifiers);
+		return super.keyPressed(event);
 	}
 
 	@Override
-	public boolean mouseClicked(double mouseX, double mouseY, int button) {
+	public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event, boolean doubleClick) {
+	    double mouseX = event.x(), mouseY = event.y();
+	    int button = event.button();
 		if (button == 0) {
 			for (TocRegion r : tocRegions) {
 				if (r.contains(mouseX, mouseY)) {
@@ -153,39 +156,39 @@ public class BallSportsGuidebookScreen extends Screen {
 				}
 			}
 		}
-		return super.mouseClicked(mouseX, mouseY, button);
+		return super.mouseClicked(new net.minecraft.client.input.MouseButtonEvent(mouseX, mouseY, event.buttonInfo()), doubleClick);
 	}
 
 	@Override
-	public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
-		super.renderBackground(context, mouseX, mouseY, delta);
+	public void extractBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+		super.extractBackground(context, mouseX, mouseY, delta);
 		drawBookFrame(context);
 	}
 
 	@Override
-	public void render(DrawContext context, int mouseX, int mouseY, float delta) {
-		super.render(context, mouseX, mouseY, delta);
+	public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+		super.extractRenderState(context, mouseX, mouseY, delta);
 		this.hoveredRecipeStack = ItemStack.EMPTY;
 		this.tocRegions.clear();
 		for (int side = 0; side < 2; side++) {
 			int page = spread * 2 + side;
 			if (page >= book.pages.size()) break;
 			int x = x0 + 20 + 144 * side, y = y0 + 18;
-			context.getMatrices().push();
-			context.getMatrices().translate(x,y,0);
-			context.getMatrices().scale(SCALE,SCALE,1);
+			context.pose().pushMatrix();
+			context.pose().translate(x,y);
+			context.pose().scale(SCALE,SCALE);
 			for (GuideLayout.Row row : book.pages.get(page)) {
 				drawRow(context,row,(int)Math.floor((mouseX-x)/SCALE),(int)Math.floor((mouseY-y)/SCALE),x,y);
 			}
-			context.getMatrices().pop();
-			context.drawCenteredTextWithShadow(textRenderer,String.valueOf(page+1),x+62,y0+183,COL_SUB_INK);
+			context.pose().popMatrix();
+			context.centeredText(font,String.valueOf(page+1),x+62,y0+183,COL_SUB_INK);
 		}
 		if (!this.hoveredRecipeStack.isEmpty()) {
-			context.drawItemTooltip(this.textRenderer, this.hoveredRecipeStack, mouseX, mouseY);
+			context.setTooltipForNextFrame(this.font, this.hoveredRecipeStack, mouseX, mouseY);
 		}
 	}
 
-	private void drawBookFrame(DrawContext context) {
+	private void drawBookFrame(GuiGraphicsExtractor context) {
 		int x = this.x0;
 		int y = this.y0;
 
@@ -223,10 +226,10 @@ public class BallSportsGuidebookScreen extends Screen {
 		context.fill(spineX - 8, y + 11, spineX + 8, y + BOOK_H - 11, 0x229C845B);
 		context.fill(spineX - 4, y + 11, spineX + 4, y + BOOK_H - 11, 0x44856E48);
 		context.fill(spineX - 1, y + 11, spineX + 1, y + BOOK_H - 11, 0x88624F32);
-		context.drawBorder(x + 13, y + 11, BOOK_W - 26, BOOK_H - 22, 0xFFD0BE98);
+		context.outline(x + 13, y + 11, BOOK_W - 26, BOOK_H - 22, 0xFFD0BE98);
 	}
 
-	private void drawRow(DrawContext ctx, GuideLayout.Row row, int mx, int my, int x, int y) {
+	private void drawRow(GuiGraphicsExtractor ctx, GuideLayout.Row row, int mx, int my, int x, int y) {
 		int top = row.y;
 		int color = COL_INK;
 		switch (row.kind) {
@@ -253,45 +256,45 @@ public class BallSportsGuidebookScreen extends Screen {
 					ctx.fill(sx,sy,sx+16,sy+16,i == 9 ? 0x88E3C685 : 0x44B7A07A);
 					drawTrackableItem(ctx,stacks[i],sx,sy,mx,my);
 				}
-				if (grid) ctx.drawText(textRenderer,"→",84,top+21,COL_HEADING_RED,false);
+				if (grid) ctx.text(font,"→",84,top+21,COL_HEADING_RED,false);
 				return;
 			default:
 				if (row.text.contains("[") || row.text.contains("Space") || row.text.contains("Ctrl")) color = COL_HEADING_RED;
 		}
-		ctx.drawText(textRenderer,row.text,row.x,top,color,false);
+		ctx.text(font,row.text,row.x,top,color,false);
 	}
 
 	private ItemStack[] illustrations(String key) {
 		switch (key) {
 			case "recipe.ball": return new ItemStack[]{
-				new ItemStack(Items.SLIME_BALL), new ItemStack(Items.WHITE_DYE), ItemStack.EMPTY,
+				new ItemStack(Items.SLIME_BALL), new ItemStack(Items.DYE.white()), ItemStack.EMPTY,
 				ItemStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY,
 				ItemStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY,
 				new ItemStack(ModItems.PINGPONG_BALL, 2)};
 			case "recipe.paddle": return new ItemStack[]{
-				new ItemStack(Items.RED_WOOL), new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.BLACK_WOOL),
+				new ItemStack(Items.WOOL.red()), new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.WOOL.black()),
 				ItemStack.EMPTY, new ItemStack(Items.STICK), ItemStack.EMPTY,
 				ItemStack.EMPTY, new ItemStack(Items.STICK), ItemStack.EMPTY,
 				new ItemStack(ModItems.PINGPONG_PADDLE)};
 			case "recipe.table": return new ItemStack[]{
-				new ItemStack(Items.BLUE_WOOL), new ItemStack(Items.BLUE_WOOL), new ItemStack(Items.BLUE_WOOL),
+				new ItemStack(Items.WOOL.blue()), new ItemStack(Items.WOOL.blue()), new ItemStack(Items.WOOL.blue()),
 				new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.OAK_PLANKS),
 				new ItemStack(Items.STICK), ItemStack.EMPTY, new ItemStack(Items.STICK),
 				new ItemStack(ModBlocks.PINGPONG_TABLE.asItem())};
 			case "recipe.scoreboard": return new ItemStack[]{
-				new ItemStack(Items.RED_DYE), new ItemStack(Items.PAPER), new ItemStack(Items.BLUE_DYE),
+				new ItemStack(Items.DYE.red()), new ItemStack(Items.PAPER), new ItemStack(Items.DYE.blue()),
 				new ItemStack(Items.IRON_INGOT), new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.IRON_INGOT),
 				new ItemStack(Items.STICK), new ItemStack(Items.STICK), new ItemStack(Items.STICK),
 				new ItemStack(ModBlocks.SCOREBOARD_ITEM)};
 			case "recipe.hall_builder": return new ItemStack[]{
 				new ItemStack(Items.QUARTZ_BLOCK), new ItemStack(Items.SEA_LANTERN), new ItemStack(Items.QUARTZ_BLOCK),
-				new ItemStack(Items.BLUE_CONCRETE), new ItemStack(ModBlocks.PINGPONG_TABLE.asItem()), new ItemStack(ModBlocks.SCOREBOARD_ITEM),
+				new ItemStack(Items.CONCRETE.blue()), new ItemStack(ModBlocks.PINGPONG_TABLE.asItem()), new ItemStack(ModBlocks.SCOREBOARD_ITEM),
 				new ItemStack(Items.QUARTZ_BLOCK), new ItemStack(Items.DIAMOND_BLOCK), new ItemStack(Items.QUARTZ_BLOCK),
 				new ItemStack(ModItems.PINGPONG_HALL_BUILDER)};
 			case "recipe.court_floor": return new ItemStack[]{
-				new ItemStack(Items.BLUE_CONCRETE), new ItemStack(Items.BLUE_CONCRETE), new ItemStack(Items.BLUE_CONCRETE),
-				new ItemStack(Items.BLUE_CONCRETE), new ItemStack(Items.GLOWSTONE_DUST), new ItemStack(Items.BLUE_CONCRETE),
-				new ItemStack(Items.BLUE_CONCRETE), new ItemStack(Items.BLUE_CONCRETE), new ItemStack(Items.BLUE_CONCRETE),
+				new ItemStack(Items.CONCRETE.blue()), new ItemStack(Items.CONCRETE.blue()), new ItemStack(Items.CONCRETE.blue()),
+				new ItemStack(Items.CONCRETE.blue()), new ItemStack(Items.GLOWSTONE_DUST), new ItemStack(Items.CONCRETE.blue()),
+				new ItemStack(Items.CONCRETE.blue()), new ItemStack(Items.CONCRETE.blue()), new ItemStack(Items.CONCRETE.blue()),
 				new ItemStack(ModBlocks.BLUE_COURT_FLOOR, 8)};
 			case "floors": return new ItemStack[]{
 				new ItemStack(ModBlocks.BLUE_COURT_FLOOR),
@@ -303,12 +306,12 @@ public class BallSportsGuidebookScreen extends Screen {
 			case "recipe.shuttlecock": return new ItemStack[]{
 				ItemStack.EMPTY, new ItemStack(Items.FEATHER), ItemStack.EMPTY,
 				new ItemStack(Items.FEATHER), new ItemStack(Items.SLIME_BALL), new ItemStack(Items.FEATHER),
-				ItemStack.EMPTY, new ItemStack(Items.WHITE_WOOL), ItemStack.EMPTY,
+				ItemStack.EMPTY, new ItemStack(Items.WOOL.white()), ItemStack.EMPTY,
 				new ItemStack(ModItems.SHUTTLECOCK, 2)};
 			case "recipe.badminton_racket": return new ItemStack[]{
 				ItemStack.EMPTY, new ItemStack(Items.STRING), new ItemStack(Items.IRON_INGOT),
 				ItemStack.EMPTY, new ItemStack(Items.IRON_INGOT), new ItemStack(Items.STRING),
-				new ItemStack(Items.LIGHT_BLUE_WOOL), ItemStack.EMPTY, ItemStack.EMPTY,
+				new ItemStack(Items.WOOL.lightBlue()), ItemStack.EMPTY, ItemStack.EMPTY,
 				new ItemStack(ModItems.BADMINTON_RACKET)};
 			case "recipe.badminton_court": return new ItemStack[]{
 				new ItemStack(ModBlocks.GREEN_COURT_FLOOR), new ItemStack(ModBlocks.WHITE_COURT_FLOOR), new ItemStack(ModBlocks.GREEN_COURT_FLOOR),
@@ -321,14 +324,14 @@ public class BallSportsGuidebookScreen extends Screen {
 				new ItemStack(Items.GLOWSTONE), new ItemStack(Items.GLOWSTONE), new ItemStack(Items.GLOWSTONE),
 				new ItemStack(ModItems.BADMINTON_HALL_BUILDER)};
 			case "recipe.mahjong_table": return new ItemStack[]{
-				new ItemStack(Items.GREEN_WOOL), new ItemStack(Items.GREEN_WOOL), new ItemStack(Items.GREEN_WOOL),
+				new ItemStack(Items.WOOL.green()), new ItemStack(Items.WOOL.green()), new ItemStack(Items.WOOL.green()),
 				new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.EMERALD), new ItemStack(Items.OAK_PLANKS),
 				new ItemStack(Items.OAK_PLANKS), ItemStack.EMPTY, new ItemStack(Items.OAK_PLANKS),
 				new ItemStack(ModBlocks.MAHJONG_TABLE_ITEM)};
 			case "recipe.mahjong_parlor": return new ItemStack[]{
 				new ItemStack(Items.DARK_OAK_PLANKS), new ItemStack(Items.LANTERN), new ItemStack(Items.DARK_OAK_PLANKS),
 				new ItemStack(Items.PAPER), new ItemStack(ModBlocks.MAHJONG_TABLE_ITEM), new ItemStack(Items.PAPER),
-				new ItemStack(Items.GOLD_INGOT), new ItemStack(Items.RED_WOOL), new ItemStack(Items.GOLD_INGOT),
+				new ItemStack(Items.GOLD_INGOT), new ItemStack(Items.WOOL.red()), new ItemStack(Items.GOLD_INGOT),
 				new ItemStack(ModItems.MAHJONG_PARLOR_BUILDER)};
 			case "recipe.xiangqi_table": return new ItemStack[]{
 				new ItemStack(Items.DARK_OAK_PLANKS), new ItemStack(Items.DARK_OAK_PLANKS), new ItemStack(Items.DARK_OAK_PLANKS),
@@ -339,7 +342,7 @@ public class BallSportsGuidebookScreen extends Screen {
 			case "recipe.xiangqi_parlor": return new ItemStack[]{
 				new ItemStack(Items.DARK_OAK_PLANKS), new ItemStack(Items.LANTERN), new ItemStack(Items.DARK_OAK_PLANKS),
 				new ItemStack(Items.PAPER), new ItemStack(ModBlocks.XIANGQI_TABLE_ITEM), new ItemStack(Items.PAPER),
-				new ItemStack(Items.GOLD_INGOT), new ItemStack(Items.RED_WOOL), new ItemStack(Items.GOLD_INGOT),
+				new ItemStack(Items.GOLD_INGOT), new ItemStack(Items.WOOL.red()), new ItemStack(Items.GOLD_INGOT),
 				new ItemStack(ModItems.XIANGQI_PARLOR)};
 			case "recipe.custom_paddle": return new ItemStack[]{
 				new ItemStack(PingPongEquipmentRegistry.RUBBER_INVERTED),
@@ -349,7 +352,7 @@ public class BallSportsGuidebookScreen extends Screen {
 				ItemStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY,
 				CustomPingPongPaddleItem.presetJooSaehyukLongPips()};
 			case "recipe.racket_workbench": return new ItemStack[]{
-				new ItemStack(Items.RED_DYE), new ItemStack(Items.SLIME_BALL), new ItemStack(Items.BLACK_DYE),
+				new ItemStack(Items.DYE.red()), new ItemStack(Items.SLIME_BALL), new ItemStack(Items.DYE.black()),
 				new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.CRAFTING_TABLE), new ItemStack(Items.OAK_PLANKS),
 				new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.IRON_INGOT), new ItemStack(Items.OAK_PLANKS),
 				new ItemStack(ModBlocks.RACKET_WORKBENCH_ITEM)};
@@ -360,12 +363,12 @@ public class BallSportsGuidebookScreen extends Screen {
 				new ItemStack(PingPongEquipmentRegistry.RUBBER_LONG_PIPS),
 				new ItemStack(PingPongEquipmentRegistry.RUBBER_ANTI_SPIN)};
 			case "recipe.billiards_table": return new ItemStack[]{
-				new ItemStack(Items.GREEN_WOOL), new ItemStack(Items.GREEN_WOOL), new ItemStack(Items.GREEN_WOOL),
+				new ItemStack(Items.WOOL.green()), new ItemStack(Items.WOOL.green()), new ItemStack(Items.WOOL.green()),
 				new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.GOLD_INGOT), new ItemStack(Items.OAK_PLANKS),
 				new ItemStack(Items.DARK_OAK_LOG), ItemStack.EMPTY, new ItemStack(Items.DARK_OAK_LOG),
 				new ItemStack(ModBlocks.BILLIARDS_TABLE_ITEM)};
 			case "recipe.billiards_cue": return new ItemStack[]{
-				ItemStack.EMPTY, ItemStack.EMPTY, new ItemStack(Items.LIGHT_BLUE_DYE),
+				ItemStack.EMPTY, ItemStack.EMPTY, new ItemStack(Items.DYE.lightBlue()),
 				ItemStack.EMPTY, new ItemStack(Items.STICK), ItemStack.EMPTY,
 				new ItemStack(Items.DARK_OAK_PLANKS), ItemStack.EMPTY, ItemStack.EMPTY,
 				new ItemStack(ModItems.BILLIARDS_CUE)};
@@ -380,8 +383,8 @@ public class BallSportsGuidebookScreen extends Screen {
 				new ItemStack(Items.QUARTZ_BLOCK), new ItemStack(Items.DIAMOND_BLOCK), new ItemStack(Items.QUARTZ_BLOCK),
 				new ItemStack(ModItems.GIANT_PINGPONG_HALL_BUILDER)};
 			case "recipe.snooker_table": return new ItemStack[]{
-				new ItemStack(Items.GREEN_WOOL), new ItemStack(Items.GREEN_WOOL), new ItemStack(Items.GREEN_WOOL),
-				new ItemStack(Items.GREEN_WOOL), new ItemStack(Items.GOLD_INGOT), new ItemStack(Items.GREEN_WOOL),
+				new ItemStack(Items.WOOL.green()), new ItemStack(Items.WOOL.green()), new ItemStack(Items.WOOL.green()),
+				new ItemStack(Items.WOOL.green()), new ItemStack(Items.GOLD_INGOT), new ItemStack(Items.WOOL.green()),
 				new ItemStack(Items.DARK_OAK_LOG), ItemStack.EMPTY, new ItemStack(Items.DARK_OAK_LOG),
 				new ItemStack(ModBlocks.SNOOKER_TABLE_ITEM)};
 			case "recipe.billiards_rest_cue": return new ItemStack[]{
@@ -392,10 +395,10 @@ public class BallSportsGuidebookScreen extends Screen {
 			case "recipe.billiards_hall": return new ItemStack[]{
 				new ItemStack(Items.DARK_OAK_PLANKS), new ItemStack(Items.LANTERN), new ItemStack(Items.DARK_OAK_PLANKS),
 				new ItemStack(Items.STONE_BRICKS), new ItemStack(ModBlocks.BILLIARDS_TABLE_ITEM), new ItemStack(Items.STONE_BRICKS),
-				new ItemStack(Items.GREEN_WOOL), new ItemStack(Items.GREEN_WOOL), new ItemStack(Items.GREEN_WOOL),
+				new ItemStack(Items.WOOL.green()), new ItemStack(Items.WOOL.green()), new ItemStack(Items.WOOL.green()),
 				new ItemStack(ModItems.BILLIARDS_HALL_BUILDER)};
 			case "recipe.baseball": return new ItemStack[]{
-				new ItemStack(Items.LEATHER), new ItemStack(Items.STRING), new ItemStack(Items.WHITE_DYE),
+				new ItemStack(Items.LEATHER), new ItemStack(Items.STRING), new ItemStack(Items.DYE.white()),
 				ItemStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY,
 				ItemStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY,
 				new ItemStack(Baseball.BALL, 2)};
@@ -415,19 +418,19 @@ public class BallSportsGuidebookScreen extends Screen {
 				new ItemStack(Items.IRON_INGOT), ItemStack.EMPTY, new ItemStack(Items.IRON_INGOT),
 				new ItemStack(Baseball.MACHINE_ITEM)};
 			case "recipe.home_run_board": return new ItemStack[]{
-				new ItemStack(Items.RED_WOOL), new ItemStack(Items.GLOWSTONE_DUST), new ItemStack(Items.RED_WOOL),
+				new ItemStack(Items.WOOL.red()), new ItemStack(Items.GLOWSTONE_DUST), new ItemStack(Items.WOOL.red()),
 				new ItemStack(Items.GLOWSTONE_DUST), new ItemStack(Items.TARGET), new ItemStack(Items.GLOWSTONE_DUST),
-				new ItemStack(Items.IRON_INGOT), new ItemStack(Items.RED_WOOL), new ItemStack(Items.IRON_INGOT),
+				new ItemStack(Items.IRON_INGOT), new ItemStack(Items.WOOL.red()), new ItemStack(Items.IRON_INGOT),
 				new ItemStack(Baseball.BOARD_ITEM)};
 			case "recipe.baseball_cage": return new ItemStack[]{
 				new ItemStack(Items.IRON_BARS), new ItemStack(Items.GLOWSTONE), new ItemStack(Items.IRON_BARS),
 				new ItemStack(Baseball.MACHINE_ITEM), new ItemStack(Baseball.BALL), new ItemStack(Baseball.BOARD_ITEM),
-				new ItemStack(Items.GREEN_WOOL), new ItemStack(Items.DIAMOND), new ItemStack(Items.GREEN_WOOL),
+				new ItemStack(Items.WOOL.green()), new ItemStack(Items.DIAMOND), new ItemStack(Items.WOOL.green()),
 				new ItemStack(Baseball.CAGE)};
 			case "recipe.volleyball": return new ItemStack[]{
-				ItemStack.EMPTY, new ItemStack(Items.WHITE_WOOL), ItemStack.EMPTY,
-				new ItemStack(Items.BLUE_DYE), new ItemStack(Items.LEATHER), new ItemStack(Items.YELLOW_DYE),
-				ItemStack.EMPTY, new ItemStack(Items.WHITE_WOOL), ItemStack.EMPTY,
+				ItemStack.EMPTY, new ItemStack(Items.WOOL.white()), ItemStack.EMPTY,
+				new ItemStack(Items.DYE.blue()), new ItemStack(Items.LEATHER), new ItemStack(Items.DYE.yellow()),
+				ItemStack.EMPTY, new ItemStack(Items.WOOL.white()), ItemStack.EMPTY,
 				new ItemStack(ModItems.VOLLEYBALL)};
 			case "recipe.volleyball_court": return new ItemStack[]{
 				new ItemStack(ModBlocks.BLUE_COURT_FLOOR), new ItemStack(ModBlocks.WHITE_COURT_FLOOR), new ItemStack(ModBlocks.BLUE_COURT_FLOOR),
@@ -435,7 +438,7 @@ public class BallSportsGuidebookScreen extends Screen {
 				new ItemStack(ModBlocks.ORANGE_COURT_FLOOR), new ItemStack(ModBlocks.WHITE_COURT_FLOOR), new ItemStack(ModBlocks.ORANGE_COURT_FLOOR),
 				new ItemStack(ModItems.VOLLEY_COURT)};
 			case "recipe.beach_volleyball_court": return new ItemStack[]{
-				new ItemStack(Items.SAND), new ItemStack(Items.BLUE_WOOL), new ItemStack(Items.SAND),
+				new ItemStack(Items.SAND), new ItemStack(Items.WOOL.blue()), new ItemStack(Items.SAND),
 				new ItemStack(Items.STRING), new ItemStack(Items.STRING), new ItemStack(Items.STRING),
 				new ItemStack(Items.SANDSTONE), new ItemStack(Items.SANDSTONE), new ItemStack(Items.SANDSTONE),
 				new ItemStack(ModItems.BEACH_COURT)};
@@ -445,17 +448,17 @@ public class BallSportsGuidebookScreen extends Screen {
 				new ItemStack(Items.SMOOTH_QUARTZ), new ItemStack(Items.DIAMOND_BLOCK), new ItemStack(Items.SMOOTH_QUARTZ),
 				new ItemStack(ModItems.VOLLEY_HALL)};
 			case "recipe.card_table": return new ItemStack[]{
-				new ItemStack(Items.CYAN_WOOL), new ItemStack(Items.CYAN_WOOL), new ItemStack(Items.CYAN_WOOL),
+				new ItemStack(Items.WOOL.cyan()), new ItemStack(Items.WOOL.cyan()), new ItemStack(Items.WOOL.cyan()),
 				new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.PAPER), new ItemStack(Items.OAK_PLANKS),
 				new ItemStack(Items.OAK_PLANKS), ItemStack.EMPTY, new ItemStack(Items.OAK_PLANKS),
 				new ItemStack(ModBlocks.CARD_TABLE_ITEM)};
 			case "recipe.card_parlor": return new ItemStack[]{
 				new ItemStack(Items.DARK_OAK_PLANKS), new ItemStack(Items.LANTERN), new ItemStack(Items.DARK_OAK_PLANKS),
 				new ItemStack(Items.PAPER), new ItemStack(ModBlocks.CARD_TABLE_ITEM), new ItemStack(Items.PAPER),
-				new ItemStack(Items.GOLD_INGOT), new ItemStack(Items.RED_WOOL), new ItemStack(Items.GOLD_INGOT),
+				new ItemStack(Items.GOLD_INGOT), new ItemStack(Items.WOOL.red()), new ItemStack(Items.GOLD_INGOT),
 				new ItemStack(ModItems.CARD_PARLOR)};
 			case "recipe.toy_hammer_red": return new ItemStack[]{
-				new ItemStack(Items.RED_WOOL), new ItemStack(Items.YELLOW_WOOL), new ItemStack(Items.RED_WOOL),
+				new ItemStack(Items.WOOL.red()), new ItemStack(Items.WOOL.yellow()), new ItemStack(Items.WOOL.red()),
 				ItemStack.EMPTY, new ItemStack(Items.STICK), ItemStack.EMPTY,
 				ItemStack.EMPTY, new ItemStack(Items.STICK), ItemStack.EMPTY,
 				new ItemStack(WhacAMole.HAMMER_RED)};
@@ -466,11 +469,11 @@ public class BallSportsGuidebookScreen extends Screen {
 				new ItemStack(WhacAMole.HAMMER_GOLD)};
 			case "recipe.whac_a_mole_machine": return new ItemStack[]{
 				new ItemStack(Items.REDSTONE), new ItemStack(Items.GLOWSTONE_DUST), new ItemStack(Items.REDSTONE),
-				new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.GREEN_WOOL), new ItemStack(Items.OAK_PLANKS),
-				new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.RED_WOOL), new ItemStack(Items.OAK_PLANKS),
+				new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.WOOL.green()), new ItemStack(Items.OAK_PLANKS),
+				new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.WOOL.red()), new ItemStack(Items.OAK_PLANKS),
 				new ItemStack(WhacAMole.MACHINE_ITEM)};
 			case "recipe.whac_stall_builder": return new ItemStack[]{
-				new ItemStack(Items.RED_WOOL), new ItemStack(Items.WHITE_WOOL), new ItemStack(Items.RED_WOOL),
+				new ItemStack(Items.WOOL.red()), new ItemStack(Items.WOOL.white()), new ItemStack(Items.WOOL.red()),
 				new ItemStack(WhacAMole.MACHINE_ITEM), new ItemStack(Items.LANTERN), new ItemStack(WhacAMole.MACHINE_ITEM),
 				new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.OAK_PLANKS),
 				new ItemStack(WhacAMole.STALL_BUILDER)};
@@ -480,13 +483,13 @@ public class BallSportsGuidebookScreen extends Screen {
 		}
 	}
 
-	private void drawTrackableItem(DrawContext context, ItemStack stack, int x, int y, int mx, int my) {
+	private void drawTrackableItem(GuiGraphicsExtractor context, ItemStack stack, int x, int y, int mx, int my) {
 		if (stack == null || stack.isEmpty()) {
 			return;
 		}
-		context.drawItem(stack, x, y);
+		context.item(stack, x, y);
 		if (stack.getCount() > 1) {
-			context.drawItemInSlot(this.textRenderer, stack, x, y);
+			context.itemDecorations(this.font, stack, x, y);
 		}
 		if (mx >= x && mx < x + 16 && my >= y && my < y + 16) {
 			this.hoveredRecipeStack = stack;

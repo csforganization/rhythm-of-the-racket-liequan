@@ -4,18 +4,13 @@ import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import io.github.hiroaaaa.ballsports.core.match.BallSportsMatchConfig;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity;
-import io.github.hiroaaaa.ballsports.sport.badminton.physics.BadmintonCourtGeometry;
-import io.github.hiroaaaa.ballsports.sport.pingpong.physics.TableGeometry;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.text.Text;
-import net.minecraft.util.ActionResult;
-import net.minecraft.util.Formatting;
-import net.minecraft.util.Hand;
-import net.minecraft.world.World;
-import net.neoforged.bus.api.EventPriority;
-import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.ChatFormatting;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.level.Level;
 
 import java.util.Map;
 import java.util.UUID;
@@ -37,73 +32,44 @@ public final class MaidGuiGuardCompat {
 		if (registered) {
 			return;
 		}
-		try {
-			Class.forName("com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid");
-			registered = true;
-			NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, false,
-					PlayerInteractEvent.EntityInteract.class, event -> handleInteract(
-							event.getEntity(), event.getLevel(), event.getHand(), event.getTarget(),
-							event::setCanceled, event::setCancellationResult));
-			NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, false,
-					PlayerInteractEvent.EntityInteractSpecific.class, event -> handleInteract(
-							event.getEntity(), event.getLevel(), event.getHand(), event.getTarget(),
-							event::setCanceled, event::setCancellationResult));
-		} catch (Throwable ignored) {
-		}
+		registered = true;
+		net.fabricmc.fabric.api.event.player.UseEntityCallback.EVENT.register(
+				(player, world, hand, target, hit) -> handleInteract(player, world, hand, target));
+		net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents.LEAVE.register(
+				player -> LAST_NOTICE_MS.remove(player.getUUID()));
 	}
 
-	private interface CancellableSetter {
-		void setCanceled(boolean canceled);
-	}
-
-	private interface ResultSetter {
-		void setResult(ActionResult result);
-	}
-
-	private static void handleInteract(PlayerEntity player,
-									   World world,
-									   Hand hand,
-									   Entity target,
-									   CancellableSetter cancelSetter,
-									   ResultSetter resultSetter) {
+	private static InteractionResult handleInteract(Player player, Level world, InteractionHand hand, Entity target) {
 		if (player == null || world == null || !(target instanceof EntityMaid)) {
-			return;
+			return InteractionResult.PASS;
 		}
 		if (!BallSportsMatchConfig.isDisableMaidGuiDuringMatch()) {
-			return;
+			return InteractionResult.PASS;
 		}
 		EntityMaid maid = (EntityMaid) target;
 		if (!isMaidInActiveMatchOrMahjong(world, maid)) {
-			return;
+			MaidSportsMovement.resumeSeatedSportsMaid(maid);
+			return InteractionResult.PASS;
 		}
-		cancelSetter.setCanceled(true);
-		resultSetter.setResult(ActionResult.FAIL);
-		if (!world.isClient && hand == Hand.MAIN_HAND) {
+		if (!world.isClientSide() && hand == InteractionHand.MAIN_HAND) {
 			long now = System.currentTimeMillis();
-			Long prev = LAST_NOTICE_MS.get(player.getUuid());
+			Long prev = LAST_NOTICE_MS.get(player.getUUID());
 			if (prev == null || (now - prev.longValue()) >= 1500L) {
-				LAST_NOTICE_MS.put(player.getUuid(), Long.valueOf(now));
-				player.sendMessage(
-						Text.translatable("message.ballsports.maid_gui_disabled_in_match").formatted(Formatting.YELLOW),
-						true);
+				LAST_NOTICE_MS.put(player.getUUID(), Long.valueOf(now));
+				player.sendOverlayMessage(
+						Component.translatable("message.ballsports.maid_gui_disabled_in_match").withStyle(ChatFormatting.YELLOW));
 			}
 		}
+		return InteractionResult.FAIL;
 	}
 
-	private static boolean isMaidInActiveMatchOrMahjong(World world, EntityMaid maid) {
+	private static boolean isMaidInActiveMatchOrMahjong(Level world, EntityMaid maid) {
 		if (maid == null || !maid.isAlive()) {
 			return false;
 		}
 		if (maid.getVehicle() instanceof MahjongSeatEntity) {
 			return true;
 		}
-		if (ScoreboardMatchRegistry.findActiveMatchForParticipant(world, maid.getUuid()) != null) {
-			return true;
-		}
-		if (MaidBallSportsTask.UID.equals(maid.getTask().getUid())) {
-			return TableGeometry.findTableSpec(world, maid.getPos()) != null
-					|| BadmintonCourtGeometry.findCourtSpec(world, maid.getPos()) != null;
-		}
-		return false;
+		return ScoreboardMatchRegistry.findActiveMatchForParticipant(world, maid.getUUID()) != null;
 	}
 }

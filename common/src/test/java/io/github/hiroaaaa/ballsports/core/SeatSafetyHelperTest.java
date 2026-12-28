@@ -2,10 +2,10 @@ package io.github.hiroaaaa.ballsports.core;
 
 import io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper;
 import io.github.hiroaaaa.ballsports.core.util.TableTopDownMath;
-import net.minecraft.entity.Entity;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.nbt.NbtElement;
-import net.minecraft.nbt.NbtList;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.nbt.ListTag;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -48,28 +48,30 @@ class SeatSafetyHelperTest {
 
     @Test
     void applySavedStandStateStripsRootVehicleAndWritesStandingPose() {
-        NbtCompound playerTag = new NbtCompound();
-        NbtCompound rootVehicle = new NbtCompound();
-        rootVehicle.put("Entity", new NbtCompound());
+        CompoundTag playerTag = new CompoundTag();
+        CompoundTag rootVehicle = new CompoundTag();
+        rootVehicle.put("Entity", new CompoundTag());
         playerTag.put("RootVehicle", rootVehicle);
         playerTag.put("Pos", SeatSafetyHelper.toNbtDoubleList(10.5, 64.5, 20.5));
         playerTag.put("Motion", SeatSafetyHelper.toNbtDoubleList(0.2, -0.5, -0.3));
         playerTag.putFloat("FallDistance", 3.5F);
+        playerTag.putDouble("fall_distance", 3.5D);
 
         assertTrue(SeatSafetyHelper.applySavedStandState(playerTag, 12.5, 64.05, 22.5));
         assertFalse(playerTag.contains("RootVehicle"));
 
-        NbtList pos = playerTag.getList("Pos", NbtElement.DOUBLE_TYPE);
+        ListTag pos = playerTag.getListOrEmpty("Pos");
         assertEquals(3, pos.size());
-        assertEquals(12.5, pos.getDouble(0), 1e-6);
-        assertEquals(64.05, pos.getDouble(1), 1e-6);
-        assertEquals(22.5, pos.getDouble(2), 1e-6);
+        assertEquals(12.5, pos.getDouble(0).orElseThrow(AssertionError::new), 1e-6);
+        assertEquals(64.05, pos.getDouble(1).orElseThrow(AssertionError::new), 1e-6);
+        assertEquals(22.5, pos.getDouble(2).orElseThrow(AssertionError::new), 1e-6);
 
-        NbtList motion = playerTag.getList("Motion", NbtElement.DOUBLE_TYPE);
-        assertEquals(0.0, motion.getDouble(0), 1e-6);
-        assertEquals(0.0, motion.getDouble(1), 1e-6);
-        assertEquals(0.0, motion.getDouble(2), 1e-6);
-        assertEquals(0.0F, playerTag.getFloat("FallDistance"), 1e-6F);
+        ListTag motion = playerTag.getListOrEmpty("Motion");
+        assertEquals(0.0, motion.getDouble(0).orElseThrow(AssertionError::new), 1e-6);
+        assertEquals(0.0, motion.getDouble(1).orElseThrow(AssertionError::new), 1e-6);
+        assertEquals(0.0, motion.getDouble(2).orElseThrow(AssertionError::new), 1e-6);
+        assertEquals(0.0F, playerTag.getFloatOr("FallDistance", 0.0F), 1e-6F);
+        assertEquals(0.0D, playerTag.getDoubleOr("fall_distance", -1.0D), 1e-6D);
         assertFalse(SeatSafetyHelper.applySavedStandState(null, 0, 0, 0));
     }
 
@@ -82,9 +84,9 @@ class SeatSafetyHelperTest {
                 SeatSafetyHelper.XIANGQI_SEAT_ID
         };
         for (String id : strippedIds) {
-            NbtCompound playerTag = new NbtCompound();
-            NbtCompound rootVehicle = new NbtCompound();
-            NbtCompound entityTag = new NbtCompound();
+            CompoundTag playerTag = new CompoundTag();
+            CompoundTag rootVehicle = new CompoundTag();
+            CompoundTag entityTag = new CompoundTag();
             if (!id.isEmpty()) {
                 entityTag.putString("id", id);
             }
@@ -95,9 +97,9 @@ class SeatSafetyHelperTest {
             assertFalse(playerTag.contains("RootVehicle"), "RootVehicle should be removed for id=" + id);
         }
 
-        NbtCompound boatSave = new NbtCompound();
-        NbtCompound boatRoot = new NbtCompound();
-        NbtCompound boatEntity = new NbtCompound();
+        CompoundTag boatSave = new CompoundTag();
+        CompoundTag boatRoot = new CompoundTag();
+        CompoundTag boatEntity = new CompoundTag();
         boatEntity.putString("id", "minecraft:boat");
         boatRoot.put("Entity", boatEntity);
         boatSave.put("RootVehicle", boatRoot);

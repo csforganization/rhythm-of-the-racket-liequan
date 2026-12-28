@@ -1,6 +1,7 @@
 package io.github.hiroaaaa.ballsports.card;
 
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongDifficulty;
+import io.github.hiroaaaa.ballsports.core.config.BallSportsServerConfig;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -120,7 +121,11 @@ public final class CardSettingsMenu {
     }
 
     public static List<CardRules.Game> gameOptions() {
-        return Collections.unmodifiableList(Arrays.asList(CardRules.Game.values()));
+        java.util.ArrayList<CardRules.Game> result = new java.util.ArrayList<CardRules.Game>();
+        for (CardRules.Game game : CardRules.Game.values()) {
+            if (BallSportsServerConfig.isGameEnabled(game.name())) result.add(game);
+        }
+        return Collections.unmodifiableList(result);
     }
 
     public static List<MaidPingPongDifficulty> difficultyOptions() {

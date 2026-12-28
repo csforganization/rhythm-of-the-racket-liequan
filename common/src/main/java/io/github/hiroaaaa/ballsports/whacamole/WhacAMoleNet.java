@@ -1,7 +1,7 @@
 package io.github.hiroaaaa.ballsports.whacamole;
 
 import io.github.hiroaaaa.ballsports.BallSportsMod;
-import net.minecraft.util.Identifier;
+import net.minecraft.resources.Identifier;
 
 /**
  * Shared network channel identifiers and action constants for Whac-A-Mole.

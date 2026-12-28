@@ -15,6 +15,7 @@ public final class Monopoly {
             owner=new int[32],houses=new int[32],loan=new int[32];
     public int initial=1500,salary=200,limit=DEFAULT_LIMIT,round,mask,turn,phase,d1=1,d2=1,doubles,from,steps,
             card,owed,creditor=-1,next,mark=-1,action,amount,recipient=-1;
+    public boolean entertainmentMode;
     public long since,changed=-100;
     public Monopoly() { Arrays.fill(owner,-1); }
     public void clear() {
@@ -83,11 +84,16 @@ public final class Monopoly {
         if (owner[i]!=turn || mask==0) return false;
         if (op==REDEEM) return loan[i]!=0 && cash[turn]>=price(i)*55/100;
         if (loan[i]!=0) return false;
-        if (op==BUILD && (GROUP[i]>=8 || houses[i]>=5 || cash[turn]<cost(i))) return false;
+        if (op==BUILD && (GROUP[i]<0 || GROUP[i]>=8 || houses[i]>=5 || cash[turn]<cost(i))) return false;
         if (op==SELL && houses[i]==0) return false;
-        for (int j=0;j<32;j++) if (GROUP[j]==GROUP[i]) {
-            if (op==BUILD && (owner[j]!=turn || loan[j]!=0 || houses[j]<houses[i])) return false;
-            if (op==SELL && houses[j]>houses[i] || op==LOAN && houses[j]>0) return false;
+        if (op==BUILD && !entertainmentMode) for (int j=0;j<32;j++) if (GROUP[j]==GROUP[i]) {
+            if (owner[j]!=turn || loan[j]!=0 || houses[j]<houses[i]) return false;
+        }
+        if (op==SELL && !entertainmentMode) for (int j=0;j<32;j++) if (GROUP[j]==GROUP[i]) {
+            if (houses[j]>houses[i]) return false;
+        }
+        if (op==LOAN) for (int j=0;j<32;j++) if (GROUP[j]==GROUP[i]) {
+            if (owner[j]==turn && houses[j]>0) return false;
         }
         return op==BUILD || op==SELL || op==LOAN;
     }

@@ -7,24 +7,12 @@
 		"QDQ"
 	],
 	"key": {
-		"Q": {
-			"item": "minecraft:smooth_quartz"
-		},
-		"L": {
-			"item": "minecraft:lantern"
-		},
-		"S": {
-			"item": "ballsports:scoreboard"
-		},
-		"C": {
-			"item": "ballsports:volleyball_court"
-		},
-		"R": {
-			"item": "ballsports:volleyball"
-		},
-		"D": {
-			"item": "minecraft:diamond_block"
-		}
+		"Q": "minecraft:smooth_quartz",
+		"L": "minecraft:lantern",
+		"S": "ballsports:scoreboard",
+		"C": "ballsports:volleyball_court",
+		"R": "ballsports:volleyball",
+		"D": "minecraft:diamond_block"
 	},
 	"result": {
 		"id": "ballsports:volleyball_hall",

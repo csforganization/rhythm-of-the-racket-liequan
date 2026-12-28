@@ -1,7 +1,7 @@
 package io.github.hiroaaaa.ballsports.card;
 
 import java.util.*;
-import net.minecraft.nbt.NbtCompound;
+import net.minecraft.nbt.CompoundTag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -109,9 +109,9 @@ class CardRoundTest {
     void personalizedAndChunkViews(CardRules.Game game) {
         CardRound g=round(rules(game,game.min),0);
         while (g.phase==CardRound.Phase.WAGER) g.timeout();
-        NbtCompound chunk=new NbtCompound();
+        CompoundTag chunk=new CompoundTag();
         CardSnapshot.publish(chunk,g);
-        CardRound.View pub=CardSnapshot.decode(chunk.getIntArray("tableView"));
+        CardRound.View pub=CardSnapshot.decode(chunk.getIntArray("tableView").orElseGet(() -> new int[0]));
         assertEquals(0,pub.mask);
         assertEquals(-1,pub.points);
         for (int i=0;i<g.n;i++) {
@@ -292,7 +292,7 @@ class CardRoundTest {
         assertTrue(vault.start(2));
         assertTrue(vault.increase(b,700));
         assertFalse(vault.increase(b,5));
-        NbtCompound tag=new NbtCompound();
+        CompoundTag tag=new CompoundTag();
         vault.write(tag);
         CardVault restored=new CardVault();
         restored.read(tag);
@@ -323,9 +323,9 @@ class CardRoundTest {
         int s=poker.turn;
         poker.act(s,FOLD,0);
         while (!poker.done()) poker.act(poker.turn,poker.legal(poker.turn).contains(CHECK)?CHECK:CALL,0);
-        NbtCompound nbt=new NbtCompound();
+        CompoundTag nbt=new CompoundTag();
         CardSnapshot.publish(nbt,poker);
-        assertArrayEquals(new int[]{-1,-1},CardSnapshot.decode(nbt.getIntArray("tableView")).hands[s]);
+        assertArrayEquals(new int[]{-1,-1},CardSnapshot.decode(nbt.getIntArray("tableView").orElseGet(() -> new int[0])).hands[s]);
         CardRound dark=round(rules(ZHA_JIN_HUA,3,DARK),0);
         dark.act(1,LOOK,0);
         assertArrayEquals(new int[]{-1,-1,-1},CardSnapshot.decode(CardSnapshot.encode(dark.view(2))).hands[1]);

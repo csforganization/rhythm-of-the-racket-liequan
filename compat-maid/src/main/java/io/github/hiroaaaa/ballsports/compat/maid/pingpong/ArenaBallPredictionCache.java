@@ -9,11 +9,11 @@ import io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
 import io.github.hiroaaaa.ballsports.sport.pingpong.physics.PingPongPhysics;
 import io.github.hiroaaaa.ballsports.sport.pingpong.physics.TableGeometry;
-import net.minecraft.entity.Entity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.util.Mth;
+import net.minecraft.world.phys.Vec3;
 
 import java.util.Iterator;
 import java.util.List;
@@ -32,13 +32,13 @@ public final class ArenaBallPredictionCache {
 	public static final class Prediction {
 		public final long stamp;
 		public final long computedTick;
-		public final Vec3d interceptPos;
+		public final Vec3 interceptPos;
 		public final UUID primaryAssignee;
 		public final UUID secondaryAssignee;
 		public final UUID tertiaryAssignee;
 		public final boolean allowOnTableRescue;
 
-		public Prediction(long stamp, long computedTick, Vec3d interceptPos,
+		public Prediction(long stamp, long computedTick, Vec3 interceptPos,
 						  UUID primaryAssignee, UUID secondaryAssignee, UUID tertiaryAssignee,
 						  boolean allowOnTableRescue) {
 			this.stamp = stamp;
@@ -72,11 +72,11 @@ public final class ArenaBallPredictionCache {
 	/**
 	 * 计算生成与基础开局散开站位（10v10 为宽松双线展开，多人时自动按行扩展）。
 	 */
-	public static Vec3d computeArenaGridSpot(TableGeometry.TableSpec table, int sideSign, int slotIndex, int teamSize) {
-		Vec3d uAxis = table.alongX ? new Vec3d(1.0, 0.0, 0.0) : new Vec3d(0.0, 0.0, 1.0);
-		Vec3d maidAxis = uAxis.multiply(sideSign);
-		Vec3d oppDir = maidAxis.multiply(-1.0);
-		Vec3d serverRight = oppDir.crossProduct(new Vec3d(0.0, 1.0, 0.0)).normalize();
+	public static Vec3 computeArenaGridSpot(TableGeometry.TableSpec table, int sideSign, int slotIndex, int teamSize) {
+		Vec3 uAxis = table.alongX ? new Vec3(1.0, 0.0, 0.0) : new Vec3(0.0, 0.0, 1.0);
+		Vec3 maidAxis = uAxis.scale(sideSign);
+		Vec3 oppDir = maidAxis.scale(-1.0);
+		Vec3 serverRight = oppDir.cross(new Vec3(0.0, 1.0, 0.0)).normalize();
 
 		int safeSize = Math.max(1, teamSize);
 		int safeIdx = Math.max(0, slotIndex) % safeSize;
@@ -101,21 +101,21 @@ public final class ArenaBallPredictionCache {
 		double w = (t - 0.5) * spanAcross + stagger;
 		double groundY = table.center.y - table.topY;
 
-		Vec3d p = table.center.add(maidAxis.multiply(u)).add(serverRight.multiply(w));
-		return new Vec3d(p.x, groundY, p.z);
+		Vec3 p = table.center.add(maidAxis.scale(u)).add(serverRight.scale(w));
+		return new Vec3(p.x, groundY, p.z);
 	}
 
 	/**
 	 * 计算非主要接球女仆的全场动态联动补位点（随球横向移动 + 攻防纵深压上/退守 + 队友 3.2 格软排斥）。
 	 */
-	public static Vec3d computeDynamicSupportSpot(ServerWorld world, EntityMaid self,
+	public static Vec3 computeDynamicSupportSpot(ServerLevel world, EntityMaid self,
 												  TableGeometry.TableSpec table, int maidSideSign,
 												  int slotIndex, int teamSize, PingPongBallEntity ball,
 												  ScoreboardBlockEntity activeMatch, double groundY) {
-		Vec3d uAxis = table.alongX ? new Vec3d(1.0, 0.0, 0.0) : new Vec3d(0.0, 0.0, 1.0);
-		Vec3d maidAxis = uAxis.multiply(maidSideSign);
-		Vec3d oppDir = maidAxis.multiply(-1.0);
-		Vec3d serverRight = oppDir.crossProduct(new Vec3d(0.0, 1.0, 0.0)).normalize();
+		Vec3 uAxis = table.alongX ? new Vec3(1.0, 0.0, 0.0) : new Vec3(0.0, 0.0, 1.0);
+		Vec3 maidAxis = uAxis.scale(maidSideSign);
+		Vec3 oppDir = maidAxis.scale(-1.0);
+		Vec3 serverRight = oppDir.cross(new Vec3(0.0, 1.0, 0.0)).normalize();
 
 		int safeSize = Math.max(1, teamSize);
 		int safeIdx = Math.max(0, slotIndex) % safeSize;
@@ -133,11 +133,11 @@ public final class ArenaBallPredictionCache {
 		if (ball == null) {
 			depthU = table.halfAlong + (isFront ? (table.isGiant ? 1.55 : 0.90) : (table.isGiant ? 4.45 : 1.90));
 		} else {
-			Vec3d bRel = ball.getPos().subtract(table.center);
-			double bU = bRel.dotProduct(maidAxis);
-			double bW = bRel.dotProduct(serverRight);
-			double bVu = ball.getPhysicsVelocity().dotProduct(maidAxis);
-			ballShiftW = MathHelper.clamp(bW * 0.44, -table.halfAcross * 0.55, table.halfAcross * 0.55);
+			Vec3 bRel = ball.position().subtract(table.center);
+			double bU = bRel.dot(maidAxis);
+			double bW = bRel.dot(serverRight);
+			double bVu = ball.getPhysicsVelocity().dot(maidAxis);
+			ballShiftW = Mth.clamp(bW * 0.44, -table.halfAcross * 0.55, table.halfAcross * 0.55);
 
 			boolean incoming = (bVu > 0.02 || bU > 0.0);
 			if (!incoming) {
@@ -145,15 +145,15 @@ public final class ArenaBallPredictionCache {
 				depthU = table.halfAlong + (isFront ? (table.isGiant ? 1.15 : 0.75) : (table.isGiant ? 3.55 : 1.65));
 			} else {
 				// 己方防守退守姿态：按来球速度自适应拉深纵深，覆盖边角大调动
-				double speedBoost = MathHelper.clamp(bVu * (table.isGiant ? 2.6 : 1.5), 0.0, table.isGiant ? 5.2 : 1.8);
+				double speedBoost = Mth.clamp(bVu * (table.isGiant ? 2.6 : 1.5), 0.0, table.isGiant ? 5.2 : 1.8);
 				depthU = table.halfAlong + (isFront ? (table.isGiant ? 2.15 : 1.05) : (table.isGiant ? 5.65 : 2.35)) + speedBoost;
 			}
 		}
 
-		double targetW = MathHelper.clamp(baseW + ballShiftW,
+		double targetW = Mth.clamp(baseW + ballShiftW,
 				-(table.halfAcross + (table.isGiant ? 7.5 : 1.5)),
 				table.halfAcross + (table.isGiant ? 7.5 : 1.5));
-		Vec3d rawPos = table.center.add(maidAxis.multiply(depthU)).add(serverRight.multiply(targetW));
+		Vec3 rawPos = table.center.add(maidAxis.scale(depthU)).add(serverRight.scale(targetW));
 
 		// 轻量队友软排斥（保持 2.5~3.5 格自然间距，杜绝全场动态跑动时扎堆）
 		if (world != null && self != null && activeMatch != null && activeMatch.isNoRulesMode()) {
@@ -164,7 +164,7 @@ public final class ArenaBallPredictionCache {
 			double sepRadiusSq = sepRadius * sepRadius;
 			for (int i = 0; i < teamIds.size(); i++) {
 				UUID otherId = teamIds.get(i);
-				if (otherId.equals(self.getUuid())) {
+				if (otherId.equals(self.getUUID())) {
 					continue;
 				}
 				Entity other = world.getEntity(otherId);
@@ -190,31 +190,31 @@ public final class ArenaBallPredictionCache {
 			rawPos = rawPos.add(sepX, 0.0, sepZ);
 		}
 
-		Vec3d finalRel = rawPos.subtract(table.center);
-		double safeU = MathHelper.clamp(finalRel.dotProduct(maidAxis),
+		Vec3 finalRel = rawPos.subtract(table.center);
+		double safeU = Mth.clamp(finalRel.dot(maidAxis),
 				table.halfAlong + (table.isGiant ? 0.75 : 0.45),
 				table.halfAlong + (table.isGiant ? 18.0 : 5.5));
-		double safeW = MathHelper.clamp(finalRel.dotProduct(serverRight),
+		double safeW = Mth.clamp(finalRel.dot(serverRight),
 				-(table.halfAcross + (table.isGiant ? 10.0 : 1.5)),
 				table.halfAcross + (table.isGiant ? 10.0 : 1.5));
-		Vec3d finalPt = table.center.add(maidAxis.multiply(safeU)).add(serverRight.multiply(safeW));
-		return new Vec3d(finalPt.x, groundY, finalPt.z);
+		Vec3 finalPt = table.center.add(maidAxis.scale(safeU)).add(serverRight.scale(safeW));
+		return new Vec3(finalPt.x, groundY, finalPt.z);
 	}
 
-	public static Prediction getOrCompute(ServerWorld world, PingPongBallEntity ball,
+	public static Prediction getOrCompute(ServerLevel world, PingPongBallEntity ball,
 										  TableGeometry.TableSpec table, int targetSideSign,
 										  ScoreboardBlockEntity activeMatch, EntityMaid fallbackMaid) {
 		if (world == null || ball == null || table == null) {
 			return null;
 		}
-		long now = world.getTime();
+		long now = world.getGameTime();
 		long stamp = computeStamp(ball, targetSideSign);
-		Prediction existing = CACHE.get(ball.getUuid());
+		Prediction existing = CACHE.get(ball.getUUID());
 		if (existing != null && existing.stamp == stamp && (now - existing.computedTick) < 80L) {
 			if (existing.primaryAssignee != null) {
 				Entity curPrimary = world.getEntity(existing.primaryAssignee);
 				if (curPrimary instanceof EntityMaid && curPrimary.isAlive()
-						&& PingPongPaddleItem.isPingPongPaddle(((EntityMaid) curPrimary).getMainHandStack())) {
+						&& PingPongPaddleItem.isPingPongPaddle(((EntityMaid) curPrimary).getMainHandItem())) {
 					return existing;
 				}
 			} else {
@@ -222,13 +222,13 @@ public final class ArenaBallPredictionCache {
 			}
 		}
 
-		Vec3d uAxis = table.alongX ? new Vec3d(1.0, 0.0, 0.0) : new Vec3d(0.0, 0.0, 1.0);
-		Vec3d maidAxis = uAxis.multiply(targetSideSign);
-		Vec3d wAxis = uAxis.crossProduct(new Vec3d(0.0, 1.0, 0.0)).normalize();
+		Vec3 uAxis = table.alongX ? new Vec3(1.0, 0.0, 0.0) : new Vec3(0.0, 0.0, 1.0);
+		Vec3 maidAxis = uAxis.scale(targetSideSign);
+		Vec3 wAxis = uAxis.cross(new Vec3(0.0, 1.0, 0.0)).normalize();
 		double groundY = table.center.y - table.topY;
 
-		Vec3d interceptPos = predictInterceptForSpec(
-				ball.getPos(), ball.getPhysicsVelocity(), ball.getSpin(),
+		Vec3 interceptPos = predictInterceptForSpec(
+				ball.position(), ball.getPhysicsVelocity(), ball.getSpin(),
 				table, maidAxis, wAxis, groundY);
 
 		UUID best1 = null;
@@ -252,21 +252,21 @@ public final class ArenaBallPredictionCache {
 				}
 				EntityMaid candidate = (EntityMaid) e;
 				if (!candidate.isAlive()
-						|| !PingPongPaddleItem.isPingPongPaddle(candidate.getMainHandStack())
+						|| !PingPongPaddleItem.isPingPongPaddle(candidate.getMainHandItem())
 						|| candidate.getTask() == null
 						|| !MaidBallSportsTask.UID.equals(candidate.getTask().getUid())) {
 					continue;
 				}
-				double dSq = candidate.getPos().squaredDistanceTo(interceptPos);
+				double dSq = candidate.position().distanceToSqr(interceptPos);
 				if (dSq < d1) {
 					d3 = d2; best3 = best2;
 					d2 = d1; best2 = best1;
-					d1 = dSq; best1 = candidate.getUuid();
+					d1 = dSq; best1 = candidate.getUUID();
 				} else if (dSq < d2) {
 					d3 = d2; best3 = best2;
-					d2 = dSq; best2 = candidate.getUuid();
+					d2 = dSq; best2 = candidate.getUUID();
 				} else if (dSq < d3) {
-					d3 = dSq; best3 = candidate.getUuid();
+					d3 = dSq; best3 = candidate.getUUID();
 				}
 			}
 		} else {
@@ -274,42 +274,42 @@ public final class ArenaBallPredictionCache {
 			double boxSpan = table.isGiant ? 136.0 : 28.0;
 			List<EntityMaid> nearby = LoadedArea.entities(world,
 					EntityMaid.class,
-					Box.of(table.center, boxSpan, 18.0, boxSpan),
+					AABB.ofSize(table.center, boxSpan, 18.0, boxSpan),
 					m -> m.isAlive()
-							&& PingPongPaddleItem.isPingPongPaddle(m.getMainHandStack())
+							&& PingPongPaddleItem.isPingPongPaddle(m.getMainHandItem())
 							&& m.getTask() != null
 							&& MaidBallSportsTask.UID.equals(m.getTask().getUid()));
 			for (int i = 0; i < nearby.size(); i++) {
 				EntityMaid candidate = nearby.get(i);
-				double uCandidate = candidate.getPos().subtract(table.center).dotProduct(maidAxis);
+				double uCandidate = candidate.position().subtract(table.center).dot(maidAxis);
 				if (uCandidate <= 0.25) {
 					continue;
 				}
-				double dSq = candidate.getPos().squaredDistanceTo(interceptPos);
-				if (!table.isGiant && lastTeamHitter != null && candidate.getUuid().equals(lastTeamHitter)) {
+				double dSq = candidate.position().distanceToSqr(interceptPos);
+				if (!table.isGiant && lastTeamHitter != null && candidate.getUUID().equals(lastTeamHitter)) {
 					// 双打优先轮流由另一名队友接击，避免连续抢击
 					dSq += 144.0;
 				}
 				if (dSq < d1) {
 					d3 = d2; best3 = best2;
 					d2 = d1; best2 = best1;
-					d1 = dSq; best1 = candidate.getUuid();
+					d1 = dSq; best1 = candidate.getUUID();
 				} else if (dSq < d2) {
 					d3 = d2; best3 = best2;
-					d2 = dSq; best2 = candidate.getUuid();
+					d2 = dSq; best2 = candidate.getUUID();
 				} else if (dSq < d3) {
-					d3 = dSq; best3 = candidate.getUuid();
+					d3 = dSq; best3 = candidate.getUUID();
 				}
 			}
 		}
 
 		if (best1 == null && fallbackMaid != null) {
-			best1 = fallbackMaid.getUuid();
+			best1 = fallbackMaid.getUUID();
 		}
 
 		boolean allowOnTableRescue = table.isGiant && interceptPos.y >= (table.center.y - 0.25);
 		Prediction created = new Prediction(stamp, now, interceptPos, best1, best2, best3, allowOnTableRescue);
-		CACHE.put(ball.getUuid(), created);
+		CACHE.put(ball.getUUID(), created);
 		if (CACHE.size() > 64) {
 			pruneStale(now);
 		}
@@ -333,18 +333,18 @@ public final class ArenaBallPredictionCache {
 		}
 	}
 
-	public static Vec3d predictInterceptForSpec(Vec3d pos, Vec3d vel, Vec3d spin,
-												TableGeometry.TableSpec table, Vec3d maidAxis, Vec3d wAxis, double groundY) {
+	public static Vec3 predictInterceptForSpec(Vec3 pos, Vec3 vel, Vec3 spin,
+												TableGeometry.TableSpec table, Vec3 maidAxis, Vec3 wAxis, double groundY) {
 		PingPongPhysics.PhysicsScale scale = table.physicsScale();
-		Vec3d p = pos;
-		Vec3d v = vel;
-		Vec3d s = spin;
+		Vec3 p = pos;
+		Vec3 v = vel;
+		Vec3 s = spin;
 		double tableTopY = table.center.y;
 		double maxEndClearance = table.halfAlong + (table.isGiant ? 18.00 : 5.20);
 		double minEndClearance = table.halfAlong + (table.isGiant ? 0.55 : 0.24);
 		double sidelineClearance = table.halfAcross + (table.isGiant ? 0.65 : 0.34);
-		double startU = pos.subtract(table.center).dotProduct(maidAxis);
-		double startW = pos.subtract(table.center).dotProduct(wAxis);
+		double startU = pos.subtract(table.center).dot(maidAxis);
+		double startW = pos.subtract(table.center).dot(wAxis);
 		boolean alreadyBounced = startU > 0.15 && startU <= table.halfAlong + 0.12
 				&& Math.abs(startW) <= table.halfAcross + 0.15
 				&& pos.y <= tableTopY + (table.isGiant ? 1.25 : 0.45)
@@ -358,7 +358,7 @@ public final class ArenaBallPredictionCache {
 		int maxTicks = table.isGiant ? 120 : 65;
 
 		for (int t = 0; t < maxTicks; t++) {
-			Vec3d acc = new Vec3d(0.0, -scale.gravity(), 0.0)
+			Vec3 acc = new Vec3(0.0, -scale.gravity(), 0.0)
 					.add(PingPongPhysics.magnusAcceleration(v, s, scale));
 			v = PingPongPhysics.applyAirDrag(v.add(acc), scale);
 			s = PingPongPhysics.decaySpin(s, scale);
@@ -366,13 +366,13 @@ public final class ArenaBallPredictionCache {
 			if (bounced) {
 				ticksAfterBounce++;
 				if (ticksAfterBounce <= 6 || (v.y > 0.0 && p.y <= tableTopY + (table.isGiant ? 1.4 : 0.55))) {
-					riseU = p.subtract(table.center).dotProduct(maidAxis);
-					riseW = p.subtract(table.center).dotProduct(wAxis);
+					riseU = p.subtract(table.center).dot(maidAxis);
+					riseW = p.subtract(table.center).dot(wAxis);
 				}
 			}
 			if (p.y <= tableTopY && v.y < 0.0) {
-				double uHit = p.subtract(table.center).dotProduct(maidAxis);
-				double wHit = p.subtract(table.center).dotProduct(wAxis);
+				double uHit = p.subtract(table.center).dot(maidAxis);
+				double wHit = p.subtract(table.center).dot(wAxis);
 				if (uHit >= -table.halfAlong && uHit <= table.halfAlong
 						&& Math.abs(wHit) <= table.halfAcross) {
 					if (bounced && uHit > 0.0) {
@@ -388,14 +388,14 @@ public final class ArenaBallPredictionCache {
 						ticksAfterBounce = 0;
 					}
 					PingPongPhysics.BounceResult br = PingPongPhysics.bounce(
-							v, s, new Vec3d(0.0, 1.0, 0.0), PingPongPhysics.Surface.TABLE, scale);
+							v, s, new Vec3(0.0, 1.0, 0.0), PingPongPhysics.Surface.TABLE, scale);
 					v = br.velocity();
 					s = br.spin();
-					p = new Vec3d(p.x, tableTopY + 0.02, p.z);
+					p = new Vec3(p.x, tableTopY + 0.02, p.z);
 				}
 			}
-			double u = p.subtract(table.center).dotProduct(maidAxis);
-			double vu = v.dotProduct(maidAxis);
+			double u = p.subtract(table.center).dot(maidAxis);
+			double vu = v.dot(maidAxis);
 			if (bounced && u >= table.halfAlong + 0.35) {
 				double slowThresh = table.isGiant ? 0.45 : 0.24;
 				if (vu < slowThresh && v.y <= 0.08 && p.y <= tableTopY + (table.isGiant ? 1.50 : 0.65)) {
@@ -411,9 +411,9 @@ public final class ArenaBallPredictionCache {
 			}
 		}
 
-		double predU = p.subtract(table.center).dotProduct(maidAxis);
-		double predW = p.subtract(table.center).dotProduct(wAxis);
-		double vuEnd = v.dotProduct(maidAxis);
+		double predU = p.subtract(table.center).dot(maidAxis);
+		double predW = p.subtract(table.center).dot(wAxis);
+		double vuEnd = v.dot(maidAxis);
 		double shortBounceCap = table.isGiant ? table.halfAlong * 0.66 : 1.55;
 		double shortPredCap = table.isGiant ? table.halfAlong * 0.90 : 2.25;
 		boolean isShortBall = (bounced && bounceU < shortBounceCap && predU < shortPredCap)
@@ -425,26 +425,26 @@ public final class ArenaBallPredictionCache {
 			if (Math.abs(useW) > (table.isGiant ? table.halfAcross * 0.68 : 0.82)
 					&& useU < (table.isGiant ? table.halfAlong * 0.82 : 1.85)) {
 				double sideW = (useW >= 0.0 ? 1.0 : -1.0) * sidelineClearance;
-				double reachU = MathHelper.clamp(useU + 0.45, table.isGiant ? 2.5 : 0.95, minEndClearance);
-				Vec3d pt = table.center.add(maidAxis.multiply(reachU)).add(wAxis.multiply(sideW));
-				return new Vec3d(pt.x, groundY, pt.z);
+				double reachU = Mth.clamp(useU + 0.45, table.isGiant ? 2.5 : 0.95, minEndClearance);
+				Vec3 pt = table.center.add(maidAxis.scale(reachU)).add(wAxis.scale(sideW));
+				return new Vec3(pt.x, groundY, pt.z);
 			}
 			if (table.isGiant && useU < table.halfAlong - 2.4 && Math.abs(useW) < table.halfAcross - 2.2) {
 				// 巨型球台台内短球且无法从台外够到：返回台面高度抢点，允许接球女仆临时跃上己方台面救球
-				double rescueU = MathHelper.clamp(bounced ? riseU + 0.55 : useU, 1.45, table.halfAlong - 0.75);
-				double rescueW = MathHelper.clamp(bounced ? riseW : useW, -(table.halfAcross - 0.60), table.halfAcross - 0.60);
-				Vec3d pt = table.center.add(maidAxis.multiply(rescueU)).add(wAxis.multiply(rescueW));
-				return new Vec3d(pt.x, tableTopY, pt.z);
+				double rescueU = Mth.clamp(bounced ? riseU + 0.55 : useU, 1.45, table.halfAlong - 0.75);
+				double rescueW = Mth.clamp(bounced ? riseW : useW, -(table.halfAcross - 0.60), table.halfAcross - 0.60);
+				Vec3 pt = table.center.add(maidAxis.scale(rescueU)).add(wAxis.scale(rescueW));
+				return new Vec3(pt.x, tableTopY, pt.z);
 			}
-			double tightW = MathHelper.clamp(useW, -(table.halfAcross + 0.85), table.halfAcross + 0.85);
-			Vec3d pt = table.center.add(maidAxis.multiply(minEndClearance)).add(wAxis.multiply(tightW));
-			return new Vec3d(pt.x, groundY, pt.z);
+			double tightW = Mth.clamp(useW, -(table.halfAcross + 0.85), table.halfAcross + 0.85);
+			Vec3 pt = table.center.add(maidAxis.scale(minEndClearance)).add(wAxis.scale(tightW));
+			return new Vec3(pt.x, groundY, pt.z);
 		}
 
-		double depthBoost = vuEnd > 0.22 ? MathHelper.clamp((vuEnd - 0.18) * (table.isGiant ? 4.2 : 3.6), 0.40, table.isGiant ? 5.40 : 1.85) : 0.42;
-		double targetU = MathHelper.clamp(predU + depthBoost, table.halfAlong + 0.75, maxEndClearance);
-		double targetW = MathHelper.clamp(predW, -(table.halfAcross + (table.isGiant ? 6.5 : 1.45)), table.halfAcross + (table.isGiant ? 6.5 : 1.45));
-		Vec3d pt = table.center.add(maidAxis.multiply(targetU)).add(wAxis.multiply(targetW));
-		return new Vec3d(pt.x, groundY, pt.z);
+		double depthBoost = vuEnd > 0.22 ? Mth.clamp((vuEnd - 0.18) * (table.isGiant ? 4.2 : 3.6), 0.40, table.isGiant ? 5.40 : 1.85) : 0.42;
+		double targetU = Mth.clamp(predU + depthBoost, table.halfAlong + 0.75, maxEndClearance);
+		double targetW = Mth.clamp(predW, -(table.halfAcross + (table.isGiant ? 6.5 : 1.45)), table.halfAcross + (table.isGiant ? 6.5 : 1.45));
+		Vec3 pt = table.center.add(maidAxis.scale(targetU)).add(wAxis.scale(targetW));
+		return new Vec3(pt.x, groundY, pt.z);
 	}
 }

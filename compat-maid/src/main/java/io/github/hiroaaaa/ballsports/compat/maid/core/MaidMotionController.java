@@ -1,9 +1,9 @@
 package io.github.hiroaaaa.ballsports.compat.maid.core;
 
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
-import net.minecraft.entity.ai.brain.MemoryModuleType;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
+import net.minecraft.util.Mth;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * 女仆移动与防近点打转统一控制器（Java 8 兼容，严禁写死具体运动参数，全部由 {@link MotionProfile} 注入）：
@@ -16,10 +16,10 @@ import net.minecraft.util.math.Vec3d;
 public final class MaidMotionController {
 
 	public static final class MotionState {
-		public Vec3d frozenTarget;
+		public Vec3 frozenTarget;
 		public boolean settled;
-		public Vec3d lastNavTarget;
-		public Vec3d lastSamplePos;
+		public Vec3 lastNavTarget;
+		public Vec3 lastSamplePos;
 		public int stallTicks;
 
 		public void reset() {
@@ -43,14 +43,14 @@ public final class MaidMotionController {
 			double span = Math.max(0.15, profile.fullSpeedDist - profile.decayMidDist);
 			float frac = (float) ((dist - profile.decayMidDist) / span);
 			float midCap = Math.min(desiredSpeed, profile.midSpeedCap);
-			return MathHelper.lerp(frac, midCap, desiredSpeed);
+			return Mth.lerp(frac, midCap, desiredSpeed);
 		}
 		if (dist >= stopDist) {
 			double span = Math.max(0.15, profile.decayMidDist - stopDist);
 			float frac = (float) ((dist - stopDist) / span);
 			float lowCap = Math.min(desiredSpeed, profile.nearSpeedCap);
 			float nearFloor = Math.min(lowCap, stopDist < 0.70 ? 0.40F : 0.36F);
-			return MathHelper.lerp(frac, nearFloor, lowCap);
+			return Mth.lerp(frac, nearFloor, lowCap);
 		}
 		return 0.0F;
 	}
@@ -72,16 +72,16 @@ public final class MaidMotionController {
 
 	/** 强急停与状态清零：每 tick 维持停稳不动、零侧移/前移推进与水平残速归零。 */
 	public static void forceBrakeAndStopNav(EntityMaid maid, boolean zeroGroundHoriz) {
-		maid.getBrain().forget(MemoryModuleType.WALK_TARGET);
-		if (!maid.getNavigation().isIdle()) {
+		maid.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
+		if (!maid.getNavigation().isDone()) {
 			maid.getNavigation().stop();
 		}
-		maid.getMoveControl().moveTo(maid.getX(), maid.getY(), maid.getZ(), 0.0);
-		maid.setMovementSpeed(0.0F);
-		maid.setForwardSpeed(0.0F);
-		maid.setSidewaysSpeed(0.0F);
-		if (maid.isOnGround()) {
-			Vec3d vel = maid.getVelocity();
+		maid.getMoveControl().setWantedPosition(maid.getX(), maid.getY(), maid.getZ(), 0.0);
+		maid.setSpeed(0.0F);
+		maid.setZza(0.0F);
+		maid.setXxa(0.0F);
+		if (maid.onGround()) {
+			Vec3 vel = maid.getDeltaMovement();
 			double nx = zeroGroundHoriz ? 0.0 : vel.x * 0.20;
 			double nz = zeroGroundHoriz ? 0.0 : vel.z * 0.20;
 			if (Math.hypot(nx, nz) < 0.04) {
@@ -89,23 +89,23 @@ public final class MaidMotionController {
 				nz = 0.0;
 			}
 			if (Math.abs(vel.x - nx) > 1.0e-5 || Math.abs(vel.z - nz) > 1.0e-5) {
-				maid.setVelocity(nx, vel.y, nz);
-				maid.velocityModified = true;
+				maid.setDeltaMovement(nx, vel.y, nz);
+				maid.hurtMarked = true;
 			}
 		}
 	}
 
 	/** 单一权威驱动女仆前往目标坐标（使用指定运动 Profile 的默认停止阈值）。 */
-	public static void driveTo(EntityMaid maid, Vec3d rawDest, float desiredSpeed,
+	public static void driveTo(EntityMaid maid, Vec3 rawDest, float desiredSpeed,
 							   boolean chasing, boolean usePathfinder, MotionState state, MotionProfile profile) {
 		driveTo(maid, rawDest, desiredSpeed, chasing, usePathfinder, state, profile, -1.0);
 	}
 
 	/** 单一权威驱动女仆前往目标坐标，支持针对特定路径点（如换边外绕走廊点）传入显式停止阈值。 */
-	public static void driveTo(EntityMaid maid, Vec3d rawDest, float desiredSpeed,
+	public static void driveTo(EntityMaid maid, Vec3 rawDest, float desiredSpeed,
 							   boolean chasing, boolean usePathfinder, MotionState state,
 							   MotionProfile profile, double overrideStopDist) {
-		maid.getBrain().forget(MemoryModuleType.WALK_TARGET);
+		maid.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
 
 		double stopDist = overrideStopDist > 0.0
 				? overrideStopDist
@@ -113,10 +113,10 @@ public final class MaidMotionController {
 		double resumeLim = overrideStopDist > 0.0
 				? (overrideStopDist + 0.35)
 				: (chasing ? profile.resumeDistChase : (profile.resumeDistIdle + 0.15));
-		Vec3d dest = rawDest;
+		Vec3 dest = rawDest;
 		if (!usePathfinder && overrideStopDist <= 0.0 && state.frozenTarget != null) {
 			if (state.settled) {
-				if (horizDist(maid.getPos(), rawDest) > resumeLim) {
+				if (horizDist(maid.position(), rawDest) > resumeLim) {
 					state.frozenTarget = rawDest;
 				} else {
 					dest = state.frozenTarget;
@@ -133,8 +133,8 @@ public final class MaidMotionController {
 			state.frozenTarget = rawDest;
 		}
 
-		double dist = horizDist(maid.getPos(), dest);
-		Vec3d vel = maid.getVelocity();
+		double dist = horizDist(maid.position(), dest);
+		Vec3 vel = maid.getDeltaMovement();
 		boolean overshoot = willOvershootTarget(maid.getX(), maid.getZ(), vel.x, vel.z, dest.x, dest.z, dist, stopDist);
 		if (!usePathfinder && (dist < stopDist || (state.settled && dist <= resumeLim) || overshoot)) {
 			state.settled = true;
@@ -152,32 +152,32 @@ public final class MaidMotionController {
 		state.settled = false;
 		float stagedSpeed = computeStagedSpeed(dist, desiredSpeed, stopDist, profile);
 		if (usePathfinder) {
-			if (maid.getNavigation().isIdle()
+			if (maid.getNavigation().isDone()
 					|| state.lastNavTarget == null
 					|| state.lastNavTarget.distanceTo(dest) > 0.35) {
-				maid.getNavigation().startMovingTo(dest.x, dest.y, dest.z, Math.max(0.45F, stagedSpeed));
+				maid.getNavigation().moveTo(dest.x, dest.y, dest.z, Math.max(0.45F, stagedSpeed));
 				state.lastNavTarget = dest;
 			}
 		} else {
-			if (!maid.getNavigation().isIdle()) {
+			if (!maid.getNavigation().isDone()) {
 				maid.getNavigation().stop();
 			}
 			state.lastNavTarget = null;
-			maid.getMoveControl().moveTo(dest.x, dest.y, dest.z, stagedSpeed);
+			maid.getMoveControl().setWantedPosition(dest.x, dest.y, dest.z, stagedSpeed);
 		}
 	}
 
 	/** 纯水平视线锁定，禁止俯仰抖动或诱发寻路旋转。 */
-	public static void lockLookHorizontally(EntityMaid maid, Vec3d target) {
+	public static void lockLookHorizontally(EntityMaid maid, Vec3 target) {
 		double dx = target.x - maid.getX();
 		double dz = target.z - maid.getZ();
 		if (dx * dx + dz * dz < 1.0e-5) {
 			return;
 		}
-		maid.getLookControl().lookAt(target.x, maid.getEyeY(), target.z, 30.0F, 30.0F);
+		maid.getLookControl().setLookAt(target.x, maid.getEyeY(), target.z, 30.0F, 30.0F);
 	}
 
-	public static double horizDist(Vec3d a, Vec3d b) {
+	public static double horizDist(Vec3 a, Vec3 b) {
 		return Math.hypot(a.x - b.x, a.z - b.z);
 	}
 }

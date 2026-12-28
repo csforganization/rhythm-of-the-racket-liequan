@@ -1,62 +1,48 @@
 package io.github.hiroaaaa.ballsports.compat.maid.client;
 
 import com.github.tartaricacid.simplebedrockmodel.client.bedrock.model.BedrockPart;
-import com.github.tartaricacid.touhoulittlemaid.client.model.bedrock.BedrockModel;
+import com.github.tartaricacid.touhoulittlemaid.client.model.bedrock.EntityMaidModel;
+import com.github.tartaricacid.touhoulittlemaid.geckolib3.core.molang.util.StringPool;
 import com.github.tartaricacid.touhoulittlemaid.geckolib3.geo.animated.AnimatedGeoBone;
 import com.github.tartaricacid.touhoulittlemaid.geckolib3.geo.animated.AnimatedGeoModel;
 import io.github.hiroaaaa.ballsports.core.client.EntityAnimCache;
-import io.github.hiroaaaa.ballsports.core.util.SeatGeometry;
-import io.github.hiroaaaa.ballsports.compat.maid.MaidSeatHeight;
-import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
+import io.github.hiroaaaa.ballsports.sport.baseball.core.BaseballPhysics.V;
 import io.github.hiroaaaa.ballsports.sport.baseball.core.MaidBatPose;
-import io.github.hiroaaaa.ballsports.sport.baseball.client.MaidBaseballAnimation;
-import io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsClientAnimator;
-import io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiClientAnimator;
-import net.minecraft.entity.LivingEntity;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
 
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.Map;
 
-/**
- * 第 1 层车万女仆骨架驱动（客户端专用）：
- * 同时兼容 TLM 默认 Bedrock 模型（armLeft/armRight）与 GeckoLib 高精模型（酒狐/雪狐 winefox LeftArm/RightArm/LeftForeArm/RightForeArm/UpperBody），
- * 将挥拍发球/正反手/扣杀/低手兜捞与胜利高举双手庆祝写入实际手臂与上半身骨骼。
- */
+/** Both model families consume one snapshot. Never edit the sampled angles in a render pass. */
 public final class MaidBoneAnimHelper {
-
 	private MaidBoneAnimHelper() {
 	}
 
-	public static void applyToBedrock(BedrockModel<?> model, LivingEntity entity) {
-		if (model == null || entity == null) {
-			return;
-		}
-		MaidBatPose held = MaidBatRenderer.pose(entity);
+	public static void applyToBedrock(EntityMaidModel model, MaidSportsFrame frame) {
+		MaidBatPose held = frame.bat;
 		if (held != null && held.carrying) {
-			BedrockPart arm = model.getRightArm();
+			BedrockPart arm = frame.carryLeft ? model.getLeftArm() : model.getRightArm();
 			if (arm != null) {
 				arm.xRot = arm.getInitRotX() + held.pitch;
-				arm.yRot = arm.getInitRotY() + held.rightYaw;
+				arm.yRot = arm.getInitRotY() + (frame.carryLeft ? -held.rightYaw : held.rightYaw);
 				arm.zRot = arm.getInitRotZ();
 			}
 			return;
 		}
-		EntityAnimCache.BonePose pose = MaidBaseballAnimation.sample(entity);
+		EntityAnimCache.BonePose pose = frame.pose;
 		boolean batting = pose != null && pose.hasHeadOverride;
-		if (pose == null) pose = io.github.hiroaaaa.ballsports.whacamole.client.WhacAMoleClientAnimator.sampleMaid(entity);
-		if (pose == null) pose = BilliardsClientAnimator.sampleMaid(entity);
-		if (pose == null) pose = io.github.hiroaaaa.ballsports.card.client.AirClient.pose(entity);
-		if (pose == null) pose = XiangqiClientAnimator.sampleMaid(entity);
-		if (pose == null) pose = EntityAnimCache.sample(entity.getId());
 		if (pose == null) {
 			return;
 		}
 		BedrockPart rightArm = model.getRightArm();
 		BedrockPart leftArm = model.getLeftArm();
 		HashMap<String, BedrockPart> map = model.getModelMap();
-		float lift = MaidBaseballAnimation.leg(entity);
+		float lift = frame.lift;
 		if (lift > 0) {
-			BedrockPart leg = firstBedrock(map, "legLeft", "leftLeg", "LeftLeg");
+			BedrockPart leg = frame.throwsLeft ? firstBedrock(map, "legRight", "rightLeg", "RightLeg")
+					: firstBedrock(map, "legLeft", "leftLeg", "LeftLeg");
 			if (leg != null) leg.xRot = leg.getInitRotX() - lift;
 		}
 		BedrockPart body = firstBedrock(map, "body", "upperBody", "waist", "torso");
@@ -65,11 +51,12 @@ public final class MaidBoneAnimHelper {
 			head = firstBedrock(map, "head", "Head");
 		}
 
+		float rightYaw = pose.rightArmRotY, leftYaw = pose.leftArmRotY;
 		if (batting) {
 			if (rightArm == null) rightArm = firstBedrock(map, "armRight", "RightArm", "rightArm");
 			if (leftArm == null) leftArm = firstBedrock(map, "armLeft", "LeftArm", "leftArm");
-			if (isBedrockDescendant(rightArm, body)) pose.rightArmRotY -= pose.bodyRotY;
-			if (isBedrockDescendant(leftArm, body)) pose.leftArmRotY -= pose.bodyRotY;
+			if (isBedrockDescendant(rightArm, body)) rightYaw -= pose.bodyRotY;
+			if (isBedrockDescendant(leftArm, body)) leftYaw -= pose.bodyRotY;
 			if (body != null) {
 				body.xRot = body.getInitRotX();
 				body.yRot = body.getInitRotY();
@@ -79,12 +66,12 @@ public final class MaidBoneAnimHelper {
 		if (pose.celebrateActive) {
 			if (rightArm != null) {
 				rightArm.xRot = rightArm.getInitRotX() + pose.rightArmRotX;
-				rightArm.yRot = rightArm.getInitRotY() + pose.rightArmRotY;
+				rightArm.yRot = rightArm.getInitRotY() + rightYaw;
 				rightArm.zRot = rightArm.getInitRotZ() + pose.rightArmRotZ;
 			}
 			if (leftArm != null) {
 				leftArm.xRot = leftArm.getInitRotX() + pose.leftArmRotX;
-				leftArm.yRot = leftArm.getInitRotY() + pose.leftArmRotY;
+				leftArm.yRot = leftArm.getInitRotY() + leftYaw;
 				leftArm.zRot = leftArm.getInitRotZ() + pose.leftArmRotZ;
 			}
 			if (body != null) {
@@ -98,18 +85,30 @@ public final class MaidBoneAnimHelper {
 		// 挥拍/发球期间同样基于初始静态角权威覆盖，彻底屏蔽原版 walk/attackTime 摆臂冲突
 		if (rightArm != null) {
 			rightArm.xRot = rightArm.getInitRotX() + pose.rightArmRotX + 0.45F * pose.rightForeArmRotX;
-			rightArm.yRot = rightArm.getInitRotY() + pose.rightArmRotY;
+			rightArm.yRot = rightArm.getInitRotY() + rightYaw;
 			rightArm.zRot = rightArm.getInitRotZ() + pose.rightArmRotZ;
 		}
 		if (leftArm != null) {
 			leftArm.xRot = leftArm.getInitRotX() + pose.leftArmRotX + 0.35F * pose.leftForeArmRotX;
-			leftArm.yRot = leftArm.getInitRotY() + pose.leftArmRotY;
+			leftArm.yRot = leftArm.getInitRotY() + leftYaw;
 			leftArm.zRot = leftArm.getInitRotZ() + pose.leftArmRotZ;
 		}
 		if (body != null) {
 			body.xRot += pose.bodyRotX;
 			body.yRot += pose.bodyRotY;
 			body.zRot += pose.bodyRotZ;
+		}
+		if (held != null && rightArm != null && leftArm != null && rightArm.getParent() == leftArm.getParent()) {
+			V right = new V(-rightArm.x, -rightArm.y, -rightArm.z).scale(1.0 / 16);
+			V left = new V(-leftArm.x, -leftArm.y, -leftArm.z).scale(1.0 / 16);
+			V r = MaidBatRenderer.palmOffset(model,true);
+			V l = MaidBatRenderer.palmOffset(model,false);
+			V[] arms = held.arms(right,left,r.length(),l.length(),barrel(held,pose,isBedrockDescendant(rightArm,body)));
+			if (arms != null) {
+				Vector3f ra = rotation(r,arms[0]), la = rotation(l,arms[1]);
+				rightArm.setRotation(ra.x,ra.y,ra.z);
+				leftArm.setRotation(la.x,la.y,la.z);
+			}
 		}
 		if (pose.hasHeadOverride && head != null) {
 			boolean headChildOfBody = isBedrockDescendant(head, body);
@@ -120,114 +119,134 @@ public final class MaidBoneAnimHelper {
 		}
 	}
 
-	private static void seatMiniFox(AnimatedGeoModel model, LivingEntity entity) {
-        if (!(entity instanceof EntityMaid) || !MaidSeatHeight.atTable((EntityMaid) entity)) return;
-        EntityMaid maid = (EntityMaid) entity;
-        if (!"geckolib:winefox_mini".equals(maid.getModelId())) return;
-        Map<String, AnimatedGeoBone> bones = model.bones();
-        AnimatedGeoBone root = bones.get("Root"), legs = bones.get("Leg");
-        AnimatedGeoBone left = bones.get("LeftLeg"), right = bones.get("RightLeg");
-        if (root == null || legs == null || left == null || right == null) return;
-        root.setPositionY((float) SeatGeometry.miniRootPixels(MaidSeatHeight.scale(maid)));
-        legs.setPosition(0, 0, 0);
-        legs.setRotation(0, 0, 0);
-        left.setRotation((float) Math.PI / 2, 0, 0);
-        right.setRotation((float) Math.PI / 2, 0, 0);
-        AnimatedGeoBone tail = bones.get("MTail");
-        if (tail != null) tail.setRotationX(-0.85F);
-    }
+	private static V barrel(MaidBatPose bat, EntityAnimCache.BonePose pose, boolean child) {
+		if (!child) return bat.axis;
+		Vector3f v = vector(bat.axis);
+		new Quaternionf().rotationZYX(pose.bodyRotZ,pose.bodyRotY,pose.bodyRotX).transformInverse(v);
+		return new V(v.x,v.y,v.z);
+	}
 
-    public static void applyToGecko(AnimatedGeoModel model, LivingEntity entity) {
-		if (model == null || entity == null) {
-			return;
+	private static Vector3f vector(V v) {
+		return new Vector3f((float)v.x,(float)v.y,(float)v.z);
+	}
+
+	private static Vector3f rotation(V from, V to) {
+		return new Quaternionf().rotationTo(vector(from),vector(to)).getEulerAnglesZYX(new Vector3f());
+	}
+
+	/** Restore the exact animation after matrix extraction, even when the maid skips her next animation tick. */
+	public static final class BoneChanges implements AutoCloseable {
+		private final Map<Vector3f, Vector3f> original = new IdentityHashMap<>();
+
+		private Vector3f edit(Vector3f value) {
+			original.computeIfAbsent(value, Vector3f::new);
+			return value;
 		}
-		seatMiniFox(model, entity);
-		MaidBatPose held = MaidBatRenderer.pose(entity);
+
+		private Vector3f rotation(AnimatedGeoBone bone) {
+			return edit(bone.getRotation());
+		}
+
+		@Override
+		public void close() {
+			original.forEach((target, saved) -> target.set(saved));
+		}
+	}
+
+	private static void seatMiniFox(AnimatedGeoModel model, float seat, BoneChanges changes) {
+		if (Float.isNaN(seat)) return;
+		AnimatedGeoBone root = firstGeo(model, "Root"), legs = firstGeo(model, "Leg");
+		AnimatedGeoBone left = firstGeo(model, "LeftLeg"), right = firstGeo(model, "RightLeg");
+		if (root == null || legs == null || left == null || right == null) return;
+		changes.edit(root.getPosition()).y = seat;
+		changes.edit(legs.getPosition()).zero();
+		changes.rotation(legs).zero();
+		changes.rotation(left).set((float) Math.PI / 2, 0, 0);
+		changes.rotation(right).set((float) Math.PI / 2, 0, 0);
+		AnimatedGeoBone tail = firstGeo(model, "MTail");
+		if (tail != null) changes.rotation(tail).x = -0.85F;
+	}
+
+	public static void applyToGecko(AnimatedGeoModel model, MaidSportsFrame frame, BoneChanges changes) {
+		seatMiniFox(model, frame.seat, changes);
+		AnimatedGeoBone right = firstGeo(model, "RightArm", "armRight", "rightArm", "RightUpperArm");
+		AnimatedGeoBone left = firstGeo(model, "LeftArm", "armLeft", "leftArm", "LeftUpperArm");
+		MaidBatPose held = frame.bat;
+		if (held != null) {
+			if (!frame.carryLeft) resetGrip(model,changes,right,"RightForeArm","RightHand","RightHandLocator");
+			if (!held.carrying || frame.carryLeft) resetGrip(model,changes,left,"LeftForeArm","LeftHand","LeftHandLocator");
+		}
 		if (held != null && held.carrying) {
-			AnimatedGeoBone arm = model.rightArm();
-			if (arm != null) arm.setRotation(arm.getInitialSnapshot().rotationValueX-held.pitch,
-					arm.getInitialSnapshot().rotationValueY-held.rightYaw,arm.getInitialSnapshot().rotationValueZ);
+			AnimatedGeoBone arm = frame.carryLeft ? left : right;
+			if (arm != null) changes.rotation(arm).set(arm.getInitialRotation()).add(-held.pitch, frame.carryLeft ? held.rightYaw : -held.rightYaw, 0);
 			return;
 		}
-		EntityAnimCache.BonePose pose = MaidBaseballAnimation.sample(entity);
-		boolean batting = pose != null && pose.hasHeadOverride;
-		if (pose == null) pose = io.github.hiroaaaa.ballsports.whacamole.client.WhacAMoleClientAnimator.sampleMaid(entity);
-		if (pose == null) pose = BilliardsClientAnimator.sampleMaid(entity);
-		if (pose == null) pose = io.github.hiroaaaa.ballsports.card.client.AirClient.pose(entity);
-		if (pose == null) pose = XiangqiClientAnimator.sampleMaid(entity);
-		if (pose == null) pose = EntityAnimCache.sample(entity.getId());
-		if (pose == null) {
-			return;
+		EntityAnimCache.BonePose pose = frame.pose;
+		if (pose == null) return;
+		AnimatedGeoBone rightFore = firstGeo(model, "RightForeArm", "armRightFore", "RightHand");
+		AnimatedGeoBone leftFore = firstGeo(model, "LeftForeArm", "armLeftFore", "LeftHand");
+		if (frame.lift > 0) {
+			AnimatedGeoBone leg = frame.throwsLeft ? firstGeo(model, "RightLeg", "legRight", "rightLeg", "RightThigh")
+					: firstGeo(model, "LeftLeg", "legLeft", "leftLeg", "LeftThigh");
+			if (leg != null) changes.rotation(leg).x = leg.getInitialRotation().x + frame.lift;
 		}
-		Map<String, AnimatedGeoBone> bones = model.bones();
-		AnimatedGeoBone rightArm = firstGeo(bones, "RightArm", "armRight");
-		if (rightArm == null) {
-			rightArm = model.rightArm();
-		}
-		AnimatedGeoBone rightFore = firstGeo(bones, "RightForeArm", "armRightFore", "RightHand");
-		AnimatedGeoBone leftArm = firstGeo(bones, "LeftArm", "armLeft");
-		if (leftArm == null) {
-			leftArm = model.leftArm();
-		}
-		AnimatedGeoBone leftFore = firstGeo(bones, "LeftForeArm", "armLeftFore", "LeftHand");
-		float lift = MaidBaseballAnimation.leg(entity);
-		if (lift > 0) {
-			AnimatedGeoBone leg = firstGeo(bones, "LeftLeg", "legLeft", "leftLeg", "LeftThigh");
-			if (leg != null) leg.setRotationX(leg.getInitialSnapshot().rotationValueX + lift);
-		}
-		AnimatedGeoBone body = firstGeo(bones, "UpperBody", "UpBody", "AllBody", "body", "Body");
-		if (batting) {
-			// TLM's held-item layers traverse these exact arm chains.
-			if (model.rightArm() != null) rightArm = model.rightArm();
-			if (model.leftArm() != null) leftArm = model.leftArm();
-			if (isGeoDescendant(body, rightArm)) pose.rightArmRotY -= pose.bodyRotY;
-			if (isGeoDescendant(body, leftArm)) pose.leftArmRotY -= pose.bodyRotY;
-			if (body != null) body.setRotation(body.getInitialSnapshot().rotationValueX,
-					body.getInitialSnapshot().rotationValueY, body.getInitialSnapshot().rotationValueZ);
-		}
-		AnimatedGeoBone head = model.head();
-		if (head == null) {
-			head = firstGeo(bones, "Head", "head");
+		AnimatedGeoBone body = firstGeo(model, "UpperBody", "UpBody", "AllBody", "body", "Body");
+		float rightYaw = pose.rightArmRotY, leftYaw = pose.leftArmRotY;
+		if (pose.hasHeadOverride) {
+			if (isGeoDescendant(body, right)) rightYaw -= pose.bodyRotY;
+			if (isGeoDescendant(body, left)) leftYaw -= pose.bodyRotY;
+			if (body != null) changes.rotation(body).set(body.getInitialRotation());
 		}
 
-		// 权威写入 initialSnapshot + pose，彻底不被 GeckoLib idle / swing_hand 动画控制器覆盖或抵消
-		// 注意：TLM GeckoLib 的 RawBoneKeyFrame 与 GeoBuilder 对 X/Y 轴旋转取反、Z 轴保持不变（对应 LivingEntityRenderer scale(-1,-1,1)），
-		// 因此将 Bedrock 规范角（-X 前抬，+Y 右转，+Z 右臂外展）映射至 GeoBone 须对 pose.rotX 与 pose.rotY 取反、pose.rotZ 保持正号。
-		if (rightArm != null) {
-			float initX = rightArm.getInitialSnapshot().rotationValueX;
-			float initY = rightArm.getInitialSnapshot().rotationValueY;
-			float initZ = rightArm.getInitialSnapshot().rotationValueZ;
-			float extraPitch = (!pose.celebrateActive && rightFore == null) ? (0.45F * pose.rightForeArmRotX) : 0.0F;
-			rightArm.setRotation(
-					initX - (pose.rightArmRotX + extraPitch),
-					initY - pose.rightArmRotY,
-					initZ + pose.rightArmRotZ);
+		// Gecko uses the opposite X/Y rotation signs. Models without elbows fold part of the pitch into the shoulder.
+		if (right != null) {
+			float pitch = pose.rightArmRotX;
+			if (!pose.celebrateActive && rightFore == null) pitch += 0.45F * pose.rightForeArmRotX;
+			changes.rotation(right).set(right.getInitialRotation()).add(-pitch, -rightYaw, pose.rightArmRotZ);
 		}
-		if (rightFore != null) {
-			rightFore.setRotationX(rightFore.getInitialSnapshot().rotationValueX - pose.rightForeArmRotX);
+		if (rightFore != null) changes.rotation(rightFore).x = rightFore.getInitialRotation().x - pose.rightForeArmRotX;
+		if (left != null) {
+			float pitch = pose.leftArmRotX;
+			if (!pose.celebrateActive && leftFore == null) pitch += 0.35F * pose.leftForeArmRotX;
+			changes.rotation(left).set(left.getInitialRotation()).add(-pitch, -leftYaw, pose.leftArmRotZ);
 		}
-		if (leftArm != null) {
-			float initX = leftArm.getInitialSnapshot().rotationValueX;
-			float initY = leftArm.getInitialSnapshot().rotationValueY;
-			float initZ = leftArm.getInitialSnapshot().rotationValueZ;
-			float extraLeft = (!pose.celebrateActive && leftFore == null) ? (0.35F * pose.leftForeArmRotX) : 0.0F;
-			leftArm.setRotation(
-					initX - (pose.leftArmRotX + extraLeft),
-					initY - pose.leftArmRotY,
-					initZ + pose.leftArmRotZ);
+		if (leftFore != null) changes.rotation(leftFore).x = leftFore.getInitialRotation().x - pose.leftForeArmRotX;
+		if (body != null) changes.rotation(body).add(-pose.bodyRotX, -pose.bodyRotY, pose.bodyRotZ);
+		if (held != null && right != null && left != null) {
+			AnimatedGeoBone rh = firstGeo(model,"RightHandLocator","RightHand");
+			AnimatedGeoBone lh = firstGeo(model,"LeftHandLocator","LeftHand");
+			if (isGeoDescendant(right,rh) && isGeoDescendant(left,lh)) {
+				V rs = pivot(right), ls = pivot(left);
+				V r = pivot(rh).add(rs.scale(-1)), l = pivot(lh).add(ls.scale(-1));
+				V[] arms = held.arms(rs,ls,r.length(),l.length(),barrel(held,pose,isGeoDescendant(body,right)));
+				if (arms != null) {
+					changes.rotation(right).set(rotation(r,arms[0])).mul(-1,-1,1);
+					changes.rotation(left).set(rotation(l,arms[1])).mul(-1,-1,1);
+				}
+			}
 		}
-		if (leftFore != null) {
-			leftFore.setRotationX(leftFore.getInitialSnapshot().rotationValueX - pose.leftForeArmRotX);
+		if (pose.hasHeadOverride) {
+			AnimatedGeoBone head = firstGeo(model, "Head", "head");
+			if (head == null) return;
+			boolean child = isGeoDescendant(body, head);
+			Vector3f rotation = changes.rotation(head);
+			rotation.x = head.getInitialRotation().x - pose.headWorldRotX + (child ? pose.bodyRotX : 0);
+			rotation.y = head.getInitialRotation().y - pose.headWorldRotY + (child ? pose.bodyRotY : 0);
 		}
-		if (body != null) {
-			body.addRotation(-pose.bodyRotX, -pose.bodyRotY, pose.bodyRotZ);
-		}
-		if (pose.hasHeadOverride && head != null) {
-			boolean headChildOfBody = isGeoDescendant(body, head);
-			float rx = headChildOfBody ? (pose.headWorldRotX - pose.bodyRotX) : pose.headWorldRotX;
-			float ry = headChildOfBody ? (pose.headWorldRotY - pose.bodyRotY) : pose.headWorldRotY;
-			head.setRotationX(head.getInitialSnapshot().rotationValueX - rx);
-			head.setRotationY(head.getInitialSnapshot().rotationValueY - ry);
+	}
+
+	private static V pivot(AnimatedGeoBone bone) {
+		Vector3f point = bone.getPivot();
+		return new V(point.x,point.y,-point.z).scale(1.0 / 16);
+	}
+
+	private static void resetGrip(AnimatedGeoModel model, BoneChanges changes, AnimatedGeoBone arm, String... names) {
+		for (String name : names) {
+			AnimatedGeoBone bone = model.boneMap().get(StringPool.getName(name));
+			if (isGeoDescendant(arm, bone)) {
+				changes.rotation(bone).zero();
+				changes.edit(bone.getPosition()).zero();
+			}
 		}
 	}
 
@@ -247,18 +266,9 @@ public final class MaidBoneAnimHelper {
 	}
 
 	private static boolean isGeoDescendant(AnimatedGeoBone parent, AnimatedGeoBone target) {
-		if (parent == null || target == null) {
-			return false;
-		}
-		if (parent == target) {
-			return true;
-		}
-		for (AnimatedGeoBone child : parent.children()) {
-			if (child == target || isGeoDescendant(child, target)) {
-				return true;
-			}
-		}
-		return false;
+		if (parent == null || target == null) return false;
+		int offset = target.geoBone().traverseOrder() - parent.geoBone().traverseOrder();
+		return offset > 0 && offset <= parent.geoBone().subTreeSize();
 	}
 
 	private static BedrockPart firstBedrock(HashMap<String, BedrockPart> map, String... names) {
@@ -274,15 +284,10 @@ public final class MaidBoneAnimHelper {
 		return null;
 	}
 
-	private static AnimatedGeoBone firstGeo(Map<String, AnimatedGeoBone> map, String... names) {
-		if (map == null) {
-			return null;
-		}
-		for (int i = 0; i < names.length; i++) {
-			AnimatedGeoBone b = map.get(names[i]);
-			if (b != null) {
-				return b;
-			}
+	private static AnimatedGeoBone firstGeo(AnimatedGeoModel model, String... names) {
+		for (String name : names) {
+			AnimatedGeoBone bone = model.boneMap().get(StringPool.getName(name));
+			if (bone != null) return bone;
 		}
 		return null;
 	}

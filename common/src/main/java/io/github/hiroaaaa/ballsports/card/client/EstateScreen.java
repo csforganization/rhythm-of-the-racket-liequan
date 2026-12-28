@@ -3,19 +3,20 @@ package io.github.hiroaaaa.ballsports.card.client;
 import io.github.hiroaaaa.ballsports.card.CardTableBlockEntity;
 import io.github.hiroaaaa.ballsports.card.Monopoly;
 import io.github.hiroaaaa.ballsports.card.BoardIcon;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.widget.ButtonWidget;
-import net.minecraft.text.Text;
+import io.github.hiroaaaa.ballsports.core.client.GameHudFocus;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.network.chat.Component;
 import static io.github.hiroaaaa.ballsports.card.Monopoly.*;
 
-final class EstateScreen extends Screen {
+public final class EstateScreen extends Screen {
     private final CardTableBlockEntity table;
     private final Monopoly g;
     private int index,page;
     private int[] funding;
-    private static Text text(String key,Object... args) { return Text.translatable("mono.ballsports."+key,args); }
+    private static Component text(String key,Object... args) { return Component.translatable("mono.ballsports."+key,args); }
     EstateScreen(CardTableBlockEntity t,int hover) {
         super(text("manage"));
         table=t;
@@ -29,12 +30,12 @@ final class EstateScreen extends Screen {
             if (g.owner[index]==g.turn) break;
         }
     }
-    private void button(int x,int y,int w,Text label,int code,boolean enabled) {
-        addDrawableChild(ButtonWidget.builder(label,b->{
-            if (code==-3) { page=page+6>=funding.length?0:page+6; clearAndInit(); }
-            else if (code<0) { cycle(code==-1?-1:1); clearAndInit(); }
-            else { AirClient.send(table,code); close(); }
-        }).dimensions(x,y,w,17).build()).active=enabled;
+    private void button(int x,int y,int w,Component label,int code,boolean enabled) {
+        addRenderableWidget(Button.builder(label,b->{
+            if (code==-3) { page=page+6>=funding.length?0:page+6; rebuildWidgets(); }
+            else if (code<0) { cycle(code==-1?-1:1); rebuildWidgets(); }
+            else { AirClient.send(table,code); onClose(); }
+        }).bounds(x,y,w,17).build()).active=enabled;
     }
     @Override protected void init() {
         int y=height-22,i=g.pos[g.turn];
@@ -43,9 +44,9 @@ final class EstateScreen extends Screen {
             for (int j=0;j<6 && page+j<funding.length;j++) {
                 int op=funding[page+j],tile=op&31;
                 int value=op>=LOAN?g.price(tile)/2:g.cost(tile)/2;
-                button(24,26+j*18,134,Text.literal(text("tile"+tile).getString()+" +"+value),op,true);
+                button(24,26+j*18,134,Component.literal(text("tile"+tile).getString()+" +"+value),op,true);
             }
-            if (funding.length>6) button(5,135,145,Text.literal("… "+(page/6+1)+"/"+((funding.length+5)/6)), -3,true);
+            if (funding.length>6) button(5,135,145,Component.literal("… "+(page/6+1)+"/"+((funding.length+5)/6)), -3,true);
             return;
         }
         if (g.phase==BUY) {
@@ -59,8 +60,8 @@ final class EstateScreen extends Screen {
             }
         }
         if (g.owner[index]!=g.turn) return;
-        button(5,20,22,Text.literal("<"),-1,true);
-        button(116,20,22,Text.literal(">"),-2,true);
+        button(5,20,22,Component.literal("<"),-1,true);
+        button(116,20,22,Component.literal(">"),-2,true);
         int[] ops={BUILD,SELL,LOAN,REDEEM};
         for (int j=0;j<4;j++) {
             int op=ops[j],value=j==0?g.cost(index):j==1?g.cost(index)/2:j==2?g.price(index)/2:g.price(index)*55/100;
@@ -68,16 +69,19 @@ final class EstateScreen extends Screen {
         }
     }
     @Override public void tick() {
-        if (AirClient.seated(client)!=table || table.mono!=g || !g.active() || g.duration()!=0) close();
+        if (AirClient.seated(minecraft)!=table || table.mono!=g || !g.active() || g.duration()!=0) onClose();
     }
-    @Override public boolean shouldPause() { return false; }
-    @Override public void renderBackground(DrawContext c,int x,int y,float delta) {}
-    @Override public void render(DrawContext c,int x,int y,float delta) {
+    @Override public boolean isPauseScreen() { return false; }
+    @Override public boolean keyPressed(net.minecraft.client.input.KeyEvent event) {
+        return GameHudFocus.openTableChat(minecraft, event) || super.keyPressed(event);
+    }
+    @Override public void extractBackground(GuiGraphicsExtractor c,int x,int y,float delta) {}
+    @Override public void extractRenderState(GuiGraphicsExtractor c,int x,int y,float delta) {
         if (funding!=null) c.fill(2,4,161,155,0xdf101d32);
         else if (g.owner[index]==g.turn) c.fill(2,16,159,113,0xdf101d32);
-        super.render(c,x,y,delta);
+        super.extractRenderState(c,x,y,delta);
         if (funding!=null) {
-            c.drawTextWithShadow(textRenderer,Text.translatable("board.ballsports.short",g.owed-g.cash[g.turn]),5,9,0xff8050);
+            c.text(font,Component.translatable("board.ballsports.short",g.owed-g.cash[g.turn]),5,9,0xFFff8050);
             for (int j=0;j<6 && page+j<funding.length;j++)
                 TableHud.icon(c,funding[page+j]>=LOAN?BoardIcon.LOCK:g.houses[funding[page+j]&31]==5?BoardIcon.HOTEL:BoardIcon.HOUSE,5,26+j*18);
             return;
@@ -88,10 +92,10 @@ final class EstateScreen extends Screen {
             BoardIcon[] icons={g.houses[index]==4?BoardIcon.HOTEL:BoardIcon.HOUSE,BoardIcon.COIN,BoardIcon.LOCK,BoardIcon.PASS};
             for (int j=0;j<4;j++) TableHud.icon(c,icons[j],140,39+18*j);
         }
-        if (g.owner[index]==g.turn) c.drawCenteredTextWithShadow(textRenderer,text("tile"+index),71,24,0xffdfa0);
-        c.drawTextWithShadow(textRenderer,status(g),5,height-36,0xffffff);
+        if (g.owner[index]==g.turn) c.centeredText(font,text("tile"+index),71,24,0xFFffdfa0);
+        c.text(font,status(g),5,height-36,0xFFffffff);
     }
-    static Text status(Monopoly g) {
+    static Component status(Monopoly g) {
         return text("phase"+g.phase,g.turn+1,g.cash[g.turn],g.owed,text("tile"+g.pos[g.turn]),g.d1,g.d2);
     }
 }

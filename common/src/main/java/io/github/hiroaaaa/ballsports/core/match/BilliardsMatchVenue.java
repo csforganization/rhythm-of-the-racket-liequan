@@ -1,7 +1,7 @@
 package io.github.hiroaaaa.ballsports.core.match;
 
-import net.minecraft.text.Text;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.core.BlockPos;
 
 import java.util.UUID;
 
@@ -16,5 +16,5 @@ public interface BilliardsMatchVenue {
 
 	void releaseSeries(BlockPos boardPos, UUID session);
 
-	Text activeShooterText();
+	Component activeShooterText();
 }

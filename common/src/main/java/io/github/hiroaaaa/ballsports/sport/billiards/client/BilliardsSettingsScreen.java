@@ -1,6 +1,9 @@
 package io.github.hiroaaaa.ballsports.sport.billiards.client;
 
+import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
+import io.github.hiroaaaa.ballsports.core.match.ParticipantNames;
 import io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings;
+import io.github.hiroaaaa.ballsports.core.config.BallSportsServerConfig;
 import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlockEntity;
 import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableCoords;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.ai.BilliardsMaidStateLogic;
@@ -8,14 +11,14 @@ import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.BilliardsGameMod
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.BilliardsMatchFormat;
 import io.github.hiroaaaa.ballsports.sport.billiards.network.BilliardsMaidBridge;
 import io.github.hiroaaaa.ballsports.sport.billiards.network.BilliardsNetwork;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.widget.ButtonWidget;
-import net.minecraft.text.OrderedText;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.network.chat.Component;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -77,6 +80,7 @@ public class BilliardsSettingsScreen extends Screen {
 	}
 
 	private final Screen parent;
+	private final boolean maids = BallSportsServices.hasMaidMod();
 	private BlockPos targetTablePos;
 	private boolean snookerTable;
 	private BilliardsGameMode gameMode = BilliardsGameMode.EIGHT_BALL;
@@ -101,18 +105,19 @@ public class BilliardsSettingsScreen extends Screen {
 	private int cardTop;
 	private int cardBottom;
 
-	private ButtonWidget aimGuideToggleBtn;
-	private ButtonWidget gameModeBtn;
-	private ButtonWidget practiceBtn;
-	private ButtonWidget shotClockBtn;
-	private ButtonWidget matchFormatBtn;
-	private ButtonWidget maidDifficultyBtn;
-	private ButtonWidget globalDifficultyBtn;
-	private final ButtonWidget[] seatBindBtns = new ButtonWidget[4];
-	private final ButtonWidget[] seatClearBtns = new ButtonWidget[4];
+	private Button aimGuideToggleBtn;
+	private Button gameModeBtn;
+	private Button practiceBtn;
+	private Button shotClockBtn;
+	private Button matchFormatBtn;
+	private Button maidDifficultyBtn;
+	private Button globalDifficultyBtn;
+	private final Button[] seatBindBtns = new Button[4];
+	private final Button[] seatClearBtns = new Button[4];
 
 	public BilliardsSettingsScreen(Screen parent) {
-		super(Text.translatable("gui.ballsports.settings.sport_title.billiards"));
+		super(Component.translatable(BallSportsServices.hasMaidMod()
+				? "gui.ballsports.settings.sport_title.billiards" : "gui.ballsports.settings.sport_entry.billiards"));
 		this.parent = parent;
 		this.maidDifficulty = BallSportsClientSettings.getBilliardsMaidDifficulty();
 		for (int i = 0; i < 4; i++) {
@@ -136,8 +141,24 @@ public class BilliardsSettingsScreen extends Screen {
 			return;
 		}
 		copyFromSnapshot(snapshot);
-		if (this.client != null) {
-			this.clearAndInit();
+		if (this.minecraft != null) {
+			this.rebuildWidgets();
+		}
+	}
+
+	public void refreshGlobalDifficulty(int value) {
+		if (!canEditGlobal || !BallSportsServerConfig.canClientViewServerConfig()) return;
+		this.globalDifficulty = value;
+		refreshLabels();
+	}
+
+	public void refreshConfigAccess(boolean allowed) {
+		if (allowed && this.targetTablePos != null) {
+			BilliardsNetwork.sendRequestSettings(this.targetTablePos);
+		} else {
+			this.canEditGlobal = false;
+			this.globalDifficulty = -1;
+			refreshLabels();
 		}
 	}
 
@@ -148,8 +169,8 @@ public class BilliardsSettingsScreen extends Screen {
 		this.gameMode = snapshot.gameMode;
 		this.matchFormat = snapshot.matchFormat;
 		this.maidDifficulty = snapshot.maidDifficulty;
-		this.globalDifficulty = snapshot.globalDifficulty;
-		this.canEditGlobal = snapshot.canEditGlobal;
+		this.canEditGlobal = snapshot.canEditGlobal && BallSportsServerConfig.canClientViewServerConfig();
+		this.globalDifficulty = this.canEditGlobal ? snapshot.globalDifficulty : -1;
 		this.seriesLocked = snapshot.seriesLocked;
 		this.practice = snapshot.practice;
 		this.shotClockSeconds = snapshot.shotClockSeconds;
@@ -163,11 +184,11 @@ public class BilliardsSettingsScreen extends Screen {
 
 	@Override
 	protected void init() {
-		if (this.targetTablePos == null && this.client != null && this.client.world != null && this.client.player != null) {
+		if (this.targetTablePos == null && this.minecraft != null && this.minecraft.level != null && this.minecraft.player != null) {
 			BilliardsTableBlockEntity nearby = BilliardsTableCoords.findNearestTable(
-					this.client.world, this.client.player.getPos(), 9.0);
+					this.minecraft.level, this.minecraft.player.position(), 9.0);
 			if (nearby != null) {
-				this.targetTablePos = nearby.getPos();
+				this.targetTablePos = nearby.getBlockPos();
 				this.snookerTable = nearby.isSnookerTable();
 				this.gameMode = nearby.getGameMode();
 				this.practice = nearby.isPractice();
@@ -182,74 +203,74 @@ public class BilliardsSettingsScreen extends Screen {
 			}
 		}
 		if (!this.snapshotReceived && !this.snapshotRequested && this.targetTablePos != null
-				&& this.client != null && this.client.getNetworkHandler() != null) {
+				&& this.minecraft != null && this.minecraft.getConnection() != null) {
 			this.snapshotRequested = true;
 			BilliardsNetwork.sendRequestSettings(this.targetTablePos);
 		}
 
 		this.panelW = Math.min(376, Math.max(296, this.width - 16));
-		this.panelH = Math.min(286, Math.max(230, this.height - 10));
+		this.panelH = maids || hasBindings() ? Math.min(286, Math.max(230, this.height - 10)) : 178;
 		this.panelLeft = (this.width - this.panelW) / 2;
 		this.panelTop = Math.max(5, (this.height - this.panelH) / 2);
 		this.cardTop = this.panelTop + 30;
 		this.cardBottom = this.panelTop + this.panelH - 28;
 
-		int btnX = this.panelLeft + this.panelW - 118;
-		int btnW = 98;
-		this.aimGuideToggleBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> {
+		int btnW = Math.min(158, this.panelW - 199);
+		int btnX = this.panelLeft + this.panelW - 20 - btnW;
+		this.aimGuideToggleBtn = this.addRenderableWidget(Button.builder(Component.empty(), b -> {
 			BallSportsClientSettings.toggleBilliardsAimGuideEnabled();
 			refreshLabels();
-		}).dimensions(btnX, this.cardTop + 6, btnW, 18).build());
+		}).bounds(btnX, this.cardTop + 6, btnW, 18).build());
 
-		this.gameModeBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> {
+		this.gameModeBtn = this.addRenderableWidget(Button.builder(Component.empty(), b -> {
 			if (this.targetTablePos != null) {
 				BilliardsGameMode next = this.practice ? BilliardsGameMode.byId((this.gameMode.id + 1) % BilliardsGameMode.values().length)
 						: this.gameMode.nextStandardMode();
 				this.gameMode = next;
-				MinecraftClient mc = this.client;
-				if (mc != null && mc.getNetworkHandler() != null) {
+				Minecraft mc = this.minecraft;
+				if (mc != null && mc.getConnection() != null) {
 					BilliardsNetwork.sendTableMode(this.targetTablePos, next.id);
 				}
 				refreshLabels();
 			}
-		}).dimensions(btnX, this.cardTop + 26, btnW, 18).build());
+		}).bounds(btnX, this.cardTop + 26, btnW, 18).build());
 
-		this.matchFormatBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> {
+		this.matchFormatBtn = this.addRenderableWidget(Button.builder(Component.empty(), b -> {
 			if (this.targetTablePos != null) {
 				BilliardsMatchFormat next = this.matchFormat.toggle();
 				this.matchFormat = next;
-				MinecraftClient mc = this.client;
-				if (mc != null && mc.getNetworkHandler() != null) {
+				Minecraft mc = this.minecraft;
+				if (mc != null && mc.getConnection() != null) {
 					BilliardsNetwork.sendTableFormat(this.targetTablePos, next.id);
 				}
-				this.clearAndInit();
+				this.rebuildWidgets();
 			}
-		}).dimensions(btnX, this.cardTop + 46, btnW, 18).build());
+		}).bounds(btnX, this.cardTop + 46, btnW, 18).build());
 
-		this.maidDifficultyBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> {
+		this.maidDifficultyBtn = this.addRenderableWidget(Button.builder(Component.empty(), b -> {
 			this.maidDifficulty = BilliardsMaidStateLogic.nextTableDifficulty(this.maidDifficulty);
 
-			MinecraftClient mc = this.client;
-			if (this.targetTablePos != null && mc != null && mc.getNetworkHandler() != null) {
+			Minecraft mc = this.minecraft;
+			if (this.targetTablePos != null && mc != null && mc.getConnection() != null) {
 				BilliardsNetwork.sendTableSettings(this.targetTablePos, this.maidDifficulty);
 			}
 			refreshLabels();
-		}).dimensions(btnX, this.cardTop + 66, (btnW - 4) / 2, 18).build());
-		this.globalDifficultyBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> {
+		}).bounds(btnX, this.cardTop + 66, (btnW - 4) / 2, 18).build());
+		this.globalDifficultyBtn = this.addRenderableWidget(Button.builder(Component.empty(), b -> {
 			if (this.canEditGlobal && this.targetTablePos != null) {
 				this.globalDifficulty = BilliardsMaidStateLogic.nextMaidDifficulty(this.globalDifficulty);
 				BilliardsNetwork.sendGlobalDifficulty(this.targetTablePos, this.globalDifficulty);
 				refreshLabels();
 			}
-		}).dimensions(btnX + (btnW + 4) / 2, this.cardTop + 66, (btnW - 4) / 2, 18).build());
+		}).bounds(btnX + (btnW + 4) / 2, this.cardTop + 66, (btnW - 4) / 2, 18).build());
 
-		this.practiceBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> {
+		this.practiceBtn = this.addRenderableWidget(Button.builder(Component.empty(), b -> {
 			BilliardsNetwork.sendTablePlaySetting(this.targetTablePos, BilliardsNetwork.OP_PRACTICE, this.practice ? 0 : 1);
-		}).dimensions(btnX, this.cardTop + 86, btnW, 18).build());
-		this.shotClockBtn = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> {
+		}).bounds(btnX, rowTop(4), btnW, 18).build());
+		this.shotClockBtn = this.addRenderableWidget(Button.builder(Component.empty(), b -> {
 			int next = this.shotClockSeconds >= 60 ? 0 : this.shotClockSeconds + 15;
 			BilliardsNetwork.sendTablePlaySetting(this.targetTablePos, BilliardsNetwork.OP_SHOT_CLOCK, next);
-		}).dimensions(btnX, this.cardTop + 106, btnW, 18).build());
+		}).bounds(btnX, rowTop(5), btnW, 18).build());
 
 		int seatCount = this.matchFormat.seatCount();
 		int colW = (this.panelW - 44) / 2;
@@ -265,17 +286,26 @@ public class BilliardsSettingsScreen extends Screen {
 			int bx = this.panelLeft + 18 + col * (colW + 8);
 			int by = bindTop + row * 22;
 			int clearW = 18;
-			this.seatBindBtns[i] = this.addDrawableChild(ButtonWidget.builder(Text.empty(), b -> cycleSeatBinding(seatIdx))
-					.dimensions(bx, by, colW - clearW - 2, 18).build());
-			this.seatClearBtns[i] = this.addDrawableChild(ButtonWidget.builder(Text.literal("×"), b -> clearSeatBinding(seatIdx))
-					.dimensions(bx + colW - clearW, by, clearW, 18).build());
+			this.seatBindBtns[i] = this.addRenderableWidget(Button.builder(Component.empty(), b -> cycleSeatBinding(seatIdx))
+					.bounds(bx, by, colW - clearW - 2, 18).build());
+			this.seatClearBtns[i] = this.addRenderableWidget(Button.builder(Component.literal("×"), b -> clearSeatBinding(seatIdx))
+					.bounds(bx + colW - clearW, by, clearW, 18).build());
 		}
 
-		this.addDrawableChild(ButtonWidget.builder(Text.translatable("gui.done"), b -> close())
-				.dimensions(this.panelLeft + this.panelW / 2 - 55, this.panelTop + this.panelH - 22, 110, 18)
+		this.addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> onClose())
+				.bounds(this.panelLeft + this.panelW / 2 - 55, this.panelTop + this.panelH - 22, 110, 18)
 				.build());
 
 		refreshLabels();
+	}
+
+	private boolean hasBindings() {
+		for (UUID id : boundUuids) if (id != null) return true;
+		return false;
+	}
+
+	private int rowTop(int row) {
+		return cardTop + 6 + (row - (!maids && row > 3 ? 1 : 0)) * 20;
 	}
 
 	private void cycleSeatBinding(int seatIdx) {
@@ -329,8 +359,8 @@ public class BilliardsSettingsScreen extends Screen {
 	}
 
 	private void sendSeatBindPacket(int seatIdx, UUID uuid, String name) {
-		MinecraftClient mc = this.client;
-		if (this.targetTablePos != null && mc != null && mc.getNetworkHandler() != null) {
+		Minecraft mc = this.minecraft;
+		if (this.targetTablePos != null && mc != null && mc.getConnection() != null) {
 			BilliardsNetwork.sendBindMaid(this.targetTablePos, seatIdx, uuid, name);
 		}
 	}
@@ -350,56 +380,60 @@ public class BilliardsSettingsScreen extends Screen {
 	private void refreshLabels() {
 		boolean enabled = BallSportsClientSettings.isBilliardsAimGuideEnabled();
 		this.aimGuideToggleBtn.setMessage(
-				Text.translatable(enabled ? "hud.ballsports.short.on" : "hud.ballsports.short.off")
-						.formatted(enabled ? Formatting.GREEN : Formatting.RED));
+				Component.translatable(enabled ? "hud.ballsports.short.on" : "hud.ballsports.short.off")
+						.withStyle(enabled ? ChatFormatting.GREEN : ChatFormatting.RED));
 
-		Formatting modeCol = this.gameMode == BilliardsGameMode.SNOOKER
-				? Formatting.DARK_GREEN
-				: (this.gameMode == BilliardsGameMode.NINE_BALL ? Formatting.GOLD : Formatting.AQUA);
-		this.gameModeBtn.setMessage(Text.translatable(this.gameMode.langKey()).formatted(modeCol, Formatting.BOLD));
+		ChatFormatting modeCol = this.gameMode == BilliardsGameMode.SNOOKER
+				? ChatFormatting.DARK_GREEN
+				: (this.gameMode == BilliardsGameMode.NINE_BALL ? ChatFormatting.GOLD : ChatFormatting.AQUA);
+		this.gameModeBtn.setMessage(Component.translatable(this.gameMode.langKey()).withStyle(modeCol, ChatFormatting.BOLD));
 		this.gameModeBtn.active = !this.seriesLocked && (this.practice || !this.snookerTable) && this.targetTablePos != null;
 
-		Formatting fmtCol = this.matchFormat == BilliardsMatchFormat.DOUBLES ? Formatting.LIGHT_PURPLE : Formatting.GREEN;
-		this.matchFormatBtn.setMessage(Text.translatable(this.matchFormat.langKey()).formatted(fmtCol, Formatting.BOLD));
+		ChatFormatting fmtCol = this.matchFormat == BilliardsMatchFormat.DOUBLES ? ChatFormatting.LIGHT_PURPLE : ChatFormatting.GREEN;
+		this.matchFormatBtn.setMessage(Component.translatable(this.matchFormat.langKey()).withStyle(fmtCol, ChatFormatting.BOLD));
 		this.matchFormatBtn.active = !this.practice && !this.seriesLocked && this.targetTablePos != null;
 		this.practiceBtn.active = !this.seriesLocked && this.targetTablePos != null;
-		this.practiceBtn.setMessage(Text.translatable(this.practice ? "hud.ballsports.short.on" : "hud.ballsports.short.off"));
+		this.practiceBtn.setMessage(Component.translatable(this.practice ? "hud.ballsports.short.on" : "hud.ballsports.short.off"));
 		this.shotClockBtn.active = !this.practice && this.targetTablePos != null;
 		this.shotClockBtn.setMessage(this.shotClockSeconds == 0
-				? Text.translatable("gui.ballsports.billiards.clock.auto")
-				: Text.translatable("gui.ballsports.billiards.clock.seconds", this.shotClockSeconds));
+				? Component.translatable("gui.ballsports.billiards.clock.auto")
+				: Component.translatable("gui.ballsports.billiards.clock.seconds", this.shotClockSeconds));
 
-		Formatting diffColor;
+		ChatFormatting diffColor;
 		switch (this.maidDifficulty) {
 			case 0:
-				diffColor = Formatting.GREEN;
+				diffColor = ChatFormatting.GREEN;
 				break;
 			case 2:
-				diffColor = Formatting.GOLD;
+				diffColor = ChatFormatting.GOLD;
 				break;
 			case 3:
-				diffColor = Formatting.RED;
+				diffColor = ChatFormatting.RED;
 				break;
 			case 4:
-				diffColor = Formatting.LIGHT_PURPLE;
+				diffColor = ChatFormatting.LIGHT_PURPLE;
 				break;
 			case 1:
 			default:
-				diffColor = Formatting.AQUA;
+				diffColor = ChatFormatting.AQUA;
 				break;
 		}
 		this.maidDifficultyBtn.setMessage(
-				Text.translatable(this.maidDifficulty < 0 ? "gui.ballsports.billiards.difficulty.inherit"
+				Component.translatable(this.maidDifficulty < 0 ? "gui.ballsports.billiards.difficulty.inherit"
 						: BilliardsMaidStateLogic.maidDifficultyLangKey(this.maidDifficulty))
-						.formatted(diffColor, Formatting.BOLD));
-		this.globalDifficultyBtn.setMessage(Text.translatable("gui.ballsports.billiards.difficulty.global",
-				Text.translatable(BilliardsMaidStateLogic.maidDifficultyLangKey(this.globalDifficulty))));
+						.withStyle(diffColor, ChatFormatting.BOLD));
+		this.globalDifficultyBtn.setMessage(Component.translatable("gui.ballsports.billiards.difficulty.global",
+				Component.translatable(BilliardsMaidStateLogic.maidDifficultyLangKey(this.globalDifficulty))));
+		this.maidDifficultyBtn.visible = maids;
+		this.globalDifficultyBtn.visible = maids && this.canEditGlobal;
+		this.maidDifficultyBtn.setWidth(this.canEditGlobal
+				? this.globalDifficultyBtn.getWidth() : this.aimGuideToggleBtn.getWidth());
 		this.maidDifficultyBtn.active = !this.practice && this.targetTablePos != null;
 		this.globalDifficultyBtn.active = !this.practice && this.canEditGlobal;
 
 		for (int i = 0; i < this.matchFormat.seatCount(); i++) {
-			ButtonWidget bindBtn = this.seatBindBtns[i];
-			ButtonWidget clearBtn = this.seatClearBtns[i];
+			Button bindBtn = this.seatBindBtns[i];
+			Button clearBtn = this.seatClearBtns[i];
 			if (bindBtn == null || clearBtn == null) {
 				continue;
 			}
@@ -407,19 +441,19 @@ public class BilliardsSettingsScreen extends Screen {
 			boolean hasBound = this.boundUuids[i] != null;
 			if (hasBound) {
 				String name = (this.boundNames[i] != null && !this.boundNames[i].isEmpty())
-						? this.boundNames[i]
+						? ParticipantNames.display(this.boundNames[i])
 						: "Maid";
 				if (name.length() > 10) {
 					name = name.substring(0, 9) + "..";
 				}
-				bindBtn.setMessage(Text.literal(prefix + ": ").formatted(Formatting.GOLD)
-						.append(Text.literal(name).formatted(Formatting.WHITE)));
+				bindBtn.setMessage(Component.literal(prefix + ": ").withStyle(ChatFormatting.GOLD)
+						.append(Component.literal(name).withStyle(ChatFormatting.WHITE)));
 			} else {
-				bindBtn.setMessage(Text.literal(prefix + ": ").formatted(Formatting.GRAY)
-						.append(Text.translatable("gui.ballsports.billiards.seat_open").formatted(Formatting.DARK_GRAY)));
+				bindBtn.setMessage(Component.literal(prefix + ": ").withStyle(ChatFormatting.GRAY)
+						.append(Component.translatable("gui.ballsports.billiards.seat_open").withStyle(ChatFormatting.DARK_GRAY)));
 			}
-			bindBtn.visible = !this.practice;
-			clearBtn.visible = !this.practice;
+			bindBtn.visible = !this.practice && (maids || hasBound);
+			clearBtn.visible = bindBtn.visible;
 			bindBtn.active = !this.practice && !this.seriesLocked && this.targetTablePos != null && !this.nearbyMaids.isEmpty();
 			clearBtn.active = !this.practice && !this.seriesLocked && this.targetTablePos != null && hasBound;
 		}
@@ -442,26 +476,27 @@ public class BilliardsSettingsScreen extends Screen {
 	}
 
 	@Override
-	public void close() {
-		if (this.client != null) {
-			this.client.setScreen(this.parent);
+	public void onClose() {
+		if (this.minecraft != null) {
+			this.minecraft.gui.setScreen(this.parent);
 		}
 	}
 
 	@Override
-	public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
-		super.renderBackground(context, mouseX, mouseY, delta);
+	public void extractBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+		super.extractBackground(context, mouseX, mouseY, delta);
 		int left = this.panelLeft;
 		int top = this.panelTop;
 		context.fill(left, top, left + this.panelW, top + this.panelH, 0xEE161922);
-		context.drawBorder(left, top, this.panelW, this.panelH, 0xFF4F5A6E);
+		context.outline(left, top, this.panelW, this.panelH, 0xFF4F5A6E);
 
 		context.fill(left + 12, this.cardTop, left + this.panelW - 12, this.cardBottom, 0xCC11151E);
-		context.drawBorder(left + 12, this.cardTop, this.panelW - 24, this.cardBottom - this.cardTop, 0xFF394254);
+		context.outline(left + 12, this.cardTop, this.panelW - 24, this.cardBottom - this.cardTop, 0xFF394254);
 
 		int[] accents = new int[]{0xFF22C55E, 0xFF38BDF8, 0xFFA855F7, 0xFFF59E0B, 0xFF2DD4BF, 0xFFF97316};
 		for (int r = 0; r < accents.length; r++) {
-			int ry = this.cardTop + 6 + r * 20;
+			if (!maids && r == 3) continue;
+			int ry = rowTop(r);
 			boolean hover = mouseX >= left + 16 && mouseX <= left + this.panelW - 16
 					&& mouseY >= ry - 2 && mouseY <= ry + 20;
 			context.fill(left + 16, ry - 2, left + this.panelW - 16, ry + 20, hover ? 0x552B3548 : 0x331D2432);
@@ -470,11 +505,11 @@ public class BilliardsSettingsScreen extends Screen {
 	}
 
 	@Override
-	public void render(DrawContext context, int mouseX, int mouseY, float delta) {
-		super.render(context, mouseX, mouseY, delta);
+	public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+		super.extractRenderState(context, mouseX, mouseY, delta);
 		int left = this.panelLeft;
 		int top = this.panelTop;
-		context.drawCenteredTextWithShadow(this.textRenderer, this.title, left + this.panelW / 2, top + 9, 0xFFFFFF);
+		context.centeredText(this.font, this.title, left + this.panelW / 2, top + 9, 0xFFFFFFFF);
 
 		String[] labels = new String[]{
 				"gui.ballsports.settings.label.billiards_aim_guide",
@@ -485,28 +520,31 @@ public class BilliardsSettingsScreen extends Screen {
 				"gui.ballsports.billiards.clock"
 		};
 		for (int r = 0; r < labels.length; r++) {
-			int ry = this.cardTop + 6 + r * 20;
+			if (!maids && r == 3) continue;
+			int ry = rowTop(r);
 			boolean inactive = this.practice && (r == 2 || r == 3 || r == 5);
-			context.drawTextWithShadow(this.textRenderer, Text.translatable(labels[r]), left + 24, ry + 5,
+			context.text(this.font, Component.translatable(labels[r]), left + 24, ry + 5,
 					inactive ? 0xFF858B98 : 0xFFE6ECF5);
 		}
 
-		context.drawTextWithShadow(this.textRenderer,
-				(this.practice ? Text.translatable("gui.ballsports.billiards.practice.disabled_options")
-						: Text.translatable("gui.ballsports.settings.billiards.maid_binding_title", this.nearbyMaids.size()))
-						.formatted(Formatting.AQUA),
-				left + 20, this.cardTop + 126, 0xFFFFFF);
+		if (maids || hasBindings()) {
+			context.text(this.font,
+					(this.practice ? Component.translatable("gui.ballsports.billiards.practice.disabled_options")
+							: Component.translatable("gui.ballsports.settings.billiards.maid_binding_title", this.nearbyMaids.size()))
+							.withStyle(ChatFormatting.AQUA),
+					left + 20, this.cardTop + 126, 0xFFFFFFFF);
 
-		int noteY = Math.max(this.cardTop + 184, this.cardBottom - 22);
-		List<OrderedText> lines = this.textRenderer.wrapLines(
-				Text.translatable(this.nearbyMaids.isEmpty()
-						? "gui.ballsports.settings.billiards.maid_binding_empty"
-						: "gui.ballsports.settings.billiards.controls_short").formatted(Formatting.GRAY),
-				this.panelW - 40);
-		for (int i = 0; !this.practice && i < lines.size(); i++) {
-			int ly = noteY + i * 10;
-			if (ly + 9 <= this.cardBottom - 2) {
-				context.drawTextWithShadow(this.textRenderer, lines.get(i), left + 20, ly, 0xFFFFFF);
+			int noteY = Math.max(this.cardTop + 184, this.cardBottom - 22);
+			List<FormattedCharSequence> lines = this.font.split(
+					Component.translatable(this.nearbyMaids.isEmpty()
+							? "gui.ballsports.settings.billiards.maid_binding_empty"
+							: "gui.ballsports.settings.billiards.controls_short").withStyle(ChatFormatting.GRAY),
+					this.panelW - 40);
+			for (int i = 0; !this.practice && i < lines.size(); i++) {
+				int ly = noteY + i * 10;
+				if (ly + 9 <= this.cardBottom - 2) {
+					context.text(this.font, lines.get(i), left + 20, ly, 0xFFFFFFFF);
+				}
 			}
 		}
 
@@ -519,11 +557,12 @@ public class BilliardsSettingsScreen extends Screen {
 				"gui.ballsports.billiards.clock.tip"
 		};
 		for (int r = 0; r < tips.length; r++) {
-			int ry = this.cardTop + 6 + r * 20;
+			if (!maids && r == 3) continue;
+			int ry = rowTop(r);
 			if (mouseX >= left + 16 && mouseX <= left + this.panelW - 16
 					&& mouseY >= ry - 2 && mouseY <= ry + 20) {
-				List<OrderedText> tip = this.textRenderer.wrapLines(Text.translatable(tips[r]), 210);
-				context.drawOrderedTooltip(this.textRenderer, tip, mouseX, mouseY);
+				List<FormattedCharSequence> tip = this.font.split(Component.translatable(tips[r]), 210);
+				context.setTooltipForNextFrame(this.font, tip, mouseX, mouseY);
 				break;
 			}
 		}

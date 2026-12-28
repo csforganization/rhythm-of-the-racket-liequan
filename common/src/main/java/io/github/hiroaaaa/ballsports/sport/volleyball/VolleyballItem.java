@@ -1,25 +1,30 @@
 package io.github.hiroaaaa.ballsports.sport.volleyball;
 
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import io.github.hiroaaaa.ballsports.core.match.MatchBallHelper;
-import net.minecraft.entity.*;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.*;
-import net.minecraft.util.*;
-import net.minecraft.world.World;
+
+import net.minecraft.world.entity.player.Player;
+
+
+import net.minecraft.world.level.Level;
 
 public final class VolleyballItem extends Item {
-    public VolleyballItem() { super(new Settings().maxCount(1)); }
+    public VolleyballItem(Properties properties) { super(properties.stacksTo(1)); }
 
     @Override
-    public TypedActionResult<ItemStack> use(World world, PlayerEntity player, Hand hand) {
-        ItemStack stack = player.getStackInHand(hand);
-        if (!world.isClient && !VolleyballEntity.toss(player,stack))
-            return TypedActionResult.fail(stack);
-        return TypedActionResult.success(stack);
+    public InteractionResult use(Level world, Player player, InteractionHand hand) {
+        ItemStack stack = player.getItemInHand(hand);
+        if (!world.isClientSide() && !VolleyballEntity.toss(player,stack))
+            return InteractionResult.FAIL;
+        return InteractionResult.SUCCESS;
     }
 
     @Override
-    public void inventoryTick(ItemStack stack, World world, Entity entity, int slot, boolean selected) {
-        if (!world.isClient) MatchBallHelper.tickValidateHeldStack(stack,world,entity);
+    public void inventoryTick(ItemStack stack, net.minecraft.server.level.ServerLevel world, Entity entity, net.minecraft.world.entity.EquipmentSlot slot) {
+        if (!world.isClientSide()) MatchBallHelper.tickValidateHeldStack(stack,world,entity);
     }
 }

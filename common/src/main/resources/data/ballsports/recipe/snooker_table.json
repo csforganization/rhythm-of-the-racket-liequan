@@ -7,15 +7,9 @@
 		"L L"
 	],
 	"key": {
-		"G": {
-			"item": "minecraft:green_wool"
-		},
-		"O": {
-			"item": "minecraft:gold_ingot"
-		},
-		"L": {
-			"item": "minecraft:dark_oak_log"
-		}
+		"G": "minecraft:green_wool",
+		"O": "minecraft:gold_ingot",
+		"L": "minecraft:dark_oak_log"
 	},
 	"result": {
 		"id": "ballsports:snooker_table",

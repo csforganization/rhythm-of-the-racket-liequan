@@ -3,14 +3,14 @@ package io.github.hiroaaaa.ballsports.core.match;
 import io.github.hiroaaaa.ballsports.core.match.MaidVoiceRules.Game;
 import io.github.hiroaaaa.ballsports.core.match.MaidVoiceRules.Line;
 import io.github.hiroaaaa.ballsports.core.registry.ModSounds;
-import net.minecraft.entity.Entity;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.sound.SoundEvent;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.network.chat.Component;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -29,12 +29,12 @@ import java.util.function.Function;
 /** Server-only routing. The optional maid integration supplies the participant lookup. */
 public final class MaidSpeech {
 	public interface VoiceBridge {
-		Consumer<ServerPlayerEntity> prepare(Entity entity, SoundEvent line);
+		Consumer<ServerPlayer> prepare(Entity entity, SoundEvent line);
 	}
 
 	private static VoiceBridge voice = (entity, line) -> null;
 	private static Function<Entity, MaidVoiceProfile> lookup = entity -> null;
-	private static final Map<ServerWorld, MaidSpeech> WORLDS = new WeakHashMap<ServerWorld, MaidSpeech>();
+	private static final Map<ServerLevel, MaidSpeech> WORLDS = new WeakHashMap<ServerLevel, MaidSpeech>();
 	private final MaidVoiceRules rules = new MaidVoiceRules();
 	private final Map<String, Pending> pending = new HashMap<String, Pending>();
 
@@ -64,17 +64,17 @@ public final class MaidSpeech {
 		return profile==null?1:profile.tier;
 	}
 
-	public static boolean allowNative(ServerWorld world, UUID maid) {
-		return WORLDS.computeIfAbsent(world, w -> new MaidSpeech()).rules.allowNative(maid, world.getTime());
+	public static boolean allowNative(ServerLevel world, UUID maid) {
+		return WORLDS.computeIfAbsent(world, w -> new MaidSpeech()).rules.allowNative(maid, world.getGameTime());
 	}
 
 	/** Prefer a winning maid, then a losing opponent. Only one speaker per result. */
-	public static void result(ServerWorld world, BlockPos pos, Game game, Iterable<UUID> winners,
+	public static void result(ServerLevel world, BlockPos pos, Game game, Iterable<UUID> winners,
 							  Iterable<UUID> losers, boolean finale) {
 		result(world, pos, game, winners, losers, finale, null);
 	}
 
-	public static void result(ServerWorld world, BlockPos pos, Game game, Iterable<UUID> winners,
+	public static void result(ServerLevel world, BlockPos pos, Game game, Iterable<UUID> winners,
 							  Iterable<UUID> losers, boolean finale, Collection<UUID> participants) {
 		if (world == null || pos == null || game == null || winners == null || losers == null) return;
 		List<UUID> effective = new ArrayList<UUID>();
@@ -90,14 +90,14 @@ public final class MaidSpeech {
 		if (humanWon) react(world, pos, game, losers, false, finale, effective);
 	}
 
-	private static boolean hasPlayer(ServerWorld world, Iterable<UUID> team) {
+	private static boolean hasPlayer(ServerLevel world, Iterable<UUID> team) {
 		for (UUID id : team) {
-			if (id != null && world.getEntity(id) instanceof ServerPlayerEntity) return true;
+			if (id != null && world.getEntity(id) instanceof ServerPlayer) return true;
 		}
 		return false;
 	}
 
-	private static boolean react(ServerWorld world, BlockPos pos, Game game, Iterable<UUID> team,
+	private static boolean react(ServerLevel world, BlockPos pos, Game game, Iterable<UUID> team,
 								 boolean won, boolean finale, Collection<UUID> participants) {
 		for (UUID id : team) {
 			Entity maid = id == null ? null : world.getEntity(id);
@@ -107,7 +107,7 @@ public final class MaidSpeech {
 			boolean business = game == Game.PINGPONG && profile.business;
 			Line line = MaidVoiceRules.result(business, won, finale);
 			double chance = business ? 0.38 : 0.06 + 0.035 * profile.tier;
-			if (line != null && (finale || world.random.nextDouble() < chance)) {
+			if (line != null && (finale || world.getRandom().nextDouble() < chance)) {
 				say(world, pos, game, maid, line, finale, null, participants);
 			}
 			return true;
@@ -115,28 +115,28 @@ public final class MaidSpeech {
 		return false;
 	}
 
-	public static void say(ServerWorld world, BlockPos pos, Game game, Entity maid, Line line, boolean finale) {
+	public static void say(ServerLevel world, BlockPos pos, Game game, Entity maid, Line line, boolean finale) {
 		say(world, pos, game, maid, line, finale, null, null);
 	}
 
-	public static void say(ServerWorld world, BlockPos pos, Game game, Entity maid, Line line, boolean finale, String caption) {
+	public static void say(ServerLevel world, BlockPos pos, Game game, Entity maid, Line line, boolean finale, String caption) {
 		say(world, pos, game, maid, line, finale, caption, null);
 	}
 
-	public static void say(ServerWorld world, BlockPos pos, Game game, Entity maid, Line line,
+	public static void say(ServerLevel world, BlockPos pos, Game game, Entity maid, Line line,
 						   boolean finale, String caption, Collection<UUID> participants) {
 		if (world == null || pos == null || game == null || maid == null || !maid.isAlive() || line == null) return;
 		MaidVoiceProfile profile = lookup.apply(maid);
 		if (profile == null || !profile.eligible) return;
 		Set<UUID> participantSet = MaidVoiceSubtitleRouter.toParticipantSet(participants);
-		if (world.getPlayers().stream().noneMatch(p -> game.volume(p.squaredDistanceTo(maid)) > 0
-				|| participantSet.contains(p.getUuid()))) return;
+		if (world.players().stream().noneMatch(p -> game.volume(p.distanceToSqr(maid)) > 0
+				|| participantSet.contains(p.getUUID()))) return;
 		MaidSpeech state = WORLDS.computeIfAbsent(world, w -> new MaidSpeech());
 		String venue = game.name() + pos.asLong();
-		long now = world.getTime();
-		long wait = state.rules.delay(maid.getUuid(), venue, now, finale);
+		long now = world.getGameTime();
+		long wait = state.rules.delay(maid.getUUID(), venue, now, finale);
 		if (wait > 0) {
-			if (finale) state.pending.put(venue, new Pending(maid.getUuid(), game, line, caption, now + wait, participantSet));
+			if (finale) state.pending.put(venue, new Pending(maid.getUUID(), game, line, caption, now + wait, participantSet));
 			return;
 		}
 		if (!finale && state.pending.containsKey(venue)) return;
@@ -144,44 +144,44 @@ public final class MaidSpeech {
 		state.play(world, venue, maid, game, line, caption, participantSet);
 	}
 
-	public static void returnedSmash(ServerWorld world, BlockPos pos, Game game, Entity maid, UUID hitter) {
+	public static void returnedSmash(ServerLevel world, BlockPos pos, Game game, Entity maid, UUID hitter) {
 		returnedSmash(world, pos, game, maid, hitter, null);
 	}
 
-	public static void returnedSmash(ServerWorld world, BlockPos pos, Game game, Entity maid, UUID hitter,
+	public static void returnedSmash(ServerLevel world, BlockPos pos, Game game, Entity maid, UUID hitter,
 									 Collection<UUID> participants) {
 		if (world == null || pos == null || game == null || maid == null || !maid.isAlive()) return;
-		if (hitter == null || !(world.getEntity(hitter) instanceof ServerPlayerEntity)) return;
+		if (hitter == null || !(world.getEntity(hitter) instanceof ServerPlayer)) return;
 		MaidVoiceProfile profile = lookup.apply(maid);
 		if (profile == null || !profile.eligible || (game == Game.PINGPONG && profile.business)) return;
 		Collection<UUID> effective = participants != null ? participants : Collections.singletonList(hitter);
-		if (world.random.nextDouble() < 0.06 + 0.035 * profile.tier) {
+		if (world.getRandom().nextDouble() < 0.06 + 0.035 * profile.tier) {
 			say(world, pos, game, maid, Line.TAUNT, false, null, effective);
 		}
 	}
 
-	static Text chat(Text name, int id, Line line, String slot) {
-		return Text.literal("[").formatted(Formatting.valueOf(MaidVoiceRules.NAME_COLOR))
-				.append(name.copy().formatted(Formatting.valueOf(MaidVoiceRules.NAME_COLOR)))
-				.append(Text.literal(MaidVoiceRules.idSuffix(id)).formatted(Formatting.valueOf(MaidVoiceRules.ID_COLOR)))
-				.append(Text.translatable("voice.ballsports.maid_" + slot).formatted(Formatting.valueOf(line.color)));
+	static Component chat(Component name, int id, Line line, String slot) {
+		return Component.literal("[").withStyle(ChatFormatting.valueOf(MaidVoiceRules.NAME_COLOR))
+				.append(name.copy().withStyle(ChatFormatting.valueOf(MaidVoiceRules.NAME_COLOR)))
+				.append(Component.literal(MaidVoiceRules.idSuffix(id)).withStyle(ChatFormatting.valueOf(MaidVoiceRules.ID_COLOR)))
+				.append(Component.translatable("voice.ballsports.maid_" + slot).withStyle(ChatFormatting.valueOf(line.color)));
 	}
 
-	private void play(ServerWorld world, String venue, Entity maid, Game game, Line line, String caption,
+	private void play(ServerLevel world, String venue, Entity maid, Game game, Line line, String caption,
 					  Set<UUID> participants) {
-		String slot = line.slot(world.random.nextInt(line.count));
+		String slot = line.slot(world.getRandom().nextInt(line.count));
 		SoundEvent sound = ModSounds.maidLine(slot);
 		if (sound == null) return;
-		Consumer<ServerPlayerEntity> send = null;
+		Consumer<ServerPlayer> send = null;
 		String speaker = MaidVoiceSubtitleRouter.maidDisplayName(maid);
 		String captionKey = "voice.ballsports.maid_" + (caption == null ? slot : caption);
-		Map<UUID, Double> distMap = new HashMap<UUID, Double>();
-		Map<UUID, ServerPlayerEntity> byUuid = new HashMap<UUID, ServerPlayerEntity>();
-		for (ServerPlayerEntity player : world.getPlayers()) {
-			if (player == null || player.isDisconnected()) continue;
-			double distSq = player.squaredDistanceTo(maid);
+		MaidVoiceSubtitleRouter.Delivery delivery = new MaidVoiceSubtitleRouter.Delivery(
+				speaker, captionKey, MaidVoiceSubtitleRouter.isSportGame(game));
+		for (ServerPlayer player : world.players()) {
+			if (player == null || player.hasDisconnected()) continue;
+			double distSq = player.distanceToSqr(maid);
 			boolean inRange = game.volume(distSq) > 0;
-			boolean isParticipant = participants != null && participants.contains(player.getUuid());
+			boolean isParticipant = participants != null && participants.contains(player.getUUID());
 			if (!inRange && !isParticipant) continue;
 			if (send == null) {
 				try {
@@ -191,7 +191,7 @@ public final class MaidSpeech {
 					return;
 				}
 				if (send == null) return;
-				rules.record(maid.getUuid(), venue, world.getTime());
+				rules.record(maid.getUUID(), venue, world.getGameTime());
 			}
 			if (inRange) {
 				try {
@@ -201,39 +201,20 @@ public final class MaidSpeech {
 					continue;
 				}
 			}
-			distMap.put(player.getUuid(), Double.valueOf(distSq));
-			byUuid.put(player.getUuid(), player);
-		}
-		if (send == null || distMap.isEmpty()) return;
-		boolean directChatOnly = MaidVoiceSubtitleRouter.isSportGame(game);
-		MaidVoiceSubtitleRouter.RouteResult route =
-				MaidVoiceSubtitleRouter.route(distMap, participants, game.radius, false, directChatOnly);
-		for (UUID uiId : route.uiRecipients) {
-			MaidVoiceSubtitleRouter.sendToParticipant(byUuid.get(uiId), speaker, captionKey);
-		}
-		if (!route.chatRecipients.isEmpty()) {
-			Text chatText = directChatOnly
-					? MaidVoiceSubtitleRouter.directChat(speaker, captionKey)
-					: MaidVoiceSubtitleRouter.spectatorChat(speaker, captionKey);
-			for (UUID chatId : route.chatRecipients) {
-				ServerPlayerEntity sp = byUuid.get(chatId);
-				if (sp != null && !sp.isDisconnected()) {
-					sp.sendMessage(chatText, false);
-				}
-			}
+			delivery.send(player, isParticipant, inRange);
 		}
 	}
 
 	public static void tick(MinecraftServer server) {
 		if (server == null) return;
-		for (ServerWorld world : server.getWorlds()) {
+		for (ServerLevel world : server.getAllLevels()) {
 			MaidSpeech state = WORLDS.get(world);
 			if (state == null || state.pending.isEmpty()) continue;
 			Iterator<Map.Entry<String, Pending>> it = state.pending.entrySet().iterator();
 			while (it.hasNext()) {
 				Map.Entry<String, Pending> entry = it.next();
 				Pending p = entry.getValue();
-				if (world.getTime() < p.due) continue;
+				if (world.getGameTime() < p.due) continue;
 				Entity maid = world.getEntity(p.maid);
 				if (maid != null && maid.isAlive()) {
 					MaidVoiceProfile profile = lookup.apply(maid);
@@ -241,7 +222,7 @@ public final class MaidSpeech {
 						it.remove();
 						continue;
 					}
-					if (state.rules.delay(p.maid, entry.getKey(), world.getTime(), true) > 0) continue;
+					if (state.rules.delay(p.maid, entry.getKey(), world.getGameTime(), true) > 0) continue;
 					state.play(world, entry.getKey(), maid, p.game, p.line, p.caption, p.participants);
 				}
 				it.remove();

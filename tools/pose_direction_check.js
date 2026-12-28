@@ -2,17 +2,17 @@
 /**
  * 手臂/躯干姿态的**方向与镜像**验证。
  *
- * 【为什么需要】幅度调节容易，但旋转方向仅靠直觉极易写反（如正反手镜像错误、
+ * 【为什么需要】幅度调节容易，但旋转方向仅靠直觉极易写反（如左右手镜像错误、
  * 引拍跑到身前而前挥跑到身后）。
  *
  * 这里用真实的 3D 旋转（MC 的 Z→Y→X 顺序）+ 模型几何算出手的位置，断言：
  *   待机  手在身前（z < 0）
  *   引拍  手在**身后**（z > 0）—— 往后引拍
  *   前挥  手回到**身前**（z < 0）
- * 并断言正反手互为镜像、摆幅够大、肘部确实有弯曲量。
+ * 并断言左右手互为镜像、摆幅够大、肘部确实有弯曲量。
  *
  * 【常量来源】角度参数在 util/ArmPose.java（与击球判定共用同一套），
- * 缓动/弯曲系数在 client/PingPongModelPose.java。三条脚本各管一段：
+ * 缓动/弯曲系数在 core/client/BallSportsModelPose.java。三条脚本各管一段：
  *   本脚本 → 方向对不对；tools/paddle_point_check.js → 判定点合不合理；
  *   tools/pose_solver.js → 目标是"手该在哪"的反向求解工具。
  *
@@ -37,7 +37,7 @@ function armBase(name) {
 }
 /** 抓某个击球类型分支里的赋值（自动区分正手/反手分支） */
 function branch(key, name, backhand = false) {
-  const decl = armSrc.slice(armSrc.indexOf('switch (stroke)'), armSrc.indexOf('double w = MathHelper'));
+  const decl = armSrc.slice(armSrc.indexOf('switch (stroke)'), armSrc.indexOf('double w = Mth'));
   const m = decl.match(new RegExp(String.raw`case\s+` + key + String.raw`:[\s\S]*?(?=\n\s*case|\n\s*default)`));
   if (!m) throw new Error(`找不到分支 ${key}`);
   return fromBody(m[0], name, backhand);
@@ -45,7 +45,7 @@ function branch(key, name, backhand = false) {
 
 /** default 分支（攻球走这里，没有显式 case） */
 function defaultBranch(name) {
-  const decl = armSrc.slice(armSrc.indexOf('switch (stroke)'), armSrc.indexOf('double w = MathHelper'));
+  const decl = armSrc.slice(armSrc.indexOf('switch (stroke)'), armSrc.indexOf('double w = Mth'));
   const m = decl.match(/default:[\s\S]*$/);
   if (!m) throw new Error('找不到 default 分支');
   return fromBody(m[0], name, false);
@@ -70,6 +70,7 @@ const C = {
   forwardPitch: armBase('forwardPitch'),
   forwardBodyYaw: armBase('forwardBodyYaw'),
   bendBase: parseFloat(poseSrc.match(/BEND_BASE\s*=\s*([-0-9.]+)F/)[1]),
+  bendForward: parseFloat(poseSrc.match(/BEND_FORWARD\s*=\s*([-0-9.]+)F/)[1]),
   bendWindup: parseFloat(poseSrc.match(/BEND_WINDUP\s*=\s*([-0-9.]+)F/)[1]),
 };
 
@@ -115,10 +116,10 @@ const f = (n) => (n >= 0 ? '+' : '') + n.toFixed(2);
 
 console.log('=== 关键参数（从 Java 源码解析）===');
 console.log(`  待机 pitch ${C.basePitch}° / 引拍 +${C.windupPitch}° / 前挥 ${C.forwardPitch}°`);
-console.log(`  肘部弯曲：基础 ${C.bendBase}° + 引拍 ${C.bendWindup}°`);
+console.log(`  肘部弯曲：基础 ${C.bendBase}° / 引拍增量 ${C.bendWindup}°`);
 
 console.log('\n=== 各相位下"手"的位置（相对躯干中心；z 负 = 身前、z 正 = 身后）===');
-console.log('  相位        正手 x/y/z                 反手 x/y/z                镜像?');
+console.log('  相位        右手 x/y/z                 左手 x/y/z                镜像?');
 const pos = {};
 for (const name of ['待机', '引拍', '前挥']) {
   const r = phase(name, 'right');
@@ -145,16 +146,16 @@ check('⑤ 摆幅够大：引拍→前挥的行程 ≥ 0.6 格',
 check('⑥ 待机→引拍也有明显行程（≥ 0.3 格，蓄力时看得见手在动）',
   Math.hypot(windup.x - ready.x, windup.y - ready.y, windup.z - ready.z) >= 0.3,
   `行程 ${Math.hypot(windup.x - ready.x, windup.y - ready.y, windup.z - ready.z).toFixed(2)} 格`);
-check('⑦ 正反手互为镜像（x 之和 ≈ 0）',
+check('⑦ 左右手互为镜像（x 之和 ≈ 0）',
   Math.abs(ready.x + pos['待机'].left.x) < 0.01
   && Math.abs(windup.x + pos['引拍'].left.x) < 0.01
   && Math.abs(forward.x + pos['前挥'].left.x) < 0.01,
   `待机 ${f(ready.x + pos['待机'].left.x)} / 引拍 ${f(windup.x + pos['引拍'].left.x)} / 前挥 ${f(forward.x + pos['前挥'].left.x)}`);
-check('⑧ 正反手分处身体两侧（右手在 -x、左手在 +x）',
+check('⑧ 左右手分处身体两侧（右手在 -x、左手在 +x）',
   ready.x < 0 && pos['待机'].left.x > 0,
-  `待机：正手 ${f(ready.x)} / 反手 ${f(pos['待机'].left.x)}`);
-check('⑨ 肘部有弯曲量（大臂/小臂不是一根直棍）',
-  C.bendBase + C.bendWindup > 40,
+  `待机：右手 ${f(ready.x)} / 左手 ${f(pos['待机'].left.x)}`);
+check('⑨ 正手攻球先伸肘再收肘（引拍 40°，前挥 76°）',
+  C.bendBase + C.bendWindup === 40 && C.bendBase + C.bendForward === 76,
   `引拍时总弯曲约 ${(C.bendBase + C.bendWindup).toFixed(0)}°`);
 
 console.log(`\n===== ${fails === 0 ? '方向全部正确 ✅' : fails + ' 项方向有误 ❌'} =====`);

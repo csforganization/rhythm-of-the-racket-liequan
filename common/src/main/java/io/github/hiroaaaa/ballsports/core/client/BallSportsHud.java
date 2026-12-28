@@ -1,5 +1,7 @@
 package io.github.hiroaaaa.ballsports.core.client;
 import io.github.hiroaaaa.ballsports.sport.volleyball.client.VolleyClient;
+import io.github.hiroaaaa.ballsports.sport.baseball.client.BattingClient;
+import io.github.hiroaaaa.ballsports.whacamole.client.WhacAMoleClient;
 
 import io.github.hiroaaaa.ballsports.core.match.MatchStamina;
 import io.github.hiroaaaa.ballsports.core.registry.ModItems;
@@ -10,16 +12,17 @@ import io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsAimControll
 import io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsHudOverlay;
 import io.github.hiroaaaa.ballsports.sport.billiards.item.BilliardsCueItem;
 import io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongBallItem;
+import io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import io.github.hiroaaaa.ballsports.core.util.PlayerHand;
 import io.github.hiroaaaa.ballsports.core.util.StrokeType;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.network.chat.Component;
+import net.minecraft.ChatFormatting;
 
 /**
  * 手持球拍（或正在抛球）时在准星下方显示状态。
@@ -39,71 +42,94 @@ public final class BallSportsHud {
 	}
 
 	public static void register() {
-		BallSportsServices.client().registerHudRender(BallSportsHud::onHudRender);
+		BallSportsServices.client().registerHudRender((graphics, delta) -> render(graphics, delta, false));
 	}
 
-	private static void onHudRender(DrawContext context, float tickDelta) {
-		MinecraftClient client = MinecraftClient.getInstance();
-		if (client.player == null || client.options.hudHidden) {
+	/** The racket controls occupy the normal action bar and item name rows. */
+	public static boolean hasRacketControls(Player player) {
+		return player != null && (PingPongPaddleItem.isHoldingPaddle(player)
+				|| player.getMainHandItem().is(ModItems.BADMINTON_RACKET) || chargingToss(player));
+	}
+
+	static boolean hasSportControls(Minecraft client) {
+		return hasRacketControls(client.player) || BattingClient.active() || BilliardsHudOverlay.target(client) != null
+				|| VolleyClient.playing(client) || WhacAMoleClient.isPlaying(client);
+	}
+
+	static int chatBottom(Minecraft client, int height) {
+		if (client.gui.screen() != null) return Math.min(height / 2 - 12, 88);
+		if (GameHudFocus.seated(client.player)) {
+			return client.player.getVehicle() instanceof io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity
+					? height / 2 - 22 : Math.min(80, height / 2 - 12);
+		}
+		if (VolleyClient.playing(client) || BattingClient.active() || WhacAMoleClient.isPlaying(client)) {
+			return height - 24;
+		}
+		return height >= 320 ? 108 : 89;
+	}
+
+	static int messageY(Minecraft client, int height) {
+		if (io.github.hiroaaaa.ballsports.card.client.AirClient.seated(client) != null) return height - 44;
+		if (client.player.getVehicle() instanceof io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity) {
+			// Tile and console prompts start just below the reticle.
+			return height / 2 - 19;
+		}
+		if (GameHudFocus.seated(client.player)) {
+			// Leave room for the key hints along the bottom and the caption above them.
+			return height - 33;
+		}
+		if (VolleyClient.playing(client)) return height - 14;
+		return BilliardsCueItem.isHoldingCue(client.player) ? 44 : RacketHudLayout.ACTION_BAR_Y;
+	}
+
+	private static boolean chargingToss(Player player) {
+		return player.isUsingItem() && (player.getUseItem().is(ModItems.PINGPONG_BALL)
+				|| player.getUseItem().is(ModItems.SHUTTLECOCK));
+	}
+
+	public static void render(GuiGraphicsExtractor context, float tickDelta, boolean focused) {
+		Minecraft client = Minecraft.getInstance();
+		if (client.player == null || client.level == null || client.gui.hud.isHidden()
+				|| client.gui.screen() != null || client.gui.overlay() != null
+				|| !client.player.isAlive() || client.player.isSpectator() || client.options.keyPlayerList.isDown()) {
 			return;
 		}
-
+		// A seat or dedicated aiming mode owns the whole HUD, even with a racket in hand.
+		if (GameHudFocus.seated(client.player)) {
+			io.github.hiroaaaa.ballsports.card.client.AirClient.hud(client, context);
+			io.github.hiroaaaa.ballsports.mahjong.client.MahjongHudOverlay.render(context, tickDelta);
+			io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiHudOverlay.render(context, tickDelta);
+			if (!(client.player.getVehicle() instanceof io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiSeatEntity)) {
+				MaidVoiceSubtitleOverlay.render(context, client, tickDelta);
+			}
+			return;
+		}
+		if (BattingClient.active()) {
+			BattingClient.hud(context, tickDelta);
+			return;
+		}
 		BilliardsTableBlockEntity billiardsTable = BilliardsHudOverlay.target(client);
-		if (billiardsTable != null && billiardsTable.isPractice()) {
+		if (billiardsTable != null) {
 			BilliardsHudOverlay.render(context, client, billiardsTable);
 			return;
 		}
-
-		int centerX = client.getWindow().getScaledWidth() / 2;
-		if (io.github.hiroaaaa.ballsports.card.client.AirClient.hud(client,context)) {
-			renderBoardSubtitle(context, client, tickDelta);
-			return;
-		}
+		boolean racket = hasRacketControls(client.player);
+		if (focused && !racket && WhacAMoleClient.isPlaying(client)) return;
+		if (!racket && io.github.hiroaaaa.ballsports.card.client.AirClient.hud(client, context)) return;
+		int centerX = context.guiWidth() / 2;
 		drawScoreboardBanner(context, client, centerX);
-		boolean volley = VolleyClient.hud(client, context, centerX);
-		drawMatchStaminaBar(context, client, centerX, volley);
-		if (volley) {
+		boolean volley = !racket && VolleyClient.hud(client, context, centerX);
+		boolean stamina = drawMatchStaminaBar(context, client, centerX, volley, focused);
+		if (volley || !racket) return;
+
+		boolean hasArmor = client.player.getArmorValue() > 0;
+		int bottomAnchor = RacketHudLayout.bottomAnchor(context.guiHeight(), hasArmor, stamina, focused);
+		if (chargingToss(client.player)) {
+			drawTossCharge(context, client, centerX, bottomAnchor - 18, client.player.getUseItem().is(ModItems.SHUTTLECOCK));
 			return;
 		}
-		io.github.hiroaaaa.ballsports.mahjong.client.MahjongHudOverlay.render(context, tickDelta);
-		io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiHudOverlay.render(context, tickDelta);
-		BilliardsHudOverlay.render(context, client, billiardsTable);
-
-		boolean holdingPaddle = io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem
-				.isPingPongPaddle(client.player.getMainHandStack());
-		boolean holdingBadminton = client.player.getMainHandStack().isOf(ModItems.BADMINTON_RACKET);
-		// 抛球蓄力时也要显示力度条
-		boolean chargingPingPongToss = client.player.isUsingItem()
-				&& client.player.getActiveItem().isOf(ModItems.PINGPONG_BALL);
-		boolean chargingShuttleToss = client.player.isUsingItem()
-				&& client.player.getActiveItem().isOf(ModItems.SHUTTLECOCK);
-		boolean chargingToss = chargingPingPongToss || chargingShuttleToss;
-		if (!holdingPaddle && !holdingBadminton && !chargingToss) {
-			if (!BilliardsAimController.isInStance()) {
-				renderBoardSubtitle(context, client, tickDelta);
-			}
-			return;
-		}
-
-		// 下沉停靠在血条/护甲条正上方区域，不遮挡中央球台与落点视野
-		boolean hasArmor = client.player.getArmor() > 0;
-		int bottomAnchor = client.getWindow().getScaledHeight() - (hasArmor ? 54 : 44);
-		if (BallSportsClientSettings.isShowStaminaHud() && BallSportsClientState.isMatchStaminaActive()) {
-			bottomAnchor -= 13;
-		}
-
-		if (chargingToss) {
-			drawTossCharge(context, client, centerX, bottomAnchor - 18, chargingShuttleToss);
-			if (isInBoardSeat(client)) {
-				renderBoardSubtitle(context, client, tickDelta);
-			}
-			return;
-		}
-		if (holdingBadminton) {
+		if (client.player.getMainHandItem().is(ModItems.BADMINTON_RACKET)) {
 			drawBadmintonHud(context, client, centerX, bottomAnchor);
-			if (isInBoardSeat(client)) {
-				renderBoardSubtitle(context, client, tickDelta);
-			}
 			return;
 		}
 
@@ -121,88 +147,76 @@ public final class BallSportsHud {
 		drawSlider(context, client, rightX, barY, side, "hud.ballsports.slider.side", 0xFF45E6A6, 0xFFDA6BFF);
 
 		// 紧凑状态栈（自必杀条上方按需依次向上堆叠，绝不互相遮挡）
-		int topHintY = smashLabelY - 13;
+		int height = context.guiHeight();
+		int topHintY = RacketHudLayout.hintY(height, smashLabelY - 13);
 		drawModeCapsule(context, client, centerX, topHintY);
-		topHintY -= 12;
+		topHintY = RacketHudLayout.hintY(height, topHintY - 11);
 
 		if (BallSportsClientState.isCharging()) {
-			drawPowerBar(context, client, centerX, topHintY + 3, BallSportsClientState.chargeRatio());
-			topHintY -= 10;
+			drawPowerBar(context, client, centerX, topHintY + 2, BallSportsClientState.chargeRatio());
+			topHintY = RacketHudLayout.hintY(height, topHintY - 9);
 		}
 
-		net.minecraft.item.ItemStack heldPaddle = client.player.getMainHandStack();
+		net.minecraft.world.item.ItemStack heldPaddle = client.player.getMainHandItem();
 		if (heldPaddle.getItem() instanceof io.github.hiroaaaa.ballsports.sport.pingpong.item.CustomPingPongPaddleItem) {
 			io.github.hiroaaaa.ballsports.sport.pingpong.equipment.PaddleConfig cfg =
 					io.github.hiroaaaa.ballsports.sport.pingpong.item.CustomPingPongPaddleItem.getConfig(heldPaddle);
 			boolean bhActive = cfg.isBackhandSideActive();
-			Text twiddleKey = BallSportsClient.keyTwiddlePaddle != null
-					? BallSportsClient.keyTwiddlePaddle.getBoundKeyLocalizedText()
-					: Text.literal("B");
-			Text faceTag = Text.translatable(
+			Component twiddleKey = BallSportsClient.keyTwiddlePaddle != null
+					? BallSportsClient.keyTwiddlePaddle.getTranslatedKeyMessage()
+					: Component.literal("B");
+			Component faceTag = Component.translatable(
 					bhActive ? "tooltip.ballsports.paddle.face.black" : "tooltip.ballsports.paddle.face.red");
-			Text rubberTag = Text.translatable(cfg.activeRubber().translationKey);
-			Text oppTag = Text.translatable(cfg.inactiveRubber().translationKey);
-			context.drawCenteredTextWithShadow(client.textRenderer,
-					Text.translatable("hud.ballsports.paddle.active_face", faceTag, rubberTag, oppTag, twiddleKey)
-							.formatted(bhActive ? Formatting.AQUA : Formatting.GOLD),
-					centerX, topHintY, 0xFFFFFF);
-			topHintY -= 11;
+			Component rubberTag = Component.translatable("hud.ballsports.rubber." + cfg.activeRubber().serializedName);
+			Component oppTag = Component.translatable("hud.ballsports.rubber." + cfg.inactiveRubber().serializedName);
+			drawHint(context, client,
+					Component.translatable("hud.ballsports.paddle.active_face", faceTag, rubberTag, oppTag, twiddleKey)
+							.withStyle(bhActive ? ChatFormatting.AQUA : ChatFormatting.GOLD),
+					centerX, topHintY);
+			topHintY = RacketHudLayout.hintY(height, topHintY - 10);
 		}
 
 		io.github.hiroaaaa.ballsports.sport.pingpong.physics.TableGeometry.SpatialContext ctx = BallSportsClientState.latestContext();
 		if (ctx != null && ctx.hasBall && ctx.isServe && BallSportsClientSettings.isServeMode()) {
-			context.drawCenteredTextWithShadow(client.textRenderer,
-					Text.translatable("hud.ballsports.serve_mode.on").formatted(Formatting.AQUA),
-					centerX, topHintY, 0xFFFFFF);
-			topHintY -= 11;
+			drawHint(context, client,
+					Component.translatable("hud.ballsports.serve_mode.on").withStyle(ChatFormatting.AQUA),
+					centerX, topHintY);
+			topHintY = RacketHudLayout.hintY(height, topHintY - 10);
 		}
 
-		ScoreboardBlockEntity activeBoard = ScoreboardMatchRegistry.findActiveMatchNear(client.world, client.player.getPos());
+		ScoreboardBlockEntity activeBoard = ScoreboardMatchRegistry.findActiveMatchNear(client.level, client.player.position());
 		if (activeBoard != null && activeBoard.isDoublesMode()
-				&& client.player.getUuid().equals(activeBoard.getCurrentServerUuid())
-				&& (client.player.getOffHandStack().isOf(ModItems.PINGPONG_BALL)
+				&& client.player.getUUID().equals(activeBoard.getCurrentServerUuid())
+				&& (client.player.getOffhandItem().is(ModItems.PINGPONG_BALL)
 				|| (ctx != null && ctx.hasBall && ctx.isServe))) {
-			context.drawCenteredTextWithShadow(client.textRenderer,
-					Text.translatable("hud.ballsports.doubles.serve_right_hint").formatted(Formatting.YELLOW),
-					centerX, topHintY, 0xFFFFFF);
+			drawHint(context, client,
+					Component.translatable("hud.ballsports.doubles.serve_right_hint").withStyle(ChatFormatting.YELLOW),
+					centerX, topHintY);
 		}
-		if (isInBoardSeat(client)) {
-			renderBoardSubtitle(context, client, tickDelta);
-		}
-	}
-
-	private static boolean isInBoardSeat(MinecraftClient client) {
-		return io.github.hiroaaaa.ballsports.card.client.AirClient.seated(client) != null
-				|| client.player.getVehicle() instanceof io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity
-				|| client.player.getVehicle() instanceof io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiSeatEntity;
-	}
-
-	private static void renderBoardSubtitle(DrawContext context, MinecraftClient client, float tickDelta) {
-		MaidVoiceSubtitleOverlay.render(context, client, tickDelta, false, false, false, 0);
 	}
 
 	/** 屏幕上方紧凑赛事播报风悬浮记分条（红/蓝阵营条 + 中央局分/小分徽章 + 精简发球与多拍副条）。 */
-	private static void drawScoreboardBanner(DrawContext context, MinecraftClient client, int centerX) {
-		if (client.world == null || client.player == null) {
+	private static void drawScoreboardBanner(GuiGraphicsExtractor context, Minecraft client, int centerX) {
+		if (client.level == null || client.player == null) {
 			return;
 		}
-		ScoreboardBlockEntity board = ScoreboardMatchRegistry.findBoardNear(client.world, client.player.getPos());
+		ScoreboardBlockEntity board = ScoreboardMatchRegistry.findBoardNear(client.level, client.player.position());
 		if (board == null || board.getPhase() == ScoreboardBlockEntity.PHASE_WAITING) {
 			return;
 		}
-		String rawNameA = board.getNameA().isEmpty()
-				? Text.translatable("gui.ballsports.scoreboard.team_red").getString()
+		String rawNameA = board.getTeamLabelA().isEmpty()
+				? Component.translatable("gui.ballsports.scoreboard.team_red").getString()
 				: board.getTeamLabelA();
-		String rawNameB = board.getNameB().isEmpty()
-				? Text.translatable("gui.ballsports.scoreboard.team_blue").getString()
+		String rawNameB = board.getTeamLabelB().isEmpty()
+				? Component.translatable("gui.ballsports.scoreboard.team_blue").getString()
 				: board.getTeamLabelB();
 
 		int sideMaxPx = 68;
 		String nameA = ellipsize(client, rawNameA, sideMaxPx);
 		String nameB = ellipsize(client, rawNameB, sideMaxPx);
 		int nameSlotW = Math.max(46, Math.min(76, Math.max(
-				client.textRenderer.getWidth(nameA),
-				client.textRenderer.getWidth(nameB)) + 16));
+				client.font.width(nameA),
+				client.font.width(nameB)) + 16));
 
 		boolean playing = board.getPhase() == ScoreboardBlockEntity.PHASE_PLAYING;
 		boolean intermission = board.isIntermission();
@@ -212,8 +226,8 @@ public final class BallSportsHud {
 		String centerScore = activeScoreView
 				? (board.getScoreA() + " : " + board.getScoreB())
 				: (board.getGamesA() + " - " + board.getGamesB());
-		Text centerText = Text.literal(centerScore).formatted(Formatting.BOLD);
-		int scoreNumW = client.textRenderer.getWidth(centerText);
+		Component centerText = Component.literal(centerScore).withStyle(ChatFormatting.BOLD);
+		int scoreNumW = client.font.width(centerText);
 		int badgeW = activeScoreView ? (scoreNumW + 34) : (scoreNumW + 22);
 
 		int topY = 5;
@@ -242,130 +256,148 @@ public final class BallSportsHud {
 		if (serverSide == 0) {
 			context.fill(leftX + 5, topY + 6, leftX + 8, topY + 9, 0xFF4ADE80);
 		}
-		int nameAX = badgeX - 5 - client.textRenderer.getWidth(nameA);
-		context.drawTextWithShadow(client.textRenderer, Text.literal(nameA), nameAX, textY, 0xFFFFD6DC);
+		int nameAX = badgeX - 5 - client.font.width(nameA);
+		context.text(client.font, Component.literal(nameA), nameAX, textY, 0xFFFFD6DC);
 
 		if (serverSide == 1) {
 			context.fill(rightX + nameSlotW - 8, topY + 6, rightX + nameSlotW - 5, topY + 9, 0xFF4ADE80);
 		}
-		context.drawTextWithShadow(client.textRenderer, Text.literal(nameB), rightX + 5, textY, 0xFFD6EDFF);
+		context.text(client.font, Component.literal(nameB), rightX + 5, textY, 0xFFD6EDFF);
 
 		// 中央局分 + 比分
 		if (activeScoreView) {
-			context.drawTextWithShadow(client.textRenderer,
-					Text.literal(String.valueOf(board.getGamesA())).formatted(Formatting.GOLD),
-					badgeX + 5, textY, 0xFFFFFF);
+			context.text(client.font,
+					Component.literal(String.valueOf(board.getGamesA())).withStyle(ChatFormatting.GOLD),
+					badgeX + 5, textY, 0xFFFFFFFF);
 			String gB = String.valueOf(board.getGamesB());
-			context.drawTextWithShadow(client.textRenderer,
-					Text.literal(gB).formatted(Formatting.GOLD),
-					rightX - 5 - client.textRenderer.getWidth(gB), textY, 0xFFFFFF);
-			context.drawCenteredTextWithShadow(client.textRenderer, centerText, centerX, textY, 0xFFFFFF);
+			context.text(client.font,
+					Component.literal(gB).withStyle(ChatFormatting.GOLD),
+					rightX - 5 - client.font.width(gB), textY, 0xFFFFFFFF);
+			context.centeredText(client.font, centerText, centerX, textY, 0xFFFFFFFF);
 		} else {
-			context.drawCenteredTextWithShadow(client.textRenderer, centerText, centerX, textY, 0xFFFFD700);
+			context.centeredText(client.font, centerText, centerX, textY, 0xFFFFD700);
 		}
 
 		// 第二行紧凑副标签：间歇期显示醒目换边倒计时，其余显示发球人或冠军播报
-		Text subLine;
+		Component subLine;
 		int subTextColor = 0xFFE2E8F0;
 		if (intermission) {
 			int sec = board.getIntermissionSecondsRemaining();
-			Formatting fmtColor = sec <= 3 ? Formatting.YELLOW : Formatting.AQUA;
-			subLine = Text.translatable(board.getIntermissionReason().hudBannerKey, sec)
-					.formatted(fmtColor, Formatting.BOLD);
+			ChatFormatting fmtColor = sec <= 3 ? ChatFormatting.YELLOW : ChatFormatting.AQUA;
+			subLine = Component.translatable(board.getIntermissionReason().hudBannerKey, sec)
+					.withStyle(fmtColor, ChatFormatting.BOLD);
 			subTextColor = sec <= 3 ? 0xFFFDE047 : 0xFF38BDF8;
 		} else if (playing) {
 			String srvShort = ellipsize(client, board.getCurrentServerName(), 58);
-			Text serveInfo = board.isDeuce()
-					? Text.translatable(board.isBadmintonMode()
+			boolean rallyScoring = board.isBadmintonMode() || board.isVolley();
+			Component serveInfo = board.isDeuce()
+					? Component.translatable(rallyScoring
 					? "hud.ballsports.banner.compact_deuce_badminton" : "hud.ballsports.banner.compact_deuce", srvShort)
-					: Text.translatable(board.isBadmintonMode()
-					? "hud.ballsports.banner.compact_serve_badminton" : "hud.ballsports.banner.compact_serve",
-					srvShort, board.getRemainingServes());
+					: rallyScoring ? Component.translatable("hud.ballsports.banner.compact_serve_badminton", srvShort)
+					: Component.translatable("hud.ballsports.banner.compact_serve", srvShort, board.getRemainingServes());
 			if (board.getRallyHits() > 0) {
-				subLine = Text.translatable("hud.ballsports.banner.compact_with_rally",
+				subLine = Component.translatable("hud.ballsports.banner.compact_with_rally",
 						serveInfo, board.getRallyHits(), String.format("%.1f", board.getLastShotSpeedBps()));
 			} else {
 				subLine = serveInfo;
 			}
 		} else {
 			String winShort = ellipsize(client, board.getWinnerName(), 84);
-			subLine = Text.translatable("hud.ballsports.banner.compact_winner", winShort).formatted(Formatting.GOLD);
+			subLine = Component.translatable("hud.ballsports.banner.compact_winner", winShort).withStyle(ChatFormatting.GOLD);
 		}
 
-		int subW = Math.min(Math.max(totalW + 44, client.textRenderer.getWidth(subLine) + 14),
-				Math.max(120, client.getWindow().getScaledWidth() - 16));
+		int subW = Math.min(Math.max(totalW + 44, client.font.width(subLine) + 14),
+				Math.max(120, client.getWindow().getGuiScaledWidth() - 16));
 		int subY = topY + mainH + 1;
 		context.fill(centerX - subW / 2, subY, centerX + subW / 2, subY + 10, intermission ? 0xE6142838 : 0xBA10141D);
 		context.fill(centerX - subW / 2, subY + 9, centerX + subW / 2, subY + 10, intermission ? 0xFF38BDF8 : 0x4488A0C0);
-		context.drawCenteredTextWithShadow(client.textRenderer, subLine, centerX, subY + 1, subTextColor);
+		drawHint(context, client, subLine.copy().withColor(subTextColor & 0xFFFFFF), centerX, subY + 1);
 	}
 
-	private static String ellipsize(MinecraftClient client, String text, int maxPx) {
-		if (text == null || text.isEmpty() || client.textRenderer.getWidth(text) <= maxPx) {
+	public static void drawHint(GuiGraphicsExtractor context, Minecraft client, Component text, int x, int y) {
+		int available = context.guiWidth() - 20;
+		int width = client.font.width(text);
+		if (width <= available) {
+			context.centeredText(client.font, text, x, y, 0xFFFFFFFF);
+			return;
+		}
+		float scale = (float) available / width;
+		context.pose().pushMatrix();
+		try {
+			context.pose().translate(x, y + 4 * (1 - scale));
+			context.pose().scale(scale, scale);
+			context.centeredText(client.font, text, 0, 0, 0xFFFFFFFF);
+		} finally {
+			context.pose().popMatrix();
+		}
+	}
+
+	private static String ellipsize(Minecraft client, String text, int maxPx) {
+		if (text == null || text.isEmpty() || client.font.width(text) <= maxPx) {
 			return text == null ? "" : text;
 		}
 		String ellipsis = "…";
-		int limit = Math.max(8, maxPx - client.textRenderer.getWidth(ellipsis));
-		String trimmed = client.textRenderer.trimToWidth(text, limit);
+		int limit = Math.max(8, maxPx - client.font.width(ellipsis));
+		String trimmed = client.font.plainSubstrByWidth(text, limit);
 		return trimmed + ellipsis;
 	}
 
 	/** 紧凑常驻状态胶囊：辅助/手动模式 · 正/反手 | 下一拍类型。 */
-	private static void drawModeCapsule(DrawContext context, MinecraftClient client, int centerX, int y) {
+	private static void drawModeCapsule(GuiGraphicsExtractor context, Minecraft client, int centerX, int y) {
 		PlayerHand hand = BallSportsClientState.hand();
 		boolean autoMode = BallSportsClientState.isAutoHandMode();
 		StrokeType preview = BallSportsClient.previewStroke(client);
 		StrokeType stroke = preview != null ? preview : BallSportsClientState.lastStroke();
 
-		Text handText = Text.translatable(hand.translationKey())
-				.formatted(hand == PlayerHand.FOREHAND ? Formatting.AQUA : Formatting.LIGHT_PURPLE);
-		Text modeText = Text.translatable(autoMode ? "hud.ballsports.mode.auto" : "hud.ballsports.mode.manual", handText)
-				.formatted(autoMode ? Formatting.GREEN : Formatting.GOLD);
-		Text strokeName = Text.translatable(stroke.translationKey)
-				.formatted(preview != null ? Formatting.YELLOW : Formatting.WHITE);
-		Text line = Text.translatable("hud.ballsports.compact_status", modeText, strokeName);
+		Component handText = Component.translatable(hand.translationKey())
+				.withStyle(hand == PlayerHand.FOREHAND ? ChatFormatting.AQUA : ChatFormatting.LIGHT_PURPLE);
+		Component modeText = Component.translatable(autoMode ? "hud.ballsports.mode.auto" : "hud.ballsports.mode.manual", handText)
+				.withStyle(autoMode ? ChatFormatting.GREEN : ChatFormatting.GOLD);
+		Component strokeName = Component.translatable(stroke.translationKey)
+				.withStyle(preview != null ? ChatFormatting.YELLOW : ChatFormatting.WHITE);
+		Component line = Component.translatable("hud.ballsports.compact_status", modeText, strokeName);
 
-		int w = Math.max(88, client.textRenderer.getWidth(line) + 12);
+		int w = Math.max(88, client.font.width(line) + 12);
 		context.fill(centerX - w / 2, y - 1, centerX + w / 2, y + 10, 0x9E10141D);
-		context.drawBorder(centerX - w / 2, y - 1, w, 11, autoMode ? 0x8838D6FF : 0x88F59E0B);
-		context.drawCenteredTextWithShadow(client.textRenderer, line, centerX, y + 1, 0xFFFFFF);
+		context.outline(centerX - w / 2, y - 1, w, 11, autoMode ? 0x8838D6FF : 0x88F59E0B);
+		context.centeredText(client.font, line, centerX, y + 1, 0xFFFFFFFF);
 	}
 
 	/** 抛球蓄力条（乒乓球与羽毛球共用）。 */
-	private static void drawTossCharge(DrawContext context, MinecraftClient client, int centerX, int baseY, boolean shuttlecock) {
-		PlayerEntity player = client.player;
-		int usedTicks = player.getItemUseTime();
+	private static void drawTossCharge(GuiGraphicsExtractor context, Minecraft client, int centerX, int baseY, boolean shuttlecock) {
+		Player player = client.player;
+		int usedTicks = player.getTicksUsingItem();
 		double ratio = shuttlecock
 				? ShuttlecockItem.chargeRatio(usedTicks)
 				: PingPongBallItem.chargeRatio(usedTicks);
 
-		context.drawCenteredTextWithShadow(client.textRenderer,
-				Text.translatable("hud.ballsports.toss_charge", (int) Math.round(ratio * 100.0))
-						.formatted(Formatting.YELLOW),
-				centerX, baseY, 0xFFFFFF);
+		context.centeredText(client.font,
+				Component.translatable("hud.ballsports.toss_charge", (int) Math.round(ratio * 100.0))
+						.withStyle(ChatFormatting.YELLOW),
+				centerX, baseY, 0xFFFFFFFF);
 		drawPowerBar(context, client, centerX, baseY + 14, ratio);
 	}
 
 	/** 比赛模式专属底部体力条（非正式体力开启状态或设置关闭时自动隐藏）。 */
-	private static void drawMatchStaminaBar(DrawContext context, MinecraftClient client, int centerX, boolean volley) {
+	private static boolean drawMatchStaminaBar(GuiGraphicsExtractor context, Minecraft client, int centerX, boolean volley, boolean focused) {
 		if (!BallSportsClientSettings.isShowStaminaHud() || !BallSportsClientState.isMatchStaminaActive()) {
-			return;
+			return false;
 		}
 		if (client.player != null && (BilliardsAimController.isInStance()
 				|| BilliardsCueItem.isHoldingCue(client.player)
-				|| BilliardsCueItem.isCueStack(client.player.getOffHandStack()))) {
-			return;
+				|| BilliardsCueItem.isCueStack(client.player.getOffhandItem()))) {
+			return false;
 		}
-		if (client.world != null && client.player != null) {
+		if (client.level != null && client.player != null) {
 			ScoreboardBlockEntity ownMatch = ScoreboardMatchRegistry.findActiveMatchForParticipant(
-					client.world, client.player.getUuid());
+					client.level, client.player.getUUID());
 			if (ownMatch != null && ownMatch.isBilliardsMode()) {
-				return;
+				return false;
 			}
 		}
-		boolean hasArmor = client.player.getArmor() > 0;
+		boolean hasArmor = client.player.getArmorValue() > 0;
 		int y = volley ? VolleyClient.layout(client).stamina.top+9
-				: client.getWindow().getScaledHeight() - (hasArmor ? 55 : 45);
+				: RacketHudLayout.staminaY(context.guiHeight(), hasArmor, focused);
 		float stam = BallSportsClientState.matchStamina();
 		float frac = Math.max(0.0F, Math.min(1.0F, stam / MatchStamina.MAX_STAMINA));
 		int barW = POWER_BAR_WIDTH;
@@ -382,15 +414,16 @@ public final class BallSportsHud {
 			int sheen = low ? 0x60FCA5A5 : 0x55FFFFFF;
 			drawGlossFill(context, left, y, filled, 5, body, sheen);
 		}
-		Text label = Text.translatable(
+		Component label = Component.translatable(
 				low ? "hud.ballsports.stamina.low" : "hud.ballsports.stamina.bar",
 				Math.round(stam))
-				.formatted(low ? Formatting.RED : Formatting.AQUA);
-		context.drawCenteredTextWithShadow(client.textRenderer, label, centerX, y - 9, 0xFFFFFF);
+				.withStyle(low ? ChatFormatting.RED : ChatFormatting.AQUA);
+		context.centeredText(client.font, label, centerX, y - 9, 0xFFFFFFFF);
+		return true;
 	}
 
 	/** 羽毛球拍专属底部 HUD：1~9 档位分段卡槽 + 长按蓄力叠加条 + 必杀条 + 跳杀状态胶囊。 */
-	private static void drawBadmintonHud(DrawContext context, MinecraftClient client, int centerX, int bottomAnchor) {
+	private static void drawBadmintonHud(GuiGraphicsExtractor context, Minecraft client, int centerX, int bottomAnchor) {
 		int tier = BallSportsClientState.badmintonTier();
 		boolean holdingCharge = BallSportsClientState.isBadmintonHoldActive();
 		double activePower = holdingCharge
@@ -414,15 +447,15 @@ public final class BallSportsHud {
 					? (i >= 7 ? 0xFFEF4444 : (i >= 4 ? 0xFFF59E0B : 0xFF10B981))
 					: 0xB0151B26;
 			drawFramedTrack(context, sx, barY, segW, 8, border, bg);
-			context.drawCenteredTextWithShadow(client.textRenderer, Text.literal(String.valueOf(i + 1)),
-					sx + segW / 2, barY, selected ? 0xFFFFFF : (filled ? 0xFFE2E8F0 : 0xFF64748B));
+			context.centeredText(client.font, Component.literal(String.valueOf(i + 1)),
+					sx + segW / 2, barY, selected ? 0xFFFFFFFF : (filled ? 0xFFE2E8F0 : 0xFF64748B));
 		}
 
 		int smashLabelY = barY - 22;
 		drawSmashBar(context, client, centerX, smashLabelY);
 
-		int topHintY = smashLabelY - 13;
-		boolean holdingShuttleOffhand = client.player != null && client.player.getOffHandStack().isOf(ModItems.SHUTTLECOCK);
+		int topHintY = RacketHudLayout.hintY(context.guiHeight(), smashLabelY - 13);
+		boolean holdingShuttleOffhand = client.player != null && client.player.getOffhandItem().is(ModItems.SHUTTLECOCK);
 		boolean servePressed = BallSportsClientState.isBadmintonServePressed();
 		float serveVisual = servePressed ? BallSportsClientState.badmintonServeVisualChargeRatio() : 0.0F;
 		BallSportsClientState.BadmintonServeStyle serveStyle = BallSportsClientState.badmintonServeStyle();
@@ -433,46 +466,47 @@ public final class BallSportsHud {
 				? "hud.ballsports.badminton.serve_switched_backhand"
 				: "hud.ballsports.badminton.serve_switched_forehand";
 
-		boolean airborne = client.player != null && !client.player.isOnGround();
-		Text infoLine;
+		boolean airborne = client.player != null && !client.player.onGround();
+		Component infoLine;
 		if (servePressed) {
-			infoLine = Text.translatable("hud.ballsports.badminton.serve_charge",
-					Text.translatable(shortStyleKey), Math.round(serveVisual * 100.0F)).formatted(Formatting.GOLD);
+			infoLine = Component.translatable("hud.ballsports.badminton.serve_charge",
+					Component.translatable(shortStyleKey), Math.round(serveVisual * 100.0F)).withStyle(ChatFormatting.GOLD);
 		} else if (holdingCharge) {
-			infoLine = Text.translatable("hud.ballsports.badminton.hold_power",
-					Math.round(activePower * 100.0)).formatted(Formatting.GOLD);
+			infoLine = Component.translatable("hud.ballsports.badminton.hold_power",
+					Math.round(activePower * 100.0)).withStyle(ChatFormatting.GOLD);
 		} else if (airborne && activePower >= 0.55) {
-			infoLine = Text.translatable("hud.ballsports.badminton.jump_smash_ready", tier)
-					.formatted(Formatting.RED, Formatting.BOLD);
+			infoLine = Component.translatable("hud.ballsports.badminton.jump_smash_ready", tier)
+					.withStyle(ChatFormatting.RED, ChatFormatting.BOLD);
 		} else {
-			infoLine = Text.translatable("hud.ballsports.badminton.tier_label", tier,
-					String.format("%.2f", activePower)).formatted(Formatting.AQUA);
+			infoLine = Component.translatable("hud.ballsports.badminton.tier_label", tier,
+					String.format("%.2f", activePower)).withStyle(ChatFormatting.AQUA);
 		}
-		int w = Math.max(96, client.textRenderer.getWidth(infoLine) + 12);
+		int w = Math.min(context.guiWidth() - 8, Math.max(96, client.font.width(infoLine) + 12));
 		context.fill(centerX - w / 2, topHintY - 1, centerX + w / 2, topHintY + 10, 0x9E10141D);
-		context.drawBorder(centerX - w / 2, topHintY - 1, w, 11, 0x8838BDF8);
-		context.drawCenteredTextWithShadow(client.textRenderer, infoLine, centerX, topHintY + 1, 0xFFFFFF);
+		context.outline(centerX - w / 2, topHintY - 1, w, 11, 0x8838BDF8);
+		drawHint(context, client, infoLine, centerX, topHintY + 1);
 
+		int extraY = RacketHudLayout.hintY(context.guiHeight(), topHintY - 11);
 		if (servePressed) {
-			drawPowerBar(context, client, centerX, topHintY - 9, serveVisual);
+			drawPowerBar(context, client, centerX, extraY + 2, serveVisual);
 		} else if (holdingCharge) {
-			drawPowerBar(context, client, centerX, topHintY - 9, activePower);
+			drawPowerBar(context, client, centerX, extraY + 2, activePower);
 		} else if (holdingShuttleOffhand) {
-			context.drawCenteredTextWithShadow(client.textRenderer,
-					Text.translatable(styleKey).formatted(Formatting.YELLOW),
-					centerX, topHintY - 11, 0xFFFFFF);
+			drawHint(context, client,
+					Component.translatable(styleKey).withStyle(ChatFormatting.YELLOW),
+					centerX, extraY);
 		}
 	}
 
 	/** 绘制带外框与内凹槽底的胶囊槽位。 */
-	private static void drawFramedTrack(DrawContext context, int x, int y, int width, int height, int borderColor, int bgColor) {
+	private static void drawFramedTrack(GuiGraphicsExtractor context, int x, int y, int width, int height, int borderColor, int bgColor) {
 		context.fill(x - 1, y - 1, x + width + 1, y + height + 1, borderColor);
 		context.fill(x, y, x + width, y + height, bgColor);
 		context.fill(x, y, x + width, y + 1, 0x24FFFFFF);
 	}
 
 	/** 带高光层的双色渐变填充。 */
-	private static void drawGlossFill(DrawContext context, int x, int y, int width, int height, int bodyColor, int sheenColor) {
+	private static void drawGlossFill(GuiGraphicsExtractor context, int x, int y, int width, int height, int bodyColor, int sheenColor) {
 		if (width <= 0 || height <= 0) {
 			return;
 		}
@@ -481,7 +515,7 @@ public final class BallSportsHud {
 	}
 
 	/** 以中点为 0 的带边框刻度滑块，正数向右，附紧凑轴名称。 */
-	private static void drawSlider(DrawContext context, MinecraftClient client, int x, int y, double value,
+	private static void drawSlider(GuiGraphicsExtractor context, Minecraft client, int x, int y, double value,
 								   String labelKey, int posColor, int negColor) {
 		drawFramedTrack(context, x, y, BAR_WIDTH, BAR_HEIGHT, 0xD80A0E16, 0xC4151B26);
 
@@ -508,12 +542,12 @@ public final class BallSportsHud {
 		context.fill(knobX - 1, y - 1, knobX + 2, y + BAR_HEIGHT + 1, 0xFF0A0D14);
 		context.fill(knobX, y - 1, knobX + 1, y + BAR_HEIGHT + 1, 0xFFF8FAFC);
 
-		context.drawCenteredTextWithShadow(client.textRenderer,
-				Text.translatable(labelKey), mid, y + BAR_HEIGHT + 3, 0xFFAAB6C8);
+		context.centeredText(client.font,
+				Component.translatable(labelKey), mid, y + BAR_HEIGHT + 3, 0xFFAAB6C8);
 	}
 
 	/** 从左往右填充的带框力度条，颜色随力度由青转金转红。 */
-	private static void drawPowerBar(DrawContext context, MinecraftClient client, int centerX, int y, double ratio) {
+	private static void drawPowerBar(GuiGraphicsExtractor context, Minecraft client, int centerX, int y, double ratio) {
 		int left = centerX - POWER_BAR_WIDTH / 2;
 		drawFramedTrack(context, left, y, POWER_BAR_WIDTH, BAR_HEIGHT, 0xD80A0E16, 0xC4151B26);
 		int filled = (int) Math.round(POWER_BAR_WIDTH * Math.max(0.0, Math.min(1.0, ratio)));
@@ -524,22 +558,22 @@ public final class BallSportsHud {
 	}
 
 	/** 必杀模式蓄力进度条与状态提示（分段刻度 + 外框发光渐变）。 */
-	private static void drawSmashBar(DrawContext context, MinecraftClient client, int centerX, int y) {
+	private static void drawSmashBar(GuiGraphicsExtractor context, Minecraft client, int centerX, int y) {
 		float meter = BallSportsClientState.smashMeter();
 		boolean active = BallSportsClientState.isSmashActive();
-		Text label;
+		Component label;
 		if (active) {
-			label = Text.translatable("hud.ballsports.smash.active").formatted(Formatting.RED, Formatting.BOLD);
+			label = Component.translatable("hud.ballsports.smash.active").withStyle(ChatFormatting.RED, ChatFormatting.BOLD);
 		} else if (meter >= 0.999F) {
-			Text keyText = BallSportsClient.keySmashMode != null
-					? BallSportsClient.keySmashMode.getBoundKeyLocalizedText()
-					: Text.literal("R");
-			label = Text.translatable("hud.ballsports.smash.ready", keyText).formatted(Formatting.GOLD, Formatting.BOLD);
+			Component keyText = BallSportsClient.keySmashMode != null
+					? BallSportsClient.keySmashMode.getTranslatedKeyMessage()
+					: Component.literal("R");
+			label = Component.translatable("hud.ballsports.smash.ready", keyText).withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD);
 		} else {
-			label = Text.translatable("hud.ballsports.smash.charge", Math.round(meter * 100.0F))
-					.formatted(Formatting.GRAY);
+			label = Component.translatable("hud.ballsports.smash.charge", Math.round(meter * 100.0F))
+					.withStyle(ChatFormatting.GRAY);
 		}
-		context.drawCenteredTextWithShadow(client.textRenderer, label, centerX, y, 0xFFFFFF);
+		context.centeredText(client.font, label, centerX, y, 0xFFFFFFFF);
 
 		int left = centerX - POWER_BAR_WIDTH / 2;
 		int barY = y + 10;

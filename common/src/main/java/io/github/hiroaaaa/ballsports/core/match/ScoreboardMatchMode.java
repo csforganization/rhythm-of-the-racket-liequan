@@ -1,5 +1,7 @@
 package io.github.hiroaaaa.ballsports.core.match;
 
+import io.github.hiroaaaa.ballsports.core.config.BallSportsServerConfig;
+
 final class ScoreboardMatchMode {
 	static final int SINGLES = 0;
 	static final int DOUBLES = 1;
@@ -9,6 +11,14 @@ final class ScoreboardMatchMode {
 	}
 
 	static SportType nextSport(SportType sport) {
+		SportType next = sport;
+		do {
+			next = successor(next);
+		} while (next != sport && !BallSportsServerConfig.isSportEnabled(next));
+		return next;
+	}
+
+	private static SportType successor(SportType sport) {
 		switch (sport) {
 			case PINGPONG:
 				return SportType.BADMINTON;

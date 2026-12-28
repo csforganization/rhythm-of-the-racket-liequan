@@ -9,15 +9,15 @@ import io.github.hiroaaaa.ballsports.mahjong.network.MahjongClientView;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableBlock;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableLayout;
 import io.github.hiroaaaa.ballsports.mahjong.world.TableAnimState;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.world.ClientWorld;
-import net.minecraft.particle.DustParticleEffect;
-import net.minecraft.particle.ParticleEffect;
-import net.minecraft.particle.ParticleTypes;
-import net.minecraft.sound.SoundCategory;
-import net.minecraft.sound.SoundEvent;
-import net.minecraft.sound.SoundEvents;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.particles.DustParticleOptions;
+import net.minecraft.core.particles.ParticleOptions;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.core.BlockPos;
 import org.joml.Vector3f;
 
 import java.util.ArrayList;
@@ -39,18 +39,18 @@ public final class MahjongVfxPlayer {
 
     private static final double MAX_EFFECT_DISTANCE_SQ = 56.0D * 56.0D;
 
-    private static final DustParticleEffect DUST_GOLD = new DustParticleEffect(new Vector3f(1.00F, 0.84F, 0.22F), 0.78F);
-    private static final DustParticleEffect DUST_NATURAL_GOLD = new DustParticleEffect(new Vector3f(1.00F, 0.835F, 0.310F), 0.72F);
-    private static final DustParticleEffect DUST_NATURAL_AQUA = new DustParticleEffect(new Vector3f(0.149F, 0.776F, 0.855F), 0.72F);
-    private static final DustParticleEffect DUST_CRIMSON = new DustParticleEffect(new Vector3f(0.96F, 0.16F, 0.18F), 0.85F);
-    private static final DustParticleEffect DUST_EMERALD = new DustParticleEffect(new Vector3f(0.18F, 0.92F, 0.62F), 0.72F);
-    private static final DustParticleEffect DUST_CYAN = new DustParticleEffect(new Vector3f(0.24F, 0.86F, 1.00F), 0.72F);
-    private static final DustParticleEffect DUST_AMBER = new DustParticleEffect(new Vector3f(1.00F, 0.62F, 0.14F), 0.80F);
-    private static final DustParticleEffect DUST_VIOLET = new DustParticleEffect(new Vector3f(0.68F, 0.34F, 0.98F), 0.82F);
-    private static final DustParticleEffect DUST_PLATINUM = new DustParticleEffect(new Vector3f(0.96F, 0.98F, 1.00F), 0.85F);
-    private static final DustParticleEffect DUST_RAIN = new DustParticleEffect(new Vector3f(0.30F, 0.56F, 0.98F), 0.75F);
-    private static final DustParticleEffect DUST_SILVER = new DustParticleEffect(new Vector3f(0.76F, 0.82F, 0.90F), 0.76F);
-    private static final DustParticleEffect DUST_SAKURA = new DustParticleEffect(new Vector3f(1.00F, 0.68F, 0.82F), 0.68F);
+    private static final DustParticleOptions DUST_GOLD = new DustParticleOptions(net.minecraft.util.ARGB.colorFromFloat(1.0F, 1.00F, 0.84F, 0.22F), 0.78F);
+    private static final DustParticleOptions DUST_NATURAL_GOLD = new DustParticleOptions(net.minecraft.util.ARGB.colorFromFloat(1.0F, 1.00F, 0.835F, 0.310F), 0.72F);
+    private static final DustParticleOptions DUST_NATURAL_AQUA = new DustParticleOptions(net.minecraft.util.ARGB.colorFromFloat(1.0F, 0.149F, 0.776F, 0.855F), 0.72F);
+    private static final DustParticleOptions DUST_CRIMSON = new DustParticleOptions(net.minecraft.util.ARGB.colorFromFloat(1.0F, 0.96F, 0.16F, 0.18F), 0.85F);
+    private static final DustParticleOptions DUST_EMERALD = new DustParticleOptions(net.minecraft.util.ARGB.colorFromFloat(1.0F, 0.18F, 0.92F, 0.62F), 0.72F);
+    private static final DustParticleOptions DUST_CYAN = new DustParticleOptions(net.minecraft.util.ARGB.colorFromFloat(1.0F, 0.24F, 0.86F, 1.00F), 0.72F);
+    private static final DustParticleOptions DUST_AMBER = new DustParticleOptions(net.minecraft.util.ARGB.colorFromFloat(1.0F, 1.00F, 0.62F, 0.14F), 0.80F);
+    private static final DustParticleOptions DUST_VIOLET = new DustParticleOptions(net.minecraft.util.ARGB.colorFromFloat(1.0F, 0.68F, 0.34F, 0.98F), 0.82F);
+    private static final DustParticleOptions DUST_PLATINUM = new DustParticleOptions(net.minecraft.util.ARGB.colorFromFloat(1.0F, 0.96F, 0.98F, 1.00F), 0.85F);
+    private static final DustParticleOptions DUST_RAIN = new DustParticleOptions(net.minecraft.util.ARGB.colorFromFloat(1.0F, 0.30F, 0.56F, 0.98F), 0.75F);
+    private static final DustParticleOptions DUST_SILVER = new DustParticleOptions(net.minecraft.util.ARGB.colorFromFloat(1.0F, 0.76F, 0.82F, 0.90F), 0.76F);
+    private static final DustParticleOptions DUST_SAKURA = new DustParticleOptions(net.minecraft.util.ARGB.colorFromFloat(1.0F, 1.00F, 0.68F, 0.82F), 0.68F);
 
     private static final Map<BlockPos, TableTracker> TABLES = new HashMap<BlockPos, TableTracker>();
     private static final Random RANDOM = new Random();
@@ -106,12 +106,12 @@ public final class MahjongVfxPlayer {
         if (view == null || view.getTablePos() == null) {
             return;
         }
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.world == null || mc.player == null) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null || mc.player == null) {
             return;
         }
         BlockPos pos = view.getTablePos();
-        if (mc.player.squaredDistanceTo(pos.getX() + 0.5D, pos.getY() + 0.5D, pos.getZ() + 0.5D) > MAX_EFFECT_DISTANCE_SQ) {
+        if (mc.player.distanceToSqr(pos.getX() + 0.5D, pos.getY() + 0.5D, pos.getZ() + 0.5D) > MAX_EFFECT_DISTANCE_SQ) {
             TABLES.remove(pos);
             return;
         }
@@ -174,10 +174,10 @@ public final class MahjongVfxPlayer {
             tracker.voiceQueue.clear();
             tracker.deferredRoundStart = null;
         }
-        evaluateLocalNaturalTenpai(mc.world, pos, tracker, view, suppressedTenpaiMask);
+        evaluateLocalNaturalTenpai(mc.level, pos, tracker, view, suppressedTenpaiMask);
     }
 
-    private static void evaluateLocalNaturalTenpai(ClientWorld world,
+    private static void evaluateLocalNaturalTenpai(ClientLevel world,
                                                    BlockPos pos,
                                                    TableTracker tracker,
                                                    MahjongClientView view,
@@ -222,15 +222,15 @@ public final class MahjongVfxPlayer {
         tracker.localTenpaiTracker.finishBaselineSync();
     }
 
-    public static void onClientTick(MinecraftClient mc) {
-        if (mc == null || mc.world == null || mc.player == null || mc.isPaused()) {
+    public static void onClientTick(Minecraft mc) {
+        if (mc == null || mc.level == null || mc.player == null || mc.isPaused()) {
             return;
         }
         if (TABLES.isEmpty()) {
             return;
         }
 
-        ClientWorld world = mc.world;
+        ClientLevel world = mc.level;
         boolean particlesEnabled = BallSportsClientSettings.isMahjongParticleEffectsEnabled();
         boolean voicesEnabled = BallSportsClientSettings.isMahjongVoiceEnabled();
 
@@ -239,8 +239,8 @@ public final class MahjongVfxPlayer {
             Map.Entry<BlockPos, TableTracker> entry = it.next();
             BlockPos pos = entry.getKey();
             TableTracker tracker = entry.getValue();
-            if (mc.player.squaredDistanceTo(pos.getX() + 0.5D, pos.getY() + 0.5D, pos.getZ() + 0.5D) > MAX_EFFECT_DISTANCE_SQ
-                || !world.isChunkLoaded(pos)
+            if (mc.player.distanceToSqr(pos.getX() + 0.5D, pos.getY() + 0.5D, pos.getZ() + 0.5D) > MAX_EFFECT_DISTANCE_SQ
+                || !world.hasChunkAt(pos)
                 || !(LoadedBlocks.stateOrAir(world, pos).getBlock() instanceof MahjongTableBlock)) {
                 tracker.voiceQueue.clear();
                 tracker.timelines.clear();
@@ -408,7 +408,7 @@ public final class MahjongVfxPlayer {
         return !tracker.voiceQueue.isEmpty();
     }
 
-    private static void tickQueuedVoices(ClientWorld world, BlockPos pos, TableTracker tracker) {
+    private static void tickQueuedVoices(ClientLevel world, BlockPos pos, TableTracker tracker) {
         Iterator<QueuedVoice> it = tracker.voiceQueue.iterator();
         while (it.hasNext()) {
             QueuedVoice qv = it.next();
@@ -422,7 +422,7 @@ public final class MahjongVfxPlayer {
         }
     }
 
-    private static void playSeatVoice(ClientWorld world, BlockPos pos, int seat, SoundEvent sound) {
+    private static void playSeatVoice(ClientLevel world, BlockPos pos, int seat, SoundEvent sound) {
         double wx = pos.getX() + 0.5D;
         double wy = pos.getY() + MahjongTableLayout.TABLE_FELT_Y + 0.25D;
         double wz = pos.getZ() + 0.5D;
@@ -432,7 +432,7 @@ public final class MahjongVfxPlayer {
             wx += xz[0];
             wz += xz[1];
         }
-        world.playSound(wx, wy, wz, sound, SoundCategory.VOICE, 0.95F, 1.0F, false);
+        world.playLocalSound(wx, wy, wz, sound, SoundSource.VOICE, 0.95F, 1.0F, false);
     }
 
     private static int durationFor(MahjongVfxCatalog.VfxEvent ev) {
@@ -481,7 +481,7 @@ public final class MahjongVfxPlayer {
         }
     }
 
-    private static void tickPersistentSeatMarkers(ClientWorld world,
+    private static void tickPersistentSeatMarkers(ClientLevel world,
                                                   BlockPos pos,
                                                   TableTracker tracker,
                                                   MahjongClientView view,
@@ -538,7 +538,7 @@ public final class MahjongVfxPlayer {
         }
     }
 
-    private static void tickTimeline(ClientWorld world, BlockPos pos, ActiveTimeline tl, boolean particles) {
+    private static void tickTimeline(ClientLevel world, BlockPos pos, ActiveTimeline tl, boolean particles) {
         MahjongVfxCatalog.VfxEvent ev = tl.event;
         int t = tl.elapsed;
         switch (ev.getType()) {
@@ -547,11 +547,11 @@ public final class MahjongVfxPlayer {
                 if (particles) emitRoundStartParticles(world, pos, t);
                 break;
             case CHI:
-                playCallSound(world, pos, ev.getActorSeat(), SoundEvents.BLOCK_AMETHYST_BLOCK_STEP, 1.38F, SoundEvents.ENTITY_EXPERIENCE_ORB_PICKUP, 1.25F, t);
+                playCallSound(world, pos, ev.getActorSeat(), SoundEvents.AMETHYST_BLOCK_STEP, 1.38F, SoundEvents.EXPERIENCE_ORB_PICKUP, 1.25F, t);
                 if (particles) emitChiParticles(world, pos, ev, t);
                 break;
             case PON:
-                playCallSound(world, pos, ev.getActorSeat(), SoundEvents.BLOCK_AMETHYST_BLOCK_BREAK, 1.12F, SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(), 1.38F, t);
+                playCallSound(world, pos, ev.getActorSeat(), SoundEvents.AMETHYST_BLOCK_BREAK, 1.12F, SoundEvents.NOTE_BLOCK_CHIME.value(), 1.38F, t);
                 if (particles) emitPonParticles(world, pos, ev, t);
                 break;
             case KAN_OPEN:
@@ -564,7 +564,7 @@ public final class MahjongVfxPlayer {
                 break;
             case TENPAI_LOCK:
                 if (t == 0) {
-                    playSeatSound(world, pos, ev.getActorSeat(), SoundEvents.BLOCK_BEACON_ACTIVATE, 0.36F, 1.65F);
+                    playSeatSound(world, pos, ev.getActorSeat(), SoundEvents.BEACON_ACTIVATE, 0.36F, 1.65F);
                 }
                 if (particles) emitTenpaiLockParticles(world, pos, ev, t);
                 break;
@@ -576,20 +576,20 @@ public final class MahjongVfxPlayer {
                 break;
             case DORA_REVEAL:
                 if (t == 0) {
-                    playTableSound(world, pos, SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, 0.55F, 1.55F);
+                    playTableSound(world, pos, SoundEvents.AMETHYST_BLOCK_CHIME, 0.55F, 1.55F);
                 }
                 if (particles) emitDoraRevealParticles(world, pos, t);
                 break;
             case SICHUAN_SWAP_THREE:
                 if (t == 0) {
-                    playTableSound(world, pos, SoundEvents.ENTITY_ALLAY_AMBIENT_WITH_ITEM, 0.45F, 1.28F);
-                    playTableSound(world, pos, SoundEvents.BLOCK_ENCHANTMENT_TABLE_USE, 0.48F, 1.25F);
+                    playTableSound(world, pos, SoundEvents.ALLAY_AMBIENT_WITH_ITEM, 0.45F, 1.28F);
+                    playTableSound(world, pos, SoundEvents.ENCHANTMENT_TABLE_USE, 0.48F, 1.25F);
                 }
                 if (particles) emitSwapThreeParticles(world, pos, t);
                 break;
             case SICHUAN_VOID_LOCKED:
                 if (t == 0) {
-                    playTableSound(world, pos, SoundEvents.BLOCK_ENCHANTMENT_TABLE_USE, 0.55F, 1.15F);
+                    playTableSound(world, pos, SoundEvents.ENCHANTMENT_TABLE_USE, 0.55F, 1.15F);
                 }
                 if (particles) emitVoidLockedParticles(world, pos, t);
                 break;
@@ -597,32 +597,32 @@ public final class MahjongVfxPlayer {
                 if (t == 0) {
                     playTableSound(world, pos, SoundEvents.WEATHER_RAIN_ABOVE, 0.42F, 1.35F);
                 } else if (t == 2) {
-                    playSeatSound(world, pos, ev.getActorSeat(), SoundEvents.ENTITY_EXPERIENCE_ORB_PICKUP, 0.42F, 1.12F);
+                    playSeatSound(world, pos, ev.getActorSeat(), SoundEvents.EXPERIENCE_ORB_PICKUP, 0.42F, 1.12F);
                 }
                 if (particles) emitSichuanRainParticles(world, pos, ev, t);
                 break;
             case SICHUAN_BLOOD_WIN:
                 if (t == 0) {
-                    playTableSound(world, pos, SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(), 0.45F, 1.48F);
+                    playTableSound(world, pos, SoundEvents.NOTE_BLOCK_CHIME.value(), 0.45F, 1.48F);
                 }
                 if (particles) emitBloodWinParticles(world, pos, ev, t);
                 break;
             case SICHUAN_END_SETTLE:
                 if (t == 0) {
-                    playTableSound(world, pos, SoundEvents.BLOCK_NOTE_BLOCK_BASS.value(), 0.55F, 0.85F);
+                    playTableSound(world, pos, SoundEvents.NOTE_BLOCK_BASS.value(), 0.55F, 0.85F);
                 }
                 if (particles) emitSichuanEndSettleParticles(world, pos, ev, t);
                 break;
             case FLOWER_REPLACE:
                 if (t == 0) {
-                    playSeatSound(world, pos, ev.getActorSeat(), SoundEvents.BLOCK_CHERRY_LEAVES_STEP, 0.60F, 1.25F);
-                    playSeatSound(world, pos, ev.getActorSeat(), SoundEvents.BLOCK_AMETHYST_CLUSTER_HIT, 0.35F, 1.50F);
+                    playSeatSound(world, pos, ev.getActorSeat(), SoundEvents.CHERRY_LEAVES_STEP, 0.60F, 1.25F);
+                    playSeatSound(world, pos, ev.getActorSeat(), SoundEvents.AMETHYST_CLUSTER_HIT, 0.35F, 1.50F);
                 }
                 if (particles) emitFlowerReplaceParticles(world, pos, ev, t);
                 break;
             case EXHAUSTIVE_DRAW:
                 if (t == 0) {
-                    playTableSound(world, pos, SoundEvents.BLOCK_BEACON_DEACTIVATE, 0.48F, 0.84F);
+                    playTableSound(world, pos, SoundEvents.BEACON_DEACTIVATE, 0.48F, 0.84F);
                 }
                 if (particles) emitExhaustiveDrawParticles(world, pos, t);
                 break;
@@ -641,13 +641,13 @@ public final class MahjongVfxPlayer {
 
     // ---------- 音效编排（不依赖女仆语音开关，纯 BLOCKS 声道空间发音） ----------
 
-    private static void playTableSound(ClientWorld world, BlockPos pos, SoundEvent sound, float vol, float pitch) {
+    private static void playTableSound(ClientLevel world, BlockPos pos, SoundEvent sound, float vol, float pitch) {
         if (sound == null) return;
-        world.playSound(pos.getX() + 0.5D, pos.getY() + MahjongTableLayout.TABLE_FELT_Y + 0.1D, pos.getZ() + 0.5D,
-            sound, SoundCategory.BLOCKS, vol, pitch, false);
+        world.playLocalSound(pos.getX() + 0.5D, pos.getY() + MahjongTableLayout.TABLE_FELT_Y + 0.1D, pos.getZ() + 0.5D,
+            sound, SoundSource.BLOCKS, vol, pitch, false);
     }
 
-    private static void playSeatSound(ClientWorld world, BlockPos pos, int seat, SoundEvent sound, float vol, float pitch) {
+    private static void playSeatSound(ClientLevel world, BlockPos pos, int seat, SoundEvent sound, float vol, float pitch) {
         if (sound == null) return;
         if (seat < 0 || seat > 3) {
             playTableSound(world, pos, sound, vol, pitch);
@@ -655,18 +655,18 @@ public final class MahjongVfxPlayer {
         }
         float[] xz = new float[2];
         MahjongTableLayout.seatLocalToWorldXZ(seat, 0.0F, 0.55F, xz);
-        world.playSound(pos.getX() + 0.5D + xz[0], pos.getY() + MahjongTableLayout.TABLE_FELT_Y + 0.12D, pos.getZ() + 0.5D + xz[1],
-            sound, SoundCategory.BLOCKS, vol, pitch, false);
+        world.playLocalSound(pos.getX() + 0.5D + xz[0], pos.getY() + MahjongTableLayout.TABLE_FELT_Y + 0.12D, pos.getZ() + 0.5D + xz[1],
+            sound, SoundSource.BLOCKS, vol, pitch, false);
     }
 
-    private static void playRoundStartSounds(ClientWorld world, BlockPos pos, int t) {
+    private static void playRoundStartSounds(ClientLevel world, BlockPos pos, int t) {
         if (t == 0) {
-            playTableSound(world, pos, SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, 0.55F, 1.15F);
-            playTableSound(world, pos, SoundEvents.BLOCK_ENCHANTMENT_TABLE_USE, 0.30F, 1.45F);
+            playTableSound(world, pos, SoundEvents.AMETHYST_BLOCK_CHIME, 0.55F, 1.15F);
+            playTableSound(world, pos, SoundEvents.ENCHANTMENT_TABLE_USE, 0.30F, 1.45F);
         }
     }
 
-    private static void playCallSound(ClientWorld world, BlockPos pos, int seat,
+    private static void playCallSound(ClientLevel world, BlockPos pos, int seat,
                                       SoundEvent s1, float p1, SoundEvent s2, float p2, int t) {
         if (t == 0) {
             playSeatSound(world, pos, seat, s1, 0.50F, p1);
@@ -674,58 +674,58 @@ public final class MahjongVfxPlayer {
         }
     }
 
-    private static void playKanSound(ClientWorld world, BlockPos pos, int seat, boolean concealed, int t) {
+    private static void playKanSound(ClientLevel world, BlockPos pos, int seat, boolean concealed, int t) {
         if (t == 0) {
-            playSeatSound(world, pos, seat, SoundEvents.ENTITY_EVOKER_CAST_SPELL, 0.45F, concealed ? 0.90F : 1.15F);
-            playSeatSound(world, pos, seat, SoundEvents.BLOCK_BELL_USE, 0.48F, concealed ? 1.10F : 1.32F);
+            playSeatSound(world, pos, seat, SoundEvents.EVOKER_CAST_SPELL, 0.45F, concealed ? 0.90F : 1.15F);
+            playSeatSound(world, pos, seat, SoundEvents.BELL_BLOCK, 0.48F, concealed ? 1.10F : 1.32F);
         }
     }
 
-    private static void playRiichiSounds(ClientWorld world, BlockPos pos, int seat, boolean dbl, int t) {
+    private static void playRiichiSounds(ClientLevel world, BlockPos pos, int seat, boolean dbl, int t) {
         if (t == 0) {
-            playSeatSound(world, pos, seat, SoundEvents.BLOCK_BELL_RESONATE, 0.55F, dbl ? 1.45F : 1.30F);
-            playSeatSound(world, pos, seat, SoundEvents.ENTITY_LIGHTNING_BOLT_THUNDER, 0.24F, 1.80F);
+            playSeatSound(world, pos, seat, SoundEvents.BELL_RESONATE, 0.55F, dbl ? 1.45F : 1.30F);
+            playSeatSound(world, pos, seat, SoundEvents.LIGHTNING_BOLT_THUNDER, 0.24F, 1.80F);
         } else if (dbl && t == 2) {
-            playSeatSound(world, pos, seat, SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(), 0.50F, 1.42F);
+            playSeatSound(world, pos, seat, SoundEvents.NOTE_BLOCK_CHIME.value(), 0.50F, 1.42F);
         }
     }
 
-    private static void playTsumoSounds(ClientWorld world, BlockPos pos, MahjongVfxCatalog.VfxEvent ev, int t) {
+    private static void playTsumoSounds(ClientLevel world, BlockPos pos, MahjongVfxCatalog.VfxEvent ev, int t) {
         MahjongVfxCatalog.WinTier tier = ev.getWinTier();
         int seat = ev.getActorSeat();
         if (t == 0) {
-            playSeatSound(world, pos, seat, SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(), 0.55F, 1.25F);
-            playSeatSound(world, pos, seat, SoundEvents.ENTITY_PLAYER_LEVELUP, 0.50F, tier == MahjongVfxCatalog.WinTier.NORMAL ? 1.20F : 1.05F);
+            playSeatSound(world, pos, seat, SoundEvents.NOTE_BLOCK_CHIME.value(), 0.55F, 1.25F);
+            playSeatSound(world, pos, seat, SoundEvents.PLAYER_LEVELUP, 0.50F, tier == MahjongVfxCatalog.WinTier.NORMAL ? 1.20F : 1.05F);
             if (tier != MahjongVfxCatalog.WinTier.NORMAL) {
-                playSeatSound(world, pos, seat, SoundEvents.BLOCK_BELL_RESONATE, 0.55F, 1.22F);
+                playSeatSound(world, pos, seat, SoundEvents.BELL_RESONATE, 0.55F, 1.22F);
             }
             if (tier == MahjongVfxCatalog.WinTier.YAKUMAN) {
-                playTableSound(world, pos, SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(), 0.56F, 1.19F);
-                playTableSound(world, pos, SoundEvents.BLOCK_NOTE_BLOCK_HARP.value(), 0.48F, 1.50F);
-                playTableSound(world, pos, SoundEvents.ENTITY_LIGHTNING_BOLT_THUNDER, 0.26F, 1.20F);
+                playTableSound(world, pos, SoundEvents.NOTE_BLOCK_CHIME.value(), 0.56F, 1.19F);
+                playTableSound(world, pos, SoundEvents.NOTE_BLOCK_HARP.value(), 0.48F, 1.50F);
+                playTableSound(world, pos, SoundEvents.LIGHTNING_BOLT_THUNDER, 0.26F, 1.20F);
             }
         } else if (t == 6 && ev.isSpecialBonus()) {
-            playSeatSound(world, pos, seat, SoundEvents.ENTITY_FIREWORK_ROCKET_TWINKLE, 0.48F, 1.35F);
+            playSeatSound(world, pos, seat, SoundEvents.FIREWORK_ROCKET_TWINKLE, 0.48F, 1.35F);
         }
     }
 
-    private static void playRonSounds(ClientWorld world, BlockPos pos, MahjongVfxCatalog.VfxEvent ev, int t) {
+    private static void playRonSounds(ClientLevel world, BlockPos pos, MahjongVfxCatalog.VfxEvent ev, int t) {
         MahjongVfxCatalog.WinTier tier = ev.getWinTier();
         if (t == 0) {
-            playSeatSound(world, pos, ev.getSourceSeat(), SoundEvents.BLOCK_RESPAWN_ANCHOR_CHARGE, 0.42F, 1.45F);
+            playSeatSound(world, pos, ev.getSourceSeat(), SoundEvents.RESPAWN_ANCHOR_CHARGE, 0.42F, 1.45F);
         } else if (t == 7) {
-            playSeatSound(world, pos, ev.getActorSeat(), SoundEvents.ENTITY_PLAYER_LEVELUP, 0.52F, 1.15F);
-            playSeatSound(world, pos, ev.getActorSeat(), SoundEvents.BLOCK_BELL_USE, 0.55F, 1.30F);
+            playSeatSound(world, pos, ev.getActorSeat(), SoundEvents.PLAYER_LEVELUP, 0.52F, 1.15F);
+            playSeatSound(world, pos, ev.getActorSeat(), SoundEvents.BELL_BLOCK, 0.55F, 1.30F);
             if (tier == MahjongVfxCatalog.WinTier.MANGAN) {
-                playSeatSound(world, pos, ev.getActorSeat(), SoundEvents.ENTITY_FIREWORK_ROCKET_BLAST, 0.52F, 1.15F);
+                playSeatSound(world, pos, ev.getActorSeat(), SoundEvents.FIREWORK_ROCKET_BLAST, 0.52F, 1.15F);
             } else if (tier == MahjongVfxCatalog.WinTier.YAKUMAN) {
-                playTableSound(world, pos, SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(), 0.56F, 1.19F);
-                playTableSound(world, pos, SoundEvents.BLOCK_NOTE_BLOCK_HARP.value(), 0.48F, 1.50F);
-                playTableSound(world, pos, SoundEvents.ENTITY_FIREWORK_ROCKET_LARGE_BLAST, 0.55F, 1.05F);
-                playTableSound(world, pos, SoundEvents.ENTITY_LIGHTNING_BOLT_IMPACT, 0.30F, 1.25F);
+                playTableSound(world, pos, SoundEvents.NOTE_BLOCK_CHIME.value(), 0.56F, 1.19F);
+                playTableSound(world, pos, SoundEvents.NOTE_BLOCK_HARP.value(), 0.48F, 1.50F);
+                playTableSound(world, pos, SoundEvents.FIREWORK_ROCKET_LARGE_BLAST, 0.55F, 1.05F);
+                playTableSound(world, pos, SoundEvents.LIGHTNING_BOLT_IMPACT, 0.30F, 1.25F);
             }
         } else if (t == 10 && ev.isSpecialBonus()) {
-            playSeatSound(world, pos, ev.getActorSeat(), SoundEvents.ENTITY_FIREWORK_ROCKET_TWINKLE, 0.48F, 1.38F);
+            playSeatSound(world, pos, ev.getActorSeat(), SoundEvents.FIREWORK_ROCKET_TWINKLE, 0.48F, 1.38F);
         }
     }
 
@@ -739,8 +739,8 @@ public final class MahjongVfxPlayer {
         outXYZ[2] = tablePos.getZ() + 0.5D + xz[1];
     }
 
-    private static void emitRing(ClientWorld world, double cx, double cy, double cz, double radius, int points,
-                                 ParticleEffect effect, double vy) {
+    private static void emitRing(ClientLevel world, double cx, double cy, double cz, double radius, int points,
+                                 ParticleOptions effect, double vy) {
         for (int i = 0; i < points; i++) {
             double ang = (2.0D * Math.PI * i) / points;
             world.addParticle(effect,
@@ -751,7 +751,7 @@ public final class MahjongVfxPlayer {
         }
     }
 
-    private static void emitRoundStartParticles(ClientWorld world, BlockPos pos, int t) {
+    private static void emitRoundStartParticles(ClientLevel world, BlockPos pos, int t) {
         if (t % 2 != 0) return;
         float prog = t / 12.0F;
         double[] xyz = new double[3];
@@ -767,7 +767,7 @@ public final class MahjongVfxPlayer {
         }
     }
 
-    private static void emitChiParticles(ClientWorld world, BlockPos pos, MahjongVfxCatalog.VfxEvent ev, int t) {
+    private static void emitChiParticles(ClientLevel world, BlockPos pos, MahjongVfxCatalog.VfxEvent ev, int t) {
         if (t % 2 != 0) return;
         int actor = ev.getActorSeat();
         if (actor < 0 || actor > 3) return;
@@ -791,7 +791,7 @@ public final class MahjongVfxPlayer {
         }
     }
 
-    private static void emitPonParticles(ClientWorld world, BlockPos pos, MahjongVfxCatalog.VfxEvent ev, int t) {
+    private static void emitPonParticles(ClientLevel world, BlockPos pos, MahjongVfxCatalog.VfxEvent ev, int t) {
         if (t > 8) return;
         int actor = ev.getActorSeat();
         if (actor < 0 || actor > 3) return;
@@ -805,7 +805,7 @@ public final class MahjongVfxPlayer {
         }
     }
 
-    private static void emitKanParticles(ClientWorld world, BlockPos pos, MahjongVfxCatalog.VfxEvent ev, boolean concealed, int t) {
+    private static void emitKanParticles(ClientLevel world, BlockPos pos, MahjongVfxCatalog.VfxEvent ev, boolean concealed, int t) {
         if (t > 12 || t % 2 != 0) return;
         int actor = ev.getActorSeat();
         if (actor < 0 || actor > 3) return;
@@ -819,7 +819,7 @@ public final class MahjongVfxPlayer {
         }
     }
 
-    private static void emitTenpaiLockParticles(ClientWorld world, BlockPos pos, MahjongVfxCatalog.VfxEvent ev, int t) {
+    private static void emitTenpaiLockParticles(ClientLevel world, BlockPos pos, MahjongVfxCatalog.VfxEvent ev, int t) {
         if (t > 12 || t % 2 != 0) return;
         int actor = ev.getActorSeat();
         if (actor < 0 || actor > 3) return;
@@ -838,7 +838,7 @@ public final class MahjongVfxPlayer {
      * 自然听牌（国标/港麻/川麻/暗听）觉醒特效：
      * 在自己手牌前缘与桌沿掠过约 32 颗金色 #FFD54F + 翡翠 #26C6DA 星尘与 END_ROD，绝不遮挡牌面。
      */
-    private static void emitNaturalTenpaiAwakenParticles(ClientWorld world, BlockPos pos, int seat, int t) {
+    private static void emitNaturalTenpaiAwakenParticles(ClientLevel world, BlockPos pos, int seat, int t) {
         if (seat < 0 || seat > 3 || t < 0 || t >= 14) {
             return;
         }
@@ -862,7 +862,7 @@ public final class MahjongVfxPlayer {
         }
     }
 
-    private static void emitRiichiParticles(ClientWorld world, BlockPos pos, int seat, boolean dbl, int t, int dur) {
+    private static void emitRiichiParticles(ClientLevel world, BlockPos pos, int seat, boolean dbl, int t, int dur) {
         if (seat < 0 || seat > 3) return;
         double[] xyz = new double[3];
         seatWorldPos(pos, seat, 0.0F, 0.03F, 0.200F, xyz);
@@ -884,7 +884,7 @@ public final class MahjongVfxPlayer {
         }
     }
 
-    private static void emitDoraRevealParticles(ClientWorld world, BlockPos pos, int t) {
+    private static void emitDoraRevealParticles(ClientLevel world, BlockPos pos, int t) {
         if (t % 2 != 0 || t > 12) return;
         double[] xyz = new double[3];
         seatWorldPos(pos, 2, 0.0F, 0.12F, MahjongTableLayout.WALL_Z, xyz);
@@ -895,7 +895,7 @@ public final class MahjongVfxPlayer {
         }
     }
 
-    private static void emitSwapThreeParticles(ClientWorld world, BlockPos pos, int t) {
+    private static void emitSwapThreeParticles(ClientLevel world, BlockPos pos, int t) {
         if (t > 14) return;
         double frac = t / 14.0D;
         double[] p0 = new double[3];
@@ -913,7 +913,7 @@ public final class MahjongVfxPlayer {
         }
     }
 
-    private static void emitVoidLockedParticles(ClientWorld world, BlockPos pos, int t) {
+    private static void emitVoidLockedParticles(ClientLevel world, BlockPos pos, int t) {
         if (t != 0 && t != 5 && t != 9) return;
         double[] xyz = new double[3];
         for (int s = 0; s < 4; s++) {
@@ -925,7 +925,7 @@ public final class MahjongVfxPlayer {
         }
     }
 
-    private static void emitSichuanRainParticles(ClientWorld world, BlockPos pos, MahjongVfxCatalog.VfxEvent ev, int t) {
+    private static void emitSichuanRainParticles(ClientLevel world, BlockPos pos, MahjongVfxCatalog.VfxEvent ev, int t) {
         if (t % 2 != 0) return;
         double[] xyz = new double[3];
         if (ev.getActorSeat() >= 0 && ev.getActorSeat() < 4 && t <= 12) {
@@ -945,7 +945,7 @@ public final class MahjongVfxPlayer {
         }
     }
 
-    private static void emitBloodWinParticles(ClientWorld world, BlockPos pos, MahjongVfxCatalog.VfxEvent ev, int t) {
+    private static void emitBloodWinParticles(ClientLevel world, BlockPos pos, MahjongVfxCatalog.VfxEvent ev, int t) {
         if (t % 3 != 0) return;
         double[] xyz = new double[3];
         for (int s = 0; s < 4; s++) {
@@ -955,7 +955,7 @@ public final class MahjongVfxPlayer {
         }
     }
 
-    private static void emitSichuanEndSettleParticles(ClientWorld world, BlockPos pos, MahjongVfxCatalog.VfxEvent ev, int t) {
+    private static void emitSichuanEndSettleParticles(ClientLevel world, BlockPos pos, MahjongVfxCatalog.VfxEvent ev, int t) {
         if (t % 3 != 0) return;
         double[] xyz = new double[3];
         for (int s = 0; s < 4; s++) {
@@ -965,7 +965,7 @@ public final class MahjongVfxPlayer {
         }
     }
 
-    private static void emitFlowerReplaceParticles(ClientWorld world, BlockPos pos, MahjongVfxCatalog.VfxEvent ev, int t) {
+    private static void emitFlowerReplaceParticles(ClientLevel world, BlockPos pos, MahjongVfxCatalog.VfxEvent ev, int t) {
         if (t % 2 != 0 || ev.getActorSeat() < 0 || ev.getActorSeat() > 3) return;
         double[] xyz = new double[3];
         seatWorldPos(pos, ev.getActorSeat(), 0.20F, 0.36F, 0.58F, xyz);
@@ -979,7 +979,7 @@ public final class MahjongVfxPlayer {
         }
     }
 
-    private static void emitExhaustiveDrawParticles(ClientWorld world, BlockPos pos, int t) {
+    private static void emitExhaustiveDrawParticles(ClientLevel world, BlockPos pos, int t) {
         if (t % 3 != 0) return;
         double r = 0.18D + (t / 24.0D) * 0.58D;
         emitRing(world, pos.getX() + 0.5D, pos.getY() + MahjongTableLayout.TABLE_FELT_Y + 0.10D,
@@ -991,13 +991,13 @@ public final class MahjongVfxPlayer {
         }
     }
 
-    private static void emitTsumoParticles(ClientWorld world, BlockPos pos, MahjongVfxCatalog.VfxEvent ev, int t, int dur) {
+    private static void emitTsumoParticles(ClientLevel world, BlockPos pos, MahjongVfxCatalog.VfxEvent ev, int t, int dur) {
         int seat = ev.getActorSeat();
         if (seat < 0 || seat > 3) return;
         emitWinCelebrationAtSeat(world, pos, seat, ev.getWinTier(), ev.isSpecialBonus(), t, dur, true);
     }
 
-    private static void emitRonParticles(ClientWorld world, BlockPos pos, MahjongVfxCatalog.VfxEvent ev, int t, int dur) {
+    private static void emitRonParticles(ClientLevel world, BlockPos pos, MahjongVfxCatalog.VfxEvent ev, int t, int dur) {
         if (t <= 6) {
             int srcSeat = ev.getSourceSeat();
             double[] src = new double[3];
@@ -1030,7 +1030,7 @@ public final class MahjongVfxPlayer {
         }
     }
 
-    private static void emitWinCelebrationAtSeat(ClientWorld world,
+    private static void emitWinCelebrationAtSeat(ClientLevel world,
                                                  BlockPos pos,
                                                  int seat,
                                                  MahjongVfxCatalog.WinTier tier,

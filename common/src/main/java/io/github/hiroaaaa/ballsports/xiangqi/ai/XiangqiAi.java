@@ -56,6 +56,7 @@ public final class XiangqiAi {
         final int[][] scorePool = new int[20][XiangqiBoard.MAX_LEGAL_MOVES];
         final long[] pathHashes = new long[24];
         int nodes;
+        int nextCheck = 256;
         boolean aborted;
 
         SearchContext(XiangqiBoard board,
@@ -76,11 +77,11 @@ public final class XiangqiAi {
             if (aborted) {
                 return true;
             }
-            if ((nodes & 255) == 0 && (nodes >= maxNodes || System.nanoTime() >= deadlineNanos)) {
-                aborted = true;
-                return true;
-            }
-            return false;
+            // Leaf nodes can skip the check, so a multiple of 256 may never be observed.
+            if (nodes < nextCheck) return false;
+            nextCheck = nodes + 256;
+            aborted = nodes >= maxNodes || System.nanoTime() >= deadlineNanos || Thread.currentThread().isInterrupted();
+            return aborted;
         }
     }
 
@@ -91,8 +92,11 @@ public final class XiangqiAi {
         if (sourceBoard == null || !sourceBoard.isOngoing()) {
             return null;
         }
+        return searchSnapshot(sourceBoard.copy(), difficulty, rng);
+    }
+
+    static SearchResult searchSnapshot(XiangqiBoard board, MaidPingPongDifficulty difficulty, Random rng) {
         MaidPingPongDifficulty tier = difficulty == null ? MaidPingPongDifficulty.NORMAL : difficulty;
-        XiangqiBoard board = sourceBoard.copy();
         int[] rootMoves = new int[XiangqiBoard.MAX_LEGAL_MOVES];
         int rootCount = board.generateLegalMovesPacked(rootMoves);
         if (rootCount <= 0) {
@@ -114,7 +118,6 @@ public final class XiangqiAi {
         int bestMove = rootMoves[0];
         int bestScore = -INF;
         int depthReached = 0;
-        int[] rootScores = new int[rootCount];
         int[] completedMoves = new int[rootCount];
         int[] completedScores = new int[rootCount];
         int[] iterScores = new int[rootCount];
@@ -166,7 +169,7 @@ public final class XiangqiAi {
             }
         }
         rootMoves = completedMoves;
-        rootScores = completedScores;
+        int[] rootScores = completedScores;
 
         // Apply controlled randomness for EASY / NORMAL so lower tiers feel distinct and beatable
         if (rng != null && rootCount > 1 && (tier == MaidPingPongDifficulty.EASY || tier == MaidPingPongDifficulty.NORMAL)) {

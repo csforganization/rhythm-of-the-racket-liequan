@@ -4,10 +4,12 @@ import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.aeroplane.AirGame;
 import io.github.hiroaaaa.ballsports.card.*;
 import io.github.hiroaaaa.ballsports.card.BoardHud.*;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.text.Text;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
+import java.util.List;
 import static io.github.hiroaaaa.ballsports.card.BoardIcon.*;
 import static io.github.hiroaaaa.ballsports.card.StarlightParty.*;
 import static io.github.hiroaaaa.ballsports.card.client.PartyClient.msg;
@@ -15,8 +17,8 @@ import static io.github.hiroaaaa.ballsports.card.client.PartyClient.msg;
 final class TableHud {
     private static final int GOLD=0xffd262,WHITE=0xf5faff,MINT=0x83edcb;
     private static final int[] GROUP_COLOR={0x995e42,0x82dbff,0xeb6aba,0xff9233,0xe53943,0xf4dc39,0x49c882,0x586bea};
-    private final MinecraftClient mc;
-    private final DrawContext c;
+    private final Minecraft mc;
+    private final GuiGraphicsExtractor c;
     private final CardTableBlockEntity t;
     private final AirGame air;
     private final Monopoly m;
@@ -28,54 +30,58 @@ final class TableHud {
     private static long entered;
     private int alpha=255;
 
-    TableHud(MinecraftClient mc,DrawContext c,CardTableBlockEntity t) {
+    TableHud(Minecraft mc,GuiGraphicsExtractor c,CardTableBlockEntity t) {
         this.mc=mc; this.c=c; this.t=t;
         air=t.air; m=t.mono; p=t.party;
         turn=p!=null?p.turn:m!=null?m.turn:air.turn;
         mask=p!=null?p.mask:m!=null?m.mask:air.mask;
-        me=t.seat(mc.player.getUuid());
-        layout=new Layout(mc.getWindow().getScaledWidth(),mc.getWindow().getScaledHeight());
-        now=mc.world.getTime()+mc.getRenderTickCounter().getTickDelta(false);
+        me=t.seat(mc.player.getUUID());
+        layout=new Layout(mc.getWindow().getGuiScaledWidth(),mc.getWindow().getGuiScaledHeight());
+        now=AirClient.boardTime(t,mc.getDeltaTracker().getGameTimeDeltaPartialTick(false));
     }
-    static void icon(DrawContext c,BoardIcon id,int x,int y) {
-        c.drawTexture(BallSportsMod.id(id.path()),x,y,16,16,0,0,16,16,16,16);
+    static void icon(GuiGraphicsExtractor c,BoardIcon id,int x,int y) {
+        icon(c, id, x, y, 255);
     }
-    private static String tr(String key,Object... args) { return Text.translatable("board.ballsports."+key,args).getString(); }
-    private static String estateText(String key,Object... args) { return Text.translatable("mono.ballsports."+key,args).getString(); }
+    private static void icon(GuiGraphicsExtractor c, BoardIcon id, int x, int y, int opacity) {
+        c.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, BallSportsMod.id(id.path()),
+                x, y, 0, 0, 16, 16, 16, 16, (opacity << 24) | 0xffffff);
+    }
+    private static String tr(String key,Object... args) { return Component.translatable("board.ballsports."+key,args).getString(); }
+    private static String estateText(String key,Object... args) { return Component.translatable("mono.ballsports."+key,args).getString(); }
     private String name(int i) {
-        if (t.virtualAiSeat(i)) return Text.translatable("ballsports.virtual_ai.name",i+1).getString();
+        if (t.virtualAiSeat(i)) return Component.translatable("ballsports.virtual_ai.name",i+1).getString();
         if (t.maidSeat(i)) return t.maidName(i);
-        PlayerEntity player=t.occupant(i)==null?null:mc.world.getPlayerByUuid(t.occupant(i));
-        return player==null?Text.translatable("ballsports.virtual_ai.name",i+1).getString():player.getName().getString();
+        Player player=t.occupant(i)==null?null:mc.level.getPlayerByUUID(t.occupant(i));
+        return player==null?Component.translatable("ballsports.virtual_ai.name",i+1).getString():player.getName().getString();
     }
     private void panel(Rect r,int edge) {
         c.fill(r.x,r.y,r.x+r.w,r.y+r.h,0xc0000000|edge);
         c.fill(r.x+1,r.y+1,r.x+r.w-1,r.y+r.h-1,0xf1111d30);
     }
     private void line(String s,int x,int y,int w,int color) {
-        float k=Math.min(1,w/(float)Math.max(1,mc.textRenderer.getWidth(s)));
-        c.getMatrices().push();
-        c.getMatrices().translate(x,y,0);
-        c.getMatrices().scale(k,k,1);
-        c.drawTextWithShadow(mc.textRenderer,s,0,0,(alpha<<24)|color);
-        c.getMatrices().pop();
+        float k=Math.min(1,w/(float)Math.max(1,mc.font.width(s)));
+        c.pose().pushMatrix();
+        c.pose().translate(x,y);
+        c.pose().scale(k,k);
+        c.text(mc.font,s,0,0,(alpha<<24)|color);
+        c.pose().popMatrix();
     }
     private void badge(BoardIcon id,String s,int x,int y,int w,int color) {
         icon(c,id,x,y);
         line(s,x+18,y+4,w-18,color);
     }
     private void big(int n,int x,int y) {
-        c.getMatrices().push();
-        c.getMatrices().translate(x,y,0);
-        c.getMatrices().scale(1.35f,1.35f,1);
+        c.pose().pushMatrix();
+        c.pose().translate(x,y);
+        c.pose().scale(1.35f,1.35f);
         line(""+n,0,0,48,GOLD);
-        c.getMatrices().pop();
+        c.pose().popMatrix();
     }
     void draw(int hover) {
-        c.getMatrices().push();
-        c.getMatrices().scale(layout.scale,layout.scale,1);
+        c.pose().pushMatrix();
+        c.pose().scale(layout.scale,layout.scale);
         if (mask==0) {
-            line(p!=null?msg("idle"):Text.translatable("air.ballsports.idle").getString(),layout.top.x,10,320,GOLD);
+            line(p!=null?msg("idle"):Component.translatable("air.ballsports.idle").getString(),layout.top.x,10,320,GOLD);
         } else {
             for (int i=0;i<4;i++) if ((mask>>i&1)!=0 || m!=null && t.occupant(i)!=null) seat(i);
             header();
@@ -83,7 +89,9 @@ final class TableHud {
             if (hover>=0 && !mini()) detail(hover);
             events();
         }
-        c.getMatrices().pop();
+        c.pose().popMatrix();
+        // Rules and controls use the native GUI font, independent of the board's scale.
+        if (mask!=0 && mini()) miniHelp(p.arena);
     }
     private boolean mini() { return p!=null && p.phase>=INTRO && p.phase<=RETURN; }
     private void seat(int i) {
@@ -98,9 +106,9 @@ final class TableHud {
         boolean hasRightIcon=p!=null || mOut || mJail;
         String rawName=(active?"▶ ":"")+(i+1)+" "+name(i);
         int nameW=BoardHud.seatNameTextWidth(hasAi,hasRightIcon);
-        String shownName=BoardHud.truncate(rawName,nameW,mc.textRenderer::getWidth);
+        String shownName=BoardHud.truncate(rawName,nameW,mc.font::width);
         icon(c,air!=null?plane(color):token(i),x,y);
-        c.drawTextWithShadow(mc.textRenderer,shownName,x+BoardHud.TEXT_OFFSET,y+4,(alpha<<24)|(active?GOLD:WHITE));
+        c.text(mc.font,shownName,x+BoardHud.TEXT_OFFSET,y+4,(alpha<<24)|(active?GOLD:WHITE));
         if (hasAi) badge(AI,""+(1+t.rules.maidTier())+(active?"...".substring(0,(int)(now/5%4)):""),
                 x+(hasRightIcon?BoardHud.AI_BADGE_WITH_RIGHT_X:BoardHud.AI_BADGE_NO_RIGHT_X),y,BoardHud.AI_BADGE_WIDTH,MINT);
         if (p!=null) {
@@ -163,14 +171,9 @@ final class TableHud {
                 String score=p.phase==PRIZE?"#"+(1+a.place(i))+" +"+a.reward[i]:(a.out[i]!=0?"× ":extraTag)+a.score[i];
                 badge(ffa?token(i):a.team[i]==0?RED:BLUE,"#"+(i+1)+" "+team+" "+score,x+78*i,y+19,76,PartyRenderer.COLORS[i]);
             }
-            if (p.phase==INTRO) introBanner(a);
-            int scheme=me>=0?a.controlScheme(me):0;
-            String moveKey=msg("move"+scheme);
-            String actKey=msg("act"+a.game+(a.game==PartyArena.BOSS && me==a.boss?"b":a.game==PartyArena.HAMMER && me==a.boss?"b":""));
-            String coolText=me>=0?(a.cool[me]>0?msg("cool_short",a.cool[me]):msg("ready")):"";
-            keys=me>=0?msg("keys_bar",moveKey,actKey,coolText):msg("hint"+a.game);
+            return;
         } else {
-            String game=Text.translatable("guide.ballsports."+(p!=null?"party":m!=null?"mono":"air")+".title").getString();
+            String game=Component.translatable("guide.ballsports."+(p!=null?"party":m!=null?"mono":"air")+".title").getString();
             int round=p!=null?p.round:m!=null?m.round:air.round,limit=p!=null?p.limit:m!=null?m.limit:0;
             if (p!=null) {
                 badge(BoardIcon.STAR,game,x,y,104,GOLD);
@@ -204,7 +207,7 @@ final class TableHud {
                         (air.sixes==3 && (air.options&AirGame.PENALTY)!=0?"penalty":"pass"):
                         air.phase==AirGame.DICE?"rolling":air.phase==AirGame.FLIGHT?"moving":
                         me!=turn?"other":air.phase==AirGame.ROLL?"roll":"pick";
-                state=Text.translatable("air.ballsports."+key,Text.translatable("air.ballsports.color"+air.color(turn)),air.die).getString();
+                state=Component.translatable("air.ballsports."+key,Component.translatable("air.ballsports.color"+air.color(turn)),air.die).getString();
             }
             if (me>=0 && me==turn && t.playing() && (p!=null?p.phase:m!=null?m.phase:air.phase)==ROLL) keys+="  "+tr("roll");
             if (p!=null && (p.phase==BUY || p.phase==EXACT || p.phase==STEAL))
@@ -212,57 +215,76 @@ final class TableHud {
             else line(state,x,y+23,308,WHITE);
         }
         Rect k=layout.keys;
-        if (mini() && me>=0) {
-            int barW=48,gap=6;
-            int textW=Math.min(k.w-barW-gap-8,mc.textRenderer.getWidth(keys));
-            int startX=k.x+(k.w-(textW+gap+barW))/2;
-            line(keys,startX,k.y+5,k.w-barW-gap-8,WHITE);
-            int bx=startX+textW+gap,by=k.y+7;
-            int maxC=Math.max(1,p.arena.maxCooldown(me)),cur=Math.max(0,p.arena.cool[me]);
-            int fill=(barW-2)*(maxC-Math.min(maxC,cur))/maxC;
-            c.fill(bx,by,bx+barW,by+6,0xd0182438);
-            c.fill(bx+1,by+1,bx+barW-1,by+5,0xff0a101d);
-            c.fill(bx+1,by+1,bx+1+fill,by+5,cur==0?0xff53e8ab:0xff66c8ff);
-        } else {
-            line(keys,k.x+(k.w-Math.min(k.w-8,mc.textRenderer.getWidth(keys)))/2,k.y+5,k.w-8,WHITE);
-        }
+        int keysY=me>=0 && io.github.hiroaaaa.ballsports.core.client.GameHudFocus.active(mc)
+                ? (int)(c.guiHeight()/layout.scale)-17 : k.y+5;
+        line(keys,k.x+(k.w-Math.min(k.w-8,mc.font.width(keys)))/2,keysY,k.w-8,WHITE);
     }
-    private void introBanner(PartyArena a) {
-        Rect b=layout.board;
-        int bw=Math.min(312,b.w-8),bh=a.ffa()?46:60;
-        int bx=b.x+(b.w-bw)/2,by=b.y+6;
-        c.fill(bx,by,bx+bw,by+bh,0xe6101b2e);
-        c.fill(bx,by,bx+bw,by+2,GOLD);
-        c.fill(bx,by+bh-2,bx+bw,by+bh,GOLD);
-        String mode=msg(a.ffa()?"mode_ffa":PartyArena.isBoss(a.game)?"mode_boss":"mode_team");
-        String title=msg("game"+a.game)+" · "+mode;
-        int tw=Math.min(bw-12,mc.textRenderer.getWidth(title));
-        line(title,bx+(bw-tw)/2,by+7,bw-12,GOLD);
-        int textY=by+21;
-        if (!a.ffa()) {
-            String lineInfo;
-            int col=WHITE;
-            if (me>=0 && p.has(me)) {
-                if (PartyArena.isBoss(a.game)) {
-                    lineInfo=msg("your_role",msg("role"+a.team[me]));
-                    col=a.team[me]==0?GOLD:0x65bcff;
-                } else {
-                    int mate=-1;
-                    for (int j=0;j<4;j++) if (j!=me && p.has(j) && a.team[j]==a.team[me]) mate=j;
-                    String mateStr=mate>=0?" #"+(mate+1):"";
-                    lineInfo=msg("your_team",msg("team"+a.team[me]),mateStr);
-                    col=PartyRenderer.COLORS[a.team[me]];
-                }
-            } else {
-                lineInfo=msg(PartyArena.isBoss(a.game)?"mode_boss":"mode_team");
+    private void miniHelp(PartyArena a) {
+        int center=c.guiWidth()/2;
+        int bottom=layout.partyBottom();
+        if (p.phase==INTRO || me<0) {
+            int width=layout.partyWidth();
+            List<FormattedCharSequence> rules=mc.font.split(Component.translatable("party.ballsports.hint"+a.game),width-16);
+            if (p.phase==INTRO) introBanner(a,center,width,rules);
+            else {
+                // Spectators keep vanilla chat and the hotbar below the table.
+                int height=3+12*rules.size(),y=layout.partyRulesY(height,false);
+                c.fill(center-width/2,y,center-width/2+width,y+height,0xda101b2e);
+                centered(rules,center,y+3,WHITE);
             }
-            int iw=Math.min(bw-12,mc.textRenderer.getWidth(lineInfo));
-            line(lineInfo,bx+(bw-iw)/2,textY,bw-12,col);
-            textY+=14;
         }
-        String hint=msg("hint"+a.game);
-        int hw=Math.min(bw-12,mc.textRenderer.getWidth(hint));
-        line(hint,bx+(bw-hw)/2,textY,bw-12,WHITE);
+        if (me<0) return;
+        String move=msg("move"+a.controlScheme(me));
+        String action=msg("act"+a.game+(PartyArena.isBoss(a.game) && me==a.boss?"b":""));
+        int cur=Math.max(0,a.cool[me]),max=Math.max(1,a.maxCooldown(me));
+        String keys=msg("keys_bar",move,action,cur>0?msg("cool_short",cur):msg("ready"));
+        int barW=48,gap=6;
+        List<FormattedCharSequence> lines=mc.font.split(Component.literal(keys),c.guiWidth()-barW-gap-16);
+        int textW=0;
+        for (FormattedCharSequence line:lines) textW=Math.max(textW,mc.font.width(line));
+        int start=center-(textW+gap+barW)/2,top=bottom-lines.size()*12;
+        c.fill(start-5,top-3,start+textW+gap+barW+5,bottom+1,0xda101b2e);
+        centered(lines,start+textW/2,top,WHITE);
+        int bx=start+textW+gap,by=bottom-10;
+        int fill=(barW-2)*(max-Math.min(max,cur))/max;
+        c.fill(bx,by,bx+barW,by+6,0xd0182438);
+        c.fill(bx+1,by+1,bx+barW-1,by+5,0xff0a101d);
+        c.fill(bx+1,by+1,bx+1+fill,by+5,cur==0?0xff53e8ab:0xff66c8ff);
+    }
+    private int centered(List<FormattedCharSequence> lines,int center,int y,int color) {
+        for (FormattedCharSequence line:lines) {
+            c.text(mc.font,line,center-mc.font.width(line)/2,y,0xff000000|color);
+            y+=12;
+        }
+        return y;
+    }
+    private void introBanner(PartyArena a,int center,int width,List<FormattedCharSequence> rules) {
+        String mode=msg(a.ffa()?"mode_ffa":PartyArena.isBoss(a.game)?"mode_boss":"mode_team");
+        String name=msg("game"+a.game);
+        String titleText=name+" · "+mode;
+        if (mc.font.width(titleText)>width-16) titleText=name+"\n"+mode;
+        List<FormattedCharSequence> title=mc.font.split(Component.literal(titleText),width-16);
+        String role="";
+        int col=WHITE;
+        if (!a.ffa() && me>=0 && p.has(me)) {
+            if (PartyArena.isBoss(a.game)) {
+                role=msg("your_role",msg("role"+a.team[me]));
+                col=a.team[me]==0?GOLD:0x65bcff;
+            } else {
+                int mate=-1;
+                for (int j=0;j<4;j++) if (j!=me && p.has(j) && a.team[j]==a.team[me]) mate=j;
+                role=msg("your_team",msg("team"+a.team[me]),mate>=0?" #"+(mate+1):"");
+                col=PartyRenderer.COLORS[a.team[me]];
+            }
+        }
+        List<FormattedCharSequence> team=role.isEmpty()?java.util.Collections.emptyList():mc.font.split(Component.literal(role),width-16);
+        int height=16+12*(title.size()+team.size()+rules.size());
+        int x=center-width/2,y=layout.partyRulesY(height,true);
+        c.fill(x,y,x+width,y+height,0xc0000000|GOLD);
+        c.fill(x+1,y+1,x+width-1,y+height-1,0xff111d30);
+        int next=centered(title,center,y+7,GOLD);
+        next=centered(team,center,next,col);
+        centered(rules,center,next+3,WHITE);
     }
     private void items() {
         Rect r=layout.actions;
@@ -282,8 +304,8 @@ final class TableHud {
     }
     private void detail(int i) {
         Rect r=layout.hover;
-        c.getMatrices().push();
-        c.getMatrices().translate(-4*(1-BoardMotion.ease((System.nanoTime()-entered)/150000000.)),0,0);
+        c.pose().pushMatrix();
+        c.pose().translate((float)(-4*(1-BoardMotion.ease((System.nanoTime()-entered)/150000000.))),0);
         panel(r,0x7292aa);
         int x=r.x+4,y=r.y+4;
         if (m!=null) {
@@ -316,14 +338,14 @@ final class TableHud {
             if (i==p.star) badge(BoardIcon.STAR,tr("star_tile_price",p.currentStarCost()),x,y+47,140,GOLD);
             else badge(BoardIcon.STAR,tr("distance",distance(i,p.star)),x,y+47,140,MINT);
         } else {
-            badge(plane(i/4),Text.translatable("air.ballsports.color"+(i/4)).getString()+" · "+air.planes[i]+"/56",x,y,140,GOLD);
+            badge(plane(i/4),Component.translatable("air.ballsports.color"+(i/4)).getString()+" · "+air.planes[i]+"/56",x,y,140,GOLD);
             AirGame.Route route=air.phase==AirGame.PICK && air.color(turn)==i/4?air.route(i,air.die):null;
             if (route!=null) {
                 badge(FINISH,tr("target",route.end,Integer.bitCount(route.hits)),x,y+22,140,WHITE);
                 line((route.fly?tr("fly")+" ":"")+tr("jumps",Math.max(0,route.count-air.die-(route.fly?1:0))),x,y+47,140,MINT);
             }
         }
-        c.getMatrices().pop();
+        c.pose().popMatrix();
     }
     private BoardIcon symbol(Entry e) {
         switch (e.event) {
@@ -360,9 +382,7 @@ final class TableHud {
             }
             int x=layout.feed.x;
             c.fill(x,y,x+148,y+19,(alpha*3/4<<24)|0x0b172b);
-            com.mojang.blaze3d.systems.RenderSystem.setShaderColor(1,1,1,alpha/255f);
-            icon(c,symbol(e),x+2,y+1);
-            com.mojang.blaze3d.systems.RenderSystem.setShaderColor(1,1,1,1);
+            icon(c, symbol(e), x+2, y+1, alpha);
             String entryText=m!=null && e.event==Event.SPRINT?estateText("inflation",e.value):name(e.seat)+" · "+tr(e.event.name(),value);
             line(entryText,x+22,y+5,122,WHITE);
             y+=21;

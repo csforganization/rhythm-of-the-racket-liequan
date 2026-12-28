@@ -1,0 +1,32 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_slime_ball": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "minecraft:slime_ball"
+          }
+        ]
+      }
+    },
+    "has_the_recipe": {
+      "trigger": "minecraft:recipe_unlocked",
+      "conditions": {
+        "recipe": "ballsports:racket_workbench"
+      }
+    }
+  },
+  "requirements": [
+    [
+      "has_the_recipe",
+      "has_slime_ball"
+    ]
+  ],
+  "rewards": {
+    "recipes": [
+      "ballsports:racket_workbench"
+    ]
+  }
+}

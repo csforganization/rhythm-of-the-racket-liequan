@@ -30,6 +30,7 @@ public final class BallSportsClientSettings {
 		public boolean enableVolleyballGlow = false;
 		public boolean enableVolleyballDiveSave = true;
 		public boolean showStaminaHud = true;
+		public boolean focusHud = true;
 		public boolean pingPongBallTrailEnabled = false;
 		public boolean baseballHudTrajectory = true;
 		public boolean baseballWorldTrajectory = false;
@@ -104,7 +105,7 @@ public final class BallSportsClientSettings {
 	}
 
 	public static void syncToServerIfConnected() {
-		if (net.minecraft.client.MinecraftClient.getInstance().getNetworkHandler() != null) {
+		if (net.minecraft.client.Minecraft.getInstance().getConnection() != null) {
 			ModNetworking.sendPlayerSettings(
 					data.serveMode,
 					data.autoHandSwitch,
@@ -193,6 +194,15 @@ public final class BallSportsClientSettings {
 	public static void toggleDive() {
 		data.toggleDive();
 		if (!diveEnabled()) onDiveDisabled.run();
+		save();
+	}
+
+	public static boolean isFocusHud() {
+		return data.focusHud;
+	}
+
+	public static void toggleFocusHud() {
+		data.focusHud = !data.focusHud;
 		save();
 	}
 

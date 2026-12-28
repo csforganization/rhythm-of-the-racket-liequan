@@ -1,7 +1,10 @@
 package io.github.hiroaaaa.ballsports.sport.billiards.network;
 
+import io.github.hiroaaaa.ballsports.core.config.BallSportsServerConfig;
+import io.github.hiroaaaa.ballsports.core.match.ParticipantNames;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.ai.BilliardsMaidStateLogic;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.ai.BilliardsMaidStateLogic.Phase;
+import io.github.hiroaaaa.ballsports.core.net.ModNetworking;
 import io.github.hiroaaaa.ballsports.core.match.BallSportsMatchConfig;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry;
 import io.github.hiroaaaa.ballsports.BallSportsMod;
@@ -16,20 +19,19 @@ import io.github.hiroaaaa.ballsports.sport.billiards.core.model.ShotInput;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.BilliardsGameMode;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.BilliardsMatchFormat;
 import io.github.hiroaaaa.ballsports.sport.billiards.item.BilliardsCueItem;
-import net.minecraft.block.entity.BlockEntity;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.network.chat.Component;
+import net.minecraft.ChatFormatting;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.util.Mth;
+import net.minecraft.world.phys.Vec3;
 
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 /**
  * Dedicated-server-safe C2S/S2C networking for multi-mode billiards shots,
@@ -58,6 +60,10 @@ public final class BilliardsNetwork {
 	private BilliardsNetwork() {
 	}
 
+	private static boolean enabledCue(ServerPlayer player) {
+		return BilliardsCueItem.isHoldingCue(player) && BallSportsServerConfig.isItemEnabled(player.getMainHandItem());
+	}
+
 	public static void registerCommon() {
 		ScoreboardMatchRegistry.registerBilliardsMaidLookup(BilliardsMaidBridge::tryResolveMaidName);
 		BallSportsServices.PLATFORM.registerC2S(C2S_SHOT_CHANNEL, (server, player, buf) -> {
@@ -69,7 +75,7 @@ public final class BilliardsNetwork {
 			boolean reqRestCue = buf.readBoolean();
 			double elevation = buf.readableBytes() >= Double.BYTES ? buf.readDouble() : 0.0;
 			int shotSequence = buf.isReadable() ? buf.readVarInt() : -1;
-			server.execute(() -> handleShot(player, tablePos, yaw, power, tipX, tipY, reqRestCue, elevation, shotSequence));
+			return () -> handleShot(player, tablePos, yaw, power, tipX, tipY, reqRestCue, elevation, shotSequence);
 		});
 
 		BallSportsServices.PLATFORM.registerC2S(C2S_PLACE_BALL_CHANNEL, (server, player, buf) -> {
@@ -77,7 +83,7 @@ public final class BilliardsNetwork {
 			double lx = buf.readDouble();
 			double lz = buf.readDouble();
 			boolean nudge = buf.isReadable() && buf.readBoolean();
-			server.execute(() -> handlePlaceBall(player, tablePos, lx, lz, nudge));
+			return () -> handlePlaceBall(player, tablePos, lx, lz, nudge);
 		});
 
 		BallSportsServices.PLATFORM.registerC2S(C2S_STANCE_CHANNEL, (server, player, buf) -> {
@@ -90,7 +96,7 @@ public final class BilliardsNetwork {
 			float tipY = buf.isReadable() ? buf.readFloat() : 0.0F;
 			float anchorYaw = buf.isReadable() ? buf.readFloat() : localYaw;
 			float elevation = buf.readableBytes() >= Float.BYTES ? buf.readFloat() : 0.0F;
-			server.execute(() -> handleStance(player, tablePos, active, localYaw, power, reqRestCue, tipX, tipY, anchorYaw, elevation));
+			return () -> handleStance(player, tablePos, active, localYaw, power, reqRestCue, tipX, tipY, anchorYaw, elevation);
 		});
 
 		BallSportsServices.PLATFORM.registerC2S(C2S_TABLE_SETTINGS_CHANNEL, (server, player, buf) -> {
@@ -98,57 +104,57 @@ public final class BilliardsNetwork {
 			byte op = buf.readByte();
 			int argA = buf.readVarInt();
 			boolean bind = op == OP_BIND_MAID && buf.readBoolean();
-			UUID maidUuid = bind ? buf.readUuid() : null;
-			String maidName = bind ? buf.readString(64) : "";
-			server.execute(() -> handleTableSettings(player, tablePos, op, argA, bind, maidUuid, maidName));
+			UUID maidUuid = bind ? buf.readUUID() : null;
+			String maidName = bind ? buf.readUtf(64) : "";
+			return () -> handleTableSettings(player, tablePos, op, argA, bind, maidUuid, maidName);
 		});
 
 		BallSportsServices.PLATFORM.registerC2S(C2S_SNOOKER_DECISION_CHANNEL, (server, player, buf) -> {
 			BlockPos tablePos = buf.readBlockPos();
 			boolean replay = buf.readBoolean();
 			int shotSequence = buf.readVarInt();
-			server.execute(() -> handleSnookerMissDecision(player, tablePos, replay, shotSequence));
+			return () -> handleSnookerMissDecision(player, tablePos, replay, shotSequence);
 		});
 	}
 
-	private static void handleSnookerMissDecision(ServerPlayerEntity player,
+	private static void handleSnookerMissDecision(ServerPlayer player,
 												  BlockPos tablePos,
 												  boolean replay,
 												  int shotSequence) {
-		if (player == null || tablePos == null || !player.getWorld().isChunkLoaded(tablePos)) {
+		if (player == null || tablePos == null || !player.level().hasChunkAt(tablePos)) {
 			return;
 		}
-		if (player.squaredDistanceTo(tablePos.getX() + 0.5, tablePos.getY() + 0.5, tablePos.getZ() + 0.5) > 11.0 * 11.0) {
+		if (player.distanceToSqr(tablePos.getX() + 0.5, tablePos.getY() + 0.5, tablePos.getZ() + 0.5) > 11.0 * 11.0) {
 			return;
 		}
-		BlockEntity be = player.getWorld().getBlockEntity(tablePos);
-		if (!(be instanceof BilliardsTableBlockEntity)) {
+		BlockEntity be = player.level().getBlockEntity(tablePos);
+		if (!(be instanceof BilliardsTableBlockEntity) || !BallSportsServerConfig.isBlockEnabled(be.getBlockState())) {
 			return;
 		}
 		((BilliardsTableBlockEntity) be).resolveSnookerMissDecision(replay, player, shotSequence);
 	}
 
-	private static void handleTableSettings(ServerPlayerEntity player,
+	private static void handleTableSettings(ServerPlayer player,
 											BlockPos tablePos,
 											byte op,
 											int argA,
 											boolean bind,
 											UUID maidUuid,
 											String maidName) {
-		if (player == null || tablePos == null || !player.getWorld().isChunkLoaded(tablePos)) {
+		if (player == null || tablePos == null || !player.level().hasChunkAt(tablePos)) {
 			return;
 		}
-		if (player.squaredDistanceTo(tablePos.getX() + 0.5, tablePos.getY() + 0.5, tablePos.getZ() + 0.5) > 11.0 * 11.0) {
+		if (player.distanceToSqr(tablePos.getX() + 0.5, tablePos.getY() + 0.5, tablePos.getZ() + 0.5) > 11.0 * 11.0) {
 			return;
 		}
-		BlockEntity be = player.getWorld().getBlockEntity(tablePos);
-		if (!(be instanceof BilliardsTableBlockEntity)) {
+		BlockEntity be = player.level().getBlockEntity(tablePos);
+		if (!(be instanceof BilliardsTableBlockEntity) || !BallSportsServerConfig.isBlockEnabled(be.getBlockState())) {
 			return;
 		}
 		BilliardsTableBlockEntity table = (BilliardsTableBlockEntity) be;
 		if (op == OP_PRACTICE_RERACK) {
-			if (table.isPractice() && BilliardsCueItem.isHoldingCue(player)
-					&& player.squaredDistanceTo(tablePos.getX() + 0.5, tablePos.getY() + 0.5, tablePos.getZ() + 0.5) <= 7.4 * 7.4) {
+			if (table.isPractice() && enabledCue(player)
+					&& player.distanceToSqr(tablePos.getX() + 0.5, tablePos.getY() + 0.5, tablePos.getZ() + 0.5) <= 7.4 * 7.4) {
 				table.tryResetRack(player);
 			}
 			return;
@@ -158,8 +164,9 @@ public final class BilliardsNetwork {
 				table.setMaidDifficulty(argA);
 			}
 		} else if (op == OP_GLOBAL_DIFFICULTY) {
-			if (player.hasPermissionLevel(2) && argA >= 0 && argA <= 4) {
+			if (ModNetworking.mayConfigure(player) && argA >= 0 && argA <= 4) {
 				BallSportsMatchConfig.setBilliardsMaidDifficulty(argA);
+				ModNetworking.broadcastMatchConfigSync(player.level().getServer());
 			}
 		} else if (op == OP_PRACTICE) {
 			table.setPractice(argA == 1, player);
@@ -173,10 +180,10 @@ public final class BilliardsNetwork {
 			int seatIdx = Math.max(0, Math.min(BilliardsTableBlockEntity.MAX_SEATS - 1, argA));
 			if (bind && maidUuid != null) {
 				BilliardsMaidBridge.NearbyMaidInfo resolved = BilliardsMaidBridge.tryResolveBindableMaid(
-						player.getServerWorld(), maidUuid, player);
+						player.level(), maidUuid, player);
 				if (resolved == null) {
 					for (BilliardsMaidBridge.NearbyMaidInfo maid : BilliardsMaidBridge.tryFindNearbyTamedMaids(
-							player.getServerWorld(), tablePos, 24.0, player)) {
+							player.level(), tablePos, 24.0, player)) {
 						if (maidUuid.equals(maid.uuid)) {
 							resolved = maid;
 							break;
@@ -195,7 +202,7 @@ public final class BilliardsNetwork {
 					} else {
 						errKey = "message.ballsports.billiards.bind_failed_maid_unavailable";
 					}
-					player.sendMessage(Text.translatable(errKey).formatted(Formatting.RED), true);
+					player.sendOverlayMessage(Component.translatable(errKey).withStyle(ChatFormatting.RED));
 				}
 			} else {
 				table.unbindSeat(seatIdx);
@@ -206,7 +213,7 @@ public final class BilliardsNetwork {
 		sendSettings(player, tablePos, table, false);
 	}
 
-	private static void handleShot(ServerPlayerEntity player,
+	private static void handleShot(ServerPlayer player,
 								   BlockPos tablePos,
 								   double yaw,
 								   double power,
@@ -215,14 +222,14 @@ public final class BilliardsNetwork {
 								   boolean reqRestCue,
 								   double elevation,
 								   int shotSequence) {
-		if (player == null || tablePos == null || !player.getWorld().isChunkLoaded(tablePos)) {
+		if (player == null || tablePos == null || !player.level().hasChunkAt(tablePos)) {
 			return;
 		}
-		if (!BilliardsCueItem.isHoldingCue(player)) {
+		if (!enabledCue(player)) {
 			return;
 		}
-		BlockEntity be = player.getWorld().getBlockEntity(tablePos);
-		if (!(be instanceof BilliardsTableBlockEntity)) {
+		BlockEntity be = player.level().getBlockEntity(tablePos);
+		if (!(be instanceof BilliardsTableBlockEntity) || !BallSportsServerConfig.isBlockEnabled(be.getBlockState())) {
 			return;
 		}
 		BilliardsTableBlockEntity table = (BilliardsTableBlockEntity) be;
@@ -234,8 +241,8 @@ public final class BilliardsNetwork {
 		if (cue == null || cue.isPocketed()) {
 			return;
 		}
-		boolean effRest = reqRestCue && BilliardsCueItem.isUsingRestCue(player);
-		Vec3d cueWorld = BilliardsTableCoords.localToWorld(
+		boolean effRest = reqRestCue && BilliardsCueItem.isUsingRestCue(player) && BallSportsServerConfig.isItemEnabled("billiards_rest_cue");
+		Vec3 cueWorld = BilliardsTableCoords.localToWorld(
 				tablePos, table.getFacing(), cue.x(), cue.z(), table.getDimensions());
 		double horizDist = Math.hypot(player.getX() - cueWorld.x, player.getZ() - cueWorld.z);
 		double maxWorldDist = BilliardsStanceLogic.maxCueReachMeters(table.getDimensions(), effRest)
@@ -256,9 +263,9 @@ public final class BilliardsNetwork {
 			return;
 		}
 		ShotInput input = new ShotInput(requested.yaw(), requested.power(), requested.tipX(), requested.tipY(), effRest, pitch);
-		if (table.submitShot(input, player) && player.getWorld() instanceof ServerWorld) {
-			broadcastPose((ServerWorld) player.getWorld(),
-					player.getUuid(),
+		if (table.submitShot(input, player) && player.level() instanceof ServerLevel) {
+			broadcastPose((ServerLevel) player.level(),
+					player.getUUID(),
 					player.getId(),
 					tablePos,
 					false,
@@ -277,38 +284,38 @@ public final class BilliardsNetwork {
 		}
 	}
 
-	private static void handlePlaceBall(ServerPlayerEntity player, BlockPos tablePos, double lx, double lz, boolean nudge) {
-		if (player == null || tablePos == null || !player.getWorld().isChunkLoaded(tablePos)) {
+	private static void handlePlaceBall(ServerPlayer player, BlockPos tablePos, double lx, double lz, boolean nudge) {
+		if (player == null || tablePos == null || !player.level().hasChunkAt(tablePos)) {
 			return;
 		}
-		if (!BilliardsCueItem.isHoldingCue(player)) {
+		if (!enabledCue(player)) {
 			return;
 		}
-		if (player.squaredDistanceTo(tablePos.getX() + 0.5, tablePos.getY() + 0.5, tablePos.getZ() + 0.5) > 10.0 * 10.0) {
+		if (player.distanceToSqr(tablePos.getX() + 0.5, tablePos.getY() + 0.5, tablePos.getZ() + 0.5) > 10.0 * 10.0) {
 			return;
 		}
-		BlockEntity be = player.getWorld().getBlockEntity(tablePos);
-		if (!(be instanceof BilliardsTableBlockEntity)) {
+		BlockEntity be = player.level().getBlockEntity(tablePos);
+		if (!(be instanceof BilliardsTableBlockEntity) || !BallSportsServerConfig.isBlockEnabled(be.getBlockState())) {
 			return;
 		}
 		BilliardsTableBlockEntity table = (BilliardsTableBlockEntity) be;
-		if (!table.canHumanPlaceCueBall(player.getUuid())) {
+		if (!table.canHumanPlaceCueBall(player.getUUID())) {
 			return;
 		}
 		if (nudge) {
 			if (lx == (int) lx && lz == (int) lz) {
-				table.nudgeCueBall((int) lx, (int) lz, player.getWorld().getTime());
+				table.nudgeCueBall((int) lx, (int) lz, player.level().getGameTime());
 			}
 		} else if (Double.isFinite(lx) && Double.isFinite(lz)) {
-			Vec3d target = BilliardsTableCoords.localToWorld(tablePos, table.getFacing(), lx, lz, table.getDimensions());
+			Vec3 target = BilliardsTableCoords.localToWorld(tablePos, table.getFacing(), lx, lz, table.getDimensions());
 			double maxPlaceDist = table.getDimensions().isSnooker() ? 8.2 : 7.0;
-			if (player.squaredDistanceTo(target) <= maxPlaceDist * maxPlaceDist) {
-				table.placeCueBallForPlayer(lx, lz, player.getUuid());
+			if (player.distanceToSqr(target) <= maxPlaceDist * maxPlaceDist) {
+				table.placeCueBallForPlayer(lx, lz, player.getUUID());
 			}
 		}
 	}
 
-	private static void handleStance(ServerPlayerEntity player,
+	private static void handleStance(ServerPlayer player,
 									 BlockPos tablePos,
 									 boolean active,
 									 float localYaw,
@@ -318,31 +325,31 @@ public final class BilliardsNetwork {
 									 float tipY,
 									 float anchorYaw,
 									 float elevation) {
-		if (player == null || tablePos == null || !(player.getWorld() instanceof ServerWorld)) {
+		if (player == null || tablePos == null || !(player.level() instanceof ServerLevel)) {
 			return;
 		}
-		if (!player.getWorld().isChunkLoaded(tablePos)) {
+		if (!player.level().hasChunkAt(tablePos)) {
 			return;
 		}
 		if (active) {
-			if (!BilliardsCueItem.isHoldingCue(player)) {
+			if (!enabledCue(player)) {
 				return;
 			}
-			if (player.squaredDistanceTo(tablePos.getX() + 0.5, tablePos.getY() + 0.5, tablePos.getZ() + 0.5) > 11.0 * 11.0) {
+			if (player.distanceToSqr(tablePos.getX() + 0.5, tablePos.getY() + 0.5, tablePos.getZ() + 0.5) > 11.0 * 11.0) {
 				return;
 			}
 		}
-		boolean effRest = active && reqRestCue && BilliardsCueItem.isUsingRestCue(player);
-		float clampedPower = MathHelper.clamp(power, (float) BilliardsStanceLogic.MIN_POWER, 1.0F);
+		boolean effRest = active && reqRestCue && BilliardsCueItem.isUsingRestCue(player) && BallSportsServerConfig.isItemEnabled("billiards_rest_cue");
+		float clampedPower = Mth.clamp(power, (float) BilliardsStanceLogic.MIN_POWER, 1.0F);
 		ShotInput clampedTip = new ShotInput(localYaw, clampedPower, tipX, tipY, effRest, elevation);
 		double pitch = clampedTip.elevation();
 		if (active) {
-			BlockEntity entity = player.getWorld().getBlockEntity(tablePos);
-			if (!(entity instanceof BilliardsTableBlockEntity)) {
+			BlockEntity entity = player.level().getBlockEntity(tablePos);
+			if (!(entity instanceof BilliardsTableBlockEntity) || !BallSportsServerConfig.isBlockEnabled(entity.getBlockState())) {
 				return;
 			}
 			BilliardsTableBlockEntity table = (BilliardsTableBlockEntity) entity;
-			if (!table.canHumanPlay(player.getUuid()) || table.isShotInProgress() || table.isRackingInProgress()) {
+			if (!table.canHumanPlay(player.getUUID()) || table.isShotInProgress() || table.isRackingInProgress()) {
 				return;
 			}
 			BallState cue = table.getMatchEngine().findBall(BallId.CUE_BALL);
@@ -353,8 +360,8 @@ public final class BilliardsNetwork {
 			pitch = BilliardsCueGeometry.safeElevation(table.getDimensions(), table.getBalls(), cue,
 					clampedTip.yaw(), pitch, clampedTip.tipX(), clampedTip.tipY());
 		}
-		broadcastPose((ServerWorld) player.getWorld(),
-				player.getUuid(),
+		broadcastPose((ServerLevel) player.level(),
+				player.getUUID(),
 				player.getId(),
 				tablePos,
 				active,
@@ -369,7 +376,7 @@ public final class BilliardsNetwork {
 				0.0,
 				Float.isFinite(anchorYaw) ? anchorYaw : (float) clampedTip.yaw(),
 				(float) pitch,
-				player.getUuid());
+				player.getUUID());
 	}
 
 	public static void sendShot(BlockPos tablePos, double yaw, double power, double tipX, double tipY,
@@ -487,8 +494,8 @@ public final class BilliardsNetwork {
 			boolean bind = maidUuid != null;
 			buf.writeBoolean(bind);
 			if (bind) {
-				buf.writeUuid(maidUuid);
-				buf.writeString(maidName != null ? maidName : "", 64);
+				buf.writeUUID(maidUuid);
+				buf.writeUtf(ParticipantNames.bounded(maidName != null ? maidName : ""), 64);
 			}
 		});
 	}
@@ -515,17 +522,17 @@ public final class BilliardsNetwork {
 		});
 	}
 
-	public static void sendOpenSettings(ServerPlayerEntity player, BlockPos tablePos, BilliardsTableBlockEntity table) {
+	public static void sendOpenSettings(ServerPlayer player, BlockPos tablePos, BilliardsTableBlockEntity table) {
 		sendSettings(player, tablePos, table, true);
 	}
 
-	private static void sendSettings(ServerPlayerEntity player, BlockPos tablePos, BilliardsTableBlockEntity table, boolean open) {
+	private static void sendSettings(ServerPlayer player, BlockPos tablePos, BilliardsTableBlockEntity table, boolean open) {
 		if (player == null || tablePos == null || table == null
 				|| !BallSportsServices.PLATFORM.canSendToPlayer(player, S2C_OPEN_SETTINGS_CHANNEL)) {
 			return;
 		}
-		List<BilliardsMaidBridge.NearbyMaidInfo> nearby = (player.getWorld() instanceof ServerWorld)
-				? BilliardsMaidBridge.tryFindNearbyTamedMaids((ServerWorld) player.getWorld(), tablePos, 24.0, player)
+		List<BilliardsMaidBridge.NearbyMaidInfo> nearby = (player.level() instanceof ServerLevel)
+				? BilliardsMaidBridge.tryFindNearbyTamedMaids((ServerLevel) player.level(), tablePos, 24.0, player)
 				: java.util.Collections.<BilliardsMaidBridge.NearbyMaidInfo>emptyList();
 		BallSportsServices.PLATFORM.sendToPlayer(player, S2C_OPEN_SETTINGS_CHANNEL, buf -> {
 			buf.writeBlockPos(tablePos);
@@ -537,19 +544,20 @@ public final class BilliardsNetwork {
 				UUID bound = table.getBoundMaidUuid(i);
 				buf.writeBoolean(bound != null);
 				if (bound != null) {
-					buf.writeUuid(bound);
-					buf.writeString(table.getBoundMaidName(i), 64);
+					buf.writeUUID(bound);
+					buf.writeUtf(ParticipantNames.bounded(table.getBoundMaidName(i)), 64);
 				}
 			}
 			buf.writeVarInt(nearby.size());
 			for (int i = 0; i < nearby.size(); i++) {
 				BilliardsMaidBridge.NearbyMaidInfo info = nearby.get(i);
-				buf.writeUuid(info.uuid);
-				buf.writeString(info.name, 64);
+				buf.writeUUID(info.uuid);
+				buf.writeUtf(ParticipantNames.bounded(info.name), 64);
 				buf.writeBoolean(info.holdingCue);
 			}
-			buf.writeVarInt(BallSportsMatchConfig.getBilliardsMaidDifficulty());
-			buf.writeBoolean(player.hasPermissionLevel(2));
+			boolean operator = ModNetworking.mayConfigure(player);
+			buf.writeVarInt(operator ? BallSportsMatchConfig.getBilliardsMaidDifficulty() : -1);
+			buf.writeBoolean(operator);
 			buf.writeBoolean(table.isSeriesLocked());
 			buf.writeBoolean(table.isPractice());
 			buf.writeVarInt(table.getShotClockSeconds());
@@ -557,7 +565,7 @@ public final class BilliardsNetwork {
 		});
 	}
 
-	public static void broadcastPose(ServerWorld world,
+	public static void broadcastPose(ServerLevel world,
 									 UUID actorUuid,
 									 int entityId,
 									 BlockPos tablePos,
@@ -571,7 +579,7 @@ public final class BilliardsNetwork {
 				usingRestCue, strokeTrigger, 0.0F, 0.0F, false, 0.0, 0.0, localYaw, 0.0F, excludeUuid);
 	}
 
-	public static void broadcastPose(ServerWorld world,
+	public static void broadcastPose(ServerLevel world,
 									 UUID actorUuid,
 									 int entityId,
 									 BlockPos tablePos,
@@ -590,7 +598,7 @@ public final class BilliardsNetwork {
 				usingRestCue, strokeTrigger, tipX, tipY, hasOrigin, originX, originZ, localYaw, 0.0F, excludeUuid);
 	}
 
-	public static void broadcastPose(ServerWorld world, UUID actorUuid, int entityId, BlockPos tablePos,
+	public static void broadcastPose(ServerLevel world, UUID actorUuid, int entityId, BlockPos tablePos,
 									 boolean active, float localYaw, float power, boolean usingRestCue,
 									 boolean strokeTrigger, float tipX, float tipY, boolean hasOrigin,
 									 double originX, double originZ, float anchorYaw, UUID excludeUuid) {
@@ -598,7 +606,7 @@ public final class BilliardsNetwork {
 				strokeTrigger, tipX, tipY, hasOrigin, originX, originZ, anchorYaw, 0.0F, excludeUuid);
 	}
 
-	public static void broadcastPose(ServerWorld world,
+	public static void broadcastPose(ServerLevel world,
 									 UUID actorUuid,
 									 int entityId,
 									 BlockPos tablePos,
@@ -619,49 +627,41 @@ public final class BilliardsNetwork {
 				strokeTrigger, tipX, tipY, hasOrigin, originX, originZ, anchorYaw, elevation, excludeUuid, null, 0, 0, 0);
 	}
 
-	public static void broadcastPose(ServerWorld world, UUID actorUuid, int entityId, BlockPos tablePos,
+	public static void broadcastPose(ServerLevel world, UUID actorUuid, int entityId, BlockPos tablePos,
 			boolean active, float localYaw, float power, boolean usingRestCue, boolean strokeTrigger,
 			float tipX, float tipY, boolean hasOrigin, double originX, double originZ, float anchorYaw,
 			float elevation, UUID excludeUuid, Phase phase, int phaseTick, float feetX, float feetZ) {
 		if (world == null || actorUuid == null || tablePos == null) {
 			return;
 		}
-		Set<ServerPlayerEntity> targets = new HashSet<ServerPlayerEntity>();
-		for (ServerPlayerEntity p : world.getPlayers()) {
-			if (excludeUuid != null && excludeUuid.equals(p.getUuid())) {
-				continue;
+		Consumer<ServerPlayer> send = BallSportsServices.PLATFORM.publicPacket(S2C_POSE_CHANNEL, buf -> {
+			buf.writeUUID(actorUuid);
+			buf.writeVarInt(entityId);
+			buf.writeBlockPos(tablePos);
+			buf.writeBoolean(active);
+			buf.writeFloat(localYaw);
+			buf.writeFloat(power);
+			buf.writeBoolean(usingRestCue);
+			buf.writeBoolean(strokeTrigger);
+			buf.writeFloat(tipX);
+			buf.writeFloat(tipY);
+			buf.writeBoolean(hasOrigin);
+			buf.writeDouble(originX);
+			buf.writeDouble(originZ);
+			buf.writeFloat(anchorYaw);
+			buf.writeFloat(elevation);
+			if (phase != null) {
+				buf.writeByte(phase.ordinal());
+				buf.writeByte(phaseTick);
+				buf.writeFloat(feetX);
+				buf.writeFloat(feetZ);
 			}
-			if (p.squaredDistanceTo(tablePos.getX() + 0.5, tablePos.getY() + 0.5, tablePos.getZ() + 0.5) <= 64.0 * 64.0) {
-				targets.add(p);
+		});
+		for (ServerPlayer player : world.players()) {
+			if (excludeUuid != null && excludeUuid.equals(player.getUUID())) continue;
+			if (player.distanceToSqr(tablePos.getX() + 0.5, tablePos.getY() + 0.5, tablePos.getZ() + 0.5) <= 64.0 * 64.0) {
+				send.accept(player);
 			}
-		}
-		for (ServerPlayerEntity p : targets) {
-			if (!BallSportsServices.PLATFORM.canSendToPlayer(p, S2C_POSE_CHANNEL)) {
-				continue;
-			}
-			BallSportsServices.PLATFORM.sendToPlayer(p, S2C_POSE_CHANNEL, buf -> {
-				buf.writeUuid(actorUuid);
-				buf.writeVarInt(entityId);
-				buf.writeBlockPos(tablePos);
-				buf.writeBoolean(active);
-				buf.writeFloat(localYaw);
-				buf.writeFloat(power);
-				buf.writeBoolean(usingRestCue);
-				buf.writeBoolean(strokeTrigger);
-				buf.writeFloat(tipX);
-				buf.writeFloat(tipY);
-				buf.writeBoolean(hasOrigin);
-				buf.writeDouble(originX);
-				buf.writeDouble(originZ);
-				buf.writeFloat(anchorYaw);
-				buf.writeFloat(elevation);
-				if (phase != null) {
-					buf.writeByte(phase.ordinal());
-					buf.writeByte(phaseTick);
-					buf.writeFloat(feetX);
-					buf.writeFloat(feetZ);
-				}
-			});
 		}
 	}
 }

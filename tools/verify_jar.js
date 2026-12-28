@@ -1,16 +1,7 @@
 #!/usr/bin/env node
 /**
- * 产物自检：读 build/libs/Rhythm-of-the-Racket-<version>-*.jar（支持指定路径或版本），核对
- *   ① fabric.mod.json / mods.toml / neoforge.mods.toml 里的 version 与期望一致；
- *   ② jar 里确实含本轮新增的符号（防止"改了源码但产物是旧的"这类假成功）；
- *   ③ 是否还残留被删掉的旧符号；
- *   ④ class 字节码 major version（52 = Java 8，M5 之后必须保持 52）。
- *
- * 【为什么要这个脚本】本机 gradle 在增量构建下会把 jar 大小压得很接近，
- * 光看"BUILD SUCCESSFUL + 文件存在"无法区分新旧产物（1.6.0 与 1.7.0 都是 95081 字节）。
- * 必须打开 jar 看内容。
- *
- * 用法：node tools/verify_jar.js [版本或当前成品路径] [新增符号1,新增符号2] [应消失符号1]
+ * 验证 Fabric 成品的入口、分端、资源、Java 版本与可选符号。
+ * 用法 node tools/verify_jar.js [版本或当前成品路径] [新增符号1,新增符号2] [应消失符号1]
  */
 'use strict';
 
@@ -20,44 +11,42 @@ const zlib = require('node:zlib');
 
 const ROOT = path.resolve(__dirname, '..');
 
-/**
- * 取 zip 中央目录里的某个条目并解压（不引第三方库）。
- *
- * 【踩坑】不能拿**本地文件头**里的「压缩后大小」来切片 —— jar 是流式写出来的，
- * 本地头里 method/size 常留 0，真实值要写进后面的 data descriptor，
- * 于是 inflateRawSync 会报 `unexpected end of file (Z_BUF_ERROR)`。
- * 中央目录里的 size 才是可信的，本地头只用来定位数据起点。
- */
-function readZipEntry(file, name) {
-  const b = fs.readFileSync(file);
+// Read the central directory once. Entries written with data descriptors have no local sizes.
+function indexJar(b) {
+  const entries = new Map();
   let i = b.length - 22;
   while (i >= 0 && b.readUInt32LE(i) !== 0x06054b50) i--;
-  if (i < 0) throw new Error('不是合法 zip：' + file);
+  if (i < 0) throw new Error('缺少 ZIP 中央目录');
   const count = b.readUInt16LE(i + 10);
   let off = b.readUInt32LE(i + 16);
   for (let k = 0; k < count; k++) {
+    if (b.readUInt32LE(off) !== 0x02014b50) throw new Error('无效的 ZIP 条目');
     const nl = b.readUInt16LE(off + 28);
     const el = b.readUInt16LE(off + 30);
     const cl = b.readUInt16LE(off + 32);
     const entryName = b.toString('utf8', off + 46, off + 46 + nl);
-    const method = b.readUInt16LE(off + 10);        // ← 用中央目录的
-    const compSize = b.readUInt32LE(off + 20);      // ← 用中央目录的
-    const localOff = b.readUInt32LE(off + 42);
-    if (entryName === name) {
-      const lnl = b.readUInt16LE(localOff + 26);
-      const lel = b.readUInt16LE(localOff + 28);
-      const start = localOff + 30 + lnl + lel;
-      const raw = b.subarray(start, start + compSize);
-      return method === 0 ? raw : zlib.inflateRawSync(raw);
-    }
+    const method = b.readUInt16LE(off + 10);
+    const size = b.readUInt32LE(off + 20);
+    const local = b.readUInt32LE(off + 42);
+    if (entries.has(entryName)) throw new Error('重复条目 ' + entryName);
+    if (method !== 0 && method !== 8) throw new Error('未知压缩方式 ' + method);
+    const start = local + 30 + b.readUInt16LE(local + 26) + b.readUInt16LE(local + 28);
+    entries.set(entryName, {start, size, method});
     off += 46 + nl + el + cl;
   }
-  return null;
+  return entries;
+}
+
+function readZipEntry(name) {
+  const entry = entries.get(name);
+  if (!entry) return null;
+  const raw = bytes.subarray(entry.start, entry.start + entry.size);
+  return entry.method === 0 ? raw : zlib.inflateRawSync(raw);
 }
 
 const properties = fs.readFileSync(path.join(ROOT, 'gradle.properties'), 'utf8');
 const property = name => properties.split(/\r?\n/).find(line => line.startsWith(name + '=')).split('=')[1].trim();
-const loader = 'neoforge';
+const loader = 'fabric';
 let releaseRoot = path.basename(path.dirname(ROOT)) === '.ai' ? path.resolve(ROOT, '../..') : ROOT;
 if (fs.statSync(path.join(releaseRoot, '.git'), {throwIfNoEntry: false})?.isFile()) {
   releaseRoot = path.dirname(require('node:child_process').execFileSync('git',
@@ -66,7 +55,7 @@ if (fs.statSync(path.join(releaseRoot, '.git'), {throwIfNoEntry: false})?.isFile
 const libs = path.join(releaseRoot, 'build', 'libs');
 const arg = process.argv[2] || property('mod_version');
 const version = arg.endsWith('.jar') ? property('mod_version') : arg;
-const fileName = `Rhythm-of-the-Racket-${version}-mc${property('minecraft_version')}-${loader}.jar`;
+const fileName = `${property('archives_base_name')}-${version}-mc${property('minecraft_version')}-${loader}.jar`;
 const jar = path.join(libs, fileName);
 if (path.basename(fileName) !== fileName || (arg.endsWith('.jar') && path.resolve(arg) !== jar)) {
   console.error('请使用当前分支根目录下的正式成品：' + jar);
@@ -89,23 +78,101 @@ const check = (label, ok, detail) => {
 const bytes = fs.readFileSync(jar);
 console.log(`=== 产物自检 ${path.basename(jar)}（${bytes.length} 字节）===`);
 
-// ① 元数据 version 校验（兼容 Fabric / Forge / NeoForge）
-const fmj = readZipEntry(jar, 'fabric.mod.json');
-const modsToml = readZipEntry(jar, loader === 'forge' ? 'META-INF/mods.toml' : 'META-INF/neoforge.mods.toml');
-check('当前加载器元数据存在', !!modsToml);
-if (fmj) {
-  const text = fmj.toString('utf8');
-  const m = /"version"\s*:\s*"([^"]+)"/.exec(text);
-  const got = m ? m[1] : '(未找到)';
-  check('fabric.mod.json 版本号与期望一致', got === version, `jar=${path.basename(jar)} / 内嵌 v${got}`);
-} else if (modsToml) {
-  const text = modsToml.toString('utf8');
-  const m = /version\s*=\s*"([^"]+)"/.exec(text);
-  const got = m ? m[1] : '(未找到)';
-  check('mods.toml 版本号与期望一致', got === version, `jar=${path.basename(jar)} / 内嵌 v${got}`);
-} else {
-  check('元数据文件存在', false);
+const entries = indexJar(bytes);
+const names = [...entries.keys()];
+const base = 'io/github/hiroaaaa/ballsports/';
+const hasClass = fqcn => entries.has(fqcn.replaceAll('.', '/') + '.class');
+const json = name => JSON.parse(readZipEntry(name).toString('utf8'));
+const metadata = json('fabric.mod.json');
+check('Fabric 模组标识与版本', metadata.id === property('mod_id') && metadata.id === 'ballsports-liequan'
+  && metadata.version === version, metadata.id + ' ' + metadata.version);
+check('拒绝与旧版同时加载且不声明旧版别名', metadata.breaks?.ballsports === '*'
+  && !metadata.provides?.includes('ballsports'));
+check('资源和数据沿用原命名空间', !names.some(name =>
+  name.startsWith('assets/' + metadata.id + '/') || name.startsWith('data/' + metadata.id + '/')));
+check('Minecraft 版本', metadata.depends.minecraft === property('minecraft_version'), metadata.depends.minecraft);
+check('Fabric Loader 最低版本', metadata.depends.fabricloader === '>=' + property('loader_version'), metadata.depends.fabricloader);
+check('Fabric API 最低版本', metadata.depends['fabric-api'] === '>=' + property('fabric_version').split('+')[0], metadata.depends['fabric-api']);
+check('洌泉联动不锁版本', metadata.suggests?.['touhoulittlemaid-liequan'] === '*');
+for (const id of ['touhoulittlemaid-liequan', 'openysm_showcase_client', 'openysm_showcase_server', 'openysm_showcase_core', 'hmi_animations', 'modmenu']) {
+  check(id + ' 可选且不锁版本', !metadata.depends[id] && !metadata.breaks?.[id] &&
+    (metadata.suggests?.[id] ?? '*') === '*' && (metadata.recommends?.[id] ?? '*') === '*');
 }
+for (const key of ['main', 'client', 'modmenu', 'little_maid_extension']) {
+  const values = metadata.entrypoints[key];
+  check('入口 ' + key, values?.length === 1 && hasClass(values[0]), values?.[0]);
+}
+for (const api of ['PlatformHelper', 'ClientPlatformHelper']) {
+  const implementation = readZipEntry('META-INF/services/io.github.hiroaaaa.ballsports.core.platform.' + api)?.toString().trim();
+  check('SPI ' + api, !!implementation && hasClass(implementation), implementation);
+}
+for (const config of ['ballsports.mixins.json', 'ballsports.maid.mixins.json']) {
+  const mixins = json(config);
+  const all = [...mixins.mixins, ...mixins.client];
+  check(config, metadata.mixins.includes(config) && mixins.compatibilityLevel === 'JAVA_25'
+    && all.every(cls => hasClass(mixins.package + '.' + cls)) && (!mixins.plugin || hasClass(mixins.plugin)));
+}
+const classes = names.filter(name => name.endsWith('.class'));
+const unexpected = names.filter(name => name.endsWith('.jar') || name.endsWith('mods.toml') ||
+  (name.endsWith('.class') && (!name.startsWith(base) || /\/(neo)?forge\//.test(name))));
+check('未打入其他加载器、测试或外部依赖', !unexpected.length, unexpected.slice(0, 3).join(', '));
+const wrongJava = classes.filter(name => {
+  const cls = readZipEntry(name);
+  return cls.readUInt32BE(0) !== 0xcafebabe || cls.readUInt16BE(6) !== 69;
+});
+check('全部类文件均为 Java 25', classes.length > 0 && !wrongJava.length && metadata.depends.java === '>=25',
+      classes.length + ' classes ' + wrongJava.slice(0, 3).join(', '));
+check('许可证与署名', entries.has('LICENSE_ballsports') && entries.has('CREDITS.md'));
+const assets = 'assets/ballsports/';
+const english = json(assets + 'lang/en_us.json');
+const chinese = json(assets + 'lang/zh_cn.json');
+const en = Object.keys(english).sort();
+const zh = Object.keys(chinese).sort();
+check('Mod Menu 按独立 ID 显示双语信息', ['name', 'summary', 'description'].every(field => {
+  const key = 'modmenu.' + field + 'Translation.' + metadata.id;
+  return english[key] && chinese[key];
+}));
+check('中英文键完全一致', en.length > 0 && JSON.stringify(en) === JSON.stringify(zh), en.length + ' keys');
+const argumentsIn = text => (text.replace(/%%/g, '').match(/%(?:\d+\$)?[sdf]/g) || []).length;
+const mismatchedLabels = en.filter(key =>
+  ![chinese[key], english[key]].every(value => typeof value === 'string' && value.trim()) ||
+  argumentsIn(chinese[key]) !== argumentsIn(english[key]));
+check('双语文本非空且参数数量一致', !mismatchedLabels.length, mismatchedLabels.slice(0, 8).join(', '));
+const audio = names.filter(n => n.startsWith(assets + 'sounds/') && n.endsWith('.ogg'));
+const invalid = audio.filter(n => {
+  const ogg = readZipEntry(n);
+  const packet = 27 + ogg[26];
+  return ogg.toString('ascii', 0, 4) !== 'OggS' || ogg[packet] !== 1 ||
+    ogg.toString('ascii', packet + 1, packet + 7) !== 'vorbis' || ogg[packet + 11] !== 1;
+});
+check('3D 音效均为单声道 Ogg Vorbis', audio.length > 0 && !invalid.length, audio.length + ' sounds ' + invalid.slice(0, 3).join(', '));
+const missing = [];
+for (const def of Object.values(json(assets + 'sounds.json'))) {
+  for (const effect of def.sounds) {
+    const name = typeof effect === 'string' ? effect : effect.name;
+    if (effect.type !== 'event' && name.startsWith('ballsports:') &&
+        !entries.has(assets + 'sounds/' + name.slice('ballsports:'.length) + '.ogg')) missing.push(name);
+  }
+}
+check('声音事件引用完整', !missing.length, missing.slice(0, 3).join(', '));
+for (const folder of [assets + 'items/', 'data/ballsports/recipe/']) {
+  const files = names.filter(n => n.startsWith(folder) && n.endsWith('.json'));
+  const ok = files.every(n => {
+    const value = json(n);
+    return folder.endsWith('items/') ? value.model?.type : value.type;
+  });
+  check(folder, files.length > 0 && ok, files.length + ' files');
+}
+
+const recipes = names.filter(n => n.startsWith('data/ballsports/recipe/') && n.endsWith('.json')
+  && json(n).type !== 'ballsports:paddle_assembly');
+const missingUnlocks = recipes.filter(n => {
+  const id = n.slice('data/ballsports/recipe/'.length, -5);
+  const adv = 'data/ballsports/advancement/recipes/misc/' + id + '.json';
+  return !entries.has(adv) || !json(adv).rewards?.recipes?.includes('ballsports:' + id);
+});
+check('配方书可展示的配方均有解锁进度', recipes.length > 0 && !missingUnlocks.length,
+  recipes.length + ' recipes ' + missingUnlocks.slice(0, 3).join(', '));
 
 const DEFAULT_CLASS = 'io/github/hiroaaaa/ballsports/sport/pingpong/entity/PingPongBallEntity.class';
 const classCache = new Map();
@@ -113,12 +180,12 @@ function classOf(spec) {
   const at = spec.indexOf('@');
   const clsPath = at < 0 ? DEFAULT_CLASS : spec.slice(at + 1) + '.class';
   if (!classCache.has(clsPath)) {
-    classCache.set(clsPath, readZipEntry(jar, clsPath));
+    classCache.set(clsPath, readZipEntry(clsPath));
   }
   return { name: at < 0 ? spec : spec.slice(0, at), bytes: classCache.get(clsPath), clsPath };
 }
 
-const entityClass = readZipEntry(jar, DEFAULT_CLASS);
+const entityClass = readZipEntry(DEFAULT_CLASS);
 check('核心实体字节码存在', !!entityClass);
 
 /**
@@ -134,7 +201,7 @@ function checkPresent(spec) {
   // 反过来会把 `符号@com/…/Class` 误判成资源路径 —— 第一版就是这么错的。
   const isResource = !spec.includes('@') && spec.includes('/');
   if (isResource) {
-    const found = readZipEntry(jar, spec) !== null;
+    const found = readZipEntry(spec) !== null;
     check(`产物含资源 ${spec}`, found);
     return;
   }
@@ -163,13 +230,6 @@ for (const spec of expectAbsent) {
   checkAbsent(spec);
 }
 
-// ④ 字节码版本（1.20.1 common 为 Java 8 = 52；1.21+ 为 Java 21 = 65）
-if (entityClass && entityClass.length > 8) {
-  const major = entityClass.readUInt16BE(6);
-  const expectMajor = /mc1\.21/.test(path.basename(jar)) ? 65 : 52;
-  const expectLabel = expectMajor === 65 ? 'Java 21' : 'Java 8';
-  check(`class 字节码 major version = ${expectMajor}（${expectLabel}）`, major === expectMajor, `实测 ${major}`);
-}
-
+console.log('SHA256 ' + require('node:crypto').createHash('sha256').update(bytes).digest('hex'));
 console.log(`\n===== ${fails === 0 ? '产物自检通过 ✅' : fails + ' 项异常 ❌'} =====`);
 process.exit(fails === 0 ? 0 : 1);

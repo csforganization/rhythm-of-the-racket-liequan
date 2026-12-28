@@ -1,5 +1,7 @@
 package io.github.hiroaaaa.ballsports.mahjong.client;
 
+import static io.github.hiroaaaa.ballsports.mahjong.client.MahjongText.label;
+
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongMode;
 import io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera;
 import io.github.hiroaaaa.ballsports.mahjong.core.algo.UkeireHelper;
@@ -17,15 +19,15 @@ import io.github.hiroaaaa.ballsports.mahjong.network.MahjongNetwork;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableLayout;
 import io.github.hiroaaaa.ballsports.mahjong.world.TableAnimState;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.option.KeyBinding;
-import net.minecraft.client.sound.PositionedSoundInstance;
-import net.minecraft.sound.SoundEvents;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-import net.minecraft.util.Hand;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.network.chat.Component;
+import net.minecraft.ChatFormatting;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -115,9 +117,10 @@ public final class MahjongCrosshairController {
         public PlayerAction getDiscardAction() { return discardAction; }
     }
 
-    public static KeyBinding keyMahjongAutoDiscard;
+    public static KeyMapping keyMahjongAutoDiscard;
 
     private static BlockPos activeTablePos;
+    private static int activeSeatId = -1;
     private static MahjongTableLayout.RaycastHit currentHit = MahjongTableLayout.RaycastHit.none();
     private static int hoveredTileId = -1;
     private static int hoveredCacheTileId = -999;
@@ -145,6 +148,7 @@ public final class MahjongCrosshairController {
 
     public static void reset() {
         activeTablePos = null;
+        activeSeatId = -1;
         currentHit = MahjongTableLayout.RaycastHit.none();
         hoveredTileId = -1;
         hoveredCacheTileId = -999;
@@ -302,22 +306,30 @@ public final class MahjongCrosshairController {
         return SELECTED_EXCHANGE_SLOTS.contains(Integer.valueOf(slot));
     }
 
-    public static void onClientTick(MinecraftClient mc) {
+    public static void onClientTick(Minecraft mc) {
         if (mc == null || mc.player == null) {
             reset();
             return;
         }
-        if (!mc.options.useKey.isPressed()) {
+        if (!mc.options.keyUse.isDown()) {
             rightClickLatch = false;
         }
         if (!(mc.player.getVehicle() instanceof MahjongSeatEntity)) {
-            if (activeTablePos != null) {
+            if (activeTablePos != null || activeSeatId != -1) {
                 reset();
             }
             return;
         }
         MahjongSeatEntity seatEnt = (MahjongSeatEntity) mc.player.getVehicle();
         BlockPos tablePos = seatEnt.getTablePos();
+        if (activeSeatId != seatEnt.getId()) {
+            // Set the view just once on mount. Keep the hand above the action controls.
+            activeSeatId = seatEnt.getId();
+            float yaw = MahjongSeatEntity.seatFacingYaw(seatEnt.getSeatIndex());
+            mc.player.setYRot(yaw);
+            mc.player.setYHeadRot(yaw);
+            mc.player.setXRot(37.0F);
+        }
         if (!tablePos.equals(activeTablePos)) {
             SELECTED_EXCHANGE_SLOTS.clear();
             pendingRiichiMode = false;
@@ -343,11 +355,15 @@ public final class MahjongCrosshairController {
             pendingRiichiMode = false;
         }
 
-        if (mc.currentScreen == null && manualPopupRequested) {
+        if (mc.gui.screen() == null && manualPopupRequested) {
             manualPopupRequested = false;
         }
-        while (keyMahjongAutoDiscard != null && keyMahjongAutoDiscard.wasPressed()) {
-            if (mc.currentScreen == null && isAutoDiscardControlAvailable(view)) {
+        if (mc.gui.screen() == null && view.getPhase() != GamePhase.SKILL_SELECT
+            && TableTopDownCamera.keyOpenMenu != null && TableTopDownCamera.keyOpenMenu.consumeClick()) {
+            mc.gui.setScreen(new MahjongConfigScreen(tablePos));
+        }
+        while (keyMahjongAutoDiscard != null && keyMahjongAutoDiscard.consumeClick()) {
+            if (mc.gui.screen() == null && isAutoDiscardControlAvailable(view)) {
                 mc.player.playSound(SoundEvents.UI_BUTTON_CLICK.value(), 0.65F, 1.15F);
                 MahjongNetwork.sendToServer(C2SMahjongActionPacket.toggleAutoDiscard(tablePos));
             }
@@ -399,7 +415,7 @@ public final class MahjongCrosshairController {
     }
 
     public static void onSyncReceived(MahjongClientView view) {
-        MinecraftClient mc = MinecraftClient.getInstance();
+        Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.player == null || view == null) {
             return;
         }
@@ -415,7 +431,7 @@ public final class MahjongCrosshairController {
         maybeAutoOpenActionPopup(mc, view);
     }
 
-    private static void handleNoticeAudioAndBanner(MinecraftClient mc, MahjongClientView view) {
+    private static void handleNoticeAudioAndBanner(Minecraft mc, MahjongClientView view) {
         BlockPos tablePos = view.getTablePos();
         if (noticeTablePos == null || !noticeTablePos.equals(tablePos)) {
             noticeTablePos = tablePos;
@@ -434,15 +450,15 @@ public final class MahjongCrosshairController {
             int pubKind = view.getPublicNoticeKind();
             int pubSeat = view.getPublicNoticeSeat();
             if (pubKind == MahjongClientView.NOTICE_RIICHI && pubSeat >= 0 && pubSeat < 4) {
-                mc.getSoundManager().play(PositionedSoundInstance.master(SoundEvents.BLOCK_NOTE_BLOCK_PLING.value(), 1.50F, 1.00F));
-                mc.getSoundManager().play(PositionedSoundInstance.master(SoundEvents.ENTITY_EXPERIENCE_ORB_PICKUP, 1.35F, 0.72F));
+                mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_PLING.value(), 1.50F, 1.00F));
+                mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.EXPERIENCE_ORB_PICKUP, 1.35F, 0.72F));
                 String seatTag = seatShortDisplay(view, pubSeat);
-                String msg = Text.translatable("message.ballsports.mahjong.notice_riichi", seatTag).getString();
+                String msg = Component.translatable("message.ballsports.mahjong.notice_riichi", seatTag).getString();
                 showNoticeBanner(mc, seated, msg, 0xFFFFD868);
             } else if (pubKind == MahjongClientView.NOTICE_TENPAI_FIRST && pubSeat >= 0 && pubSeat < 4) {
                 if (pubSeat == viewerSeat) {
-                    mc.getSoundManager().play(PositionedSoundInstance.master(SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(), 1.26F, 0.90F));
-                    mc.getSoundManager().play(PositionedSoundInstance.master(SoundEvents.ENTITY_EXPERIENCE_ORB_PICKUP, 1.48F, 0.65F));
+                    mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_CHIME.value(), 1.26F, 0.90F));
+                    mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.EXPERIENCE_ORB_PICKUP, 1.48F, 0.65F));
                     String key;
                     if (!view.isAllowTenpaiChange()) {
                         key = "message.ballsports.mahjong.notice_self_tenpai_locked";
@@ -451,15 +467,15 @@ public final class MahjongCrosshairController {
                             ? "message.ballsports.mahjong.notice_self_tenpai_sichuan"
                             : "message.ballsports.mahjong.notice_self_tenpai";
                     }
-                    showNoticeBanner(mc, seated, Text.translatable(key).getString(), 0xFF8BEEC4);
+                    showNoticeBanner(mc, seated, Component.translatable(key).getString(), 0xFF8BEEC4);
                 } else {
-                    mc.getSoundManager().play(PositionedSoundInstance.master(SoundEvents.BLOCK_NOTE_BLOCK_BELL.value(), 1.18F, 0.85F));
-                    mc.getSoundManager().play(PositionedSoundInstance.master(SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(), 0.95F, 0.45F));
+                    mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_BELL.value(), 1.18F, 0.85F));
+                    mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_CHIME.value(), 0.95F, 0.45F));
                     String seatTag = seatShortDisplay(view, pubSeat);
                     String key = isSichuan
                         ? "message.ballsports.mahjong.notice_opp_tenpai_sichuan"
                         : "message.ballsports.mahjong.notice_opp_tenpai";
-                    showNoticeBanner(mc, seated, Text.translatable(key, seatTag).getString(), 0xFFFFC978);
+                    showNoticeBanner(mc, seated, Component.translatable(key, seatTag).getString(), 0xFFFFC978);
                 }
             }
         }
@@ -469,22 +485,22 @@ public final class MahjongCrosshairController {
             lastPrivateNoticeSeq = privSeq;
             int privKind = view.getPrivateNoticeKind();
             if (privKind == MahjongClientView.NOTICE_DAMATEN) {
-                mc.getSoundManager().play(PositionedSoundInstance.master(SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(), 1.05F, 0.45F));
-                showNoticeBanner(mc, seated, Text.translatable("message.ballsports.mahjong.notice_self_damaten").getString(), 0xFF9CE8C8);
+                mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_CHIME.value(), 1.05F, 0.45F));
+                showNoticeBanner(mc, seated, Component.translatable("message.ballsports.mahjong.notice_self_damaten").getString(), 0xFF9CE8C8);
             } else if (privKind == MahjongClientView.NOTICE_WAIT_SWITCH) {
-                mc.getSoundManager().play(PositionedSoundInstance.master(SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value(), 1.58F, 0.68F));
-                mc.getSoundManager().play(PositionedSoundInstance.master(SoundEvents.UI_BUTTON_CLICK.value(), 1.42F, 0.35F));
-                showNoticeBanner(mc, seated, Text.translatable("message.ballsports.mahjong.notice_wait_switched").getString(), 0xFF8CE8FF);
+                mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_CHIME.value(), 1.58F, 0.68F));
+                mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK.value(), 1.42F, 0.35F));
+                showNoticeBanner(mc, seated, Component.translatable("message.ballsports.mahjong.notice_wait_switched").getString(), 0xFF8CE8FF);
             }
         }
     }
 
-    private static void showNoticeBanner(MinecraftClient mc, boolean seated, String msg, int color) {
+    private static void showNoticeBanner(Minecraft mc, boolean seated, String msg, int color) {
         noticeToastText = msg;
         noticeToastColor = color;
         noticeToastExpireMs = System.currentTimeMillis() + 3000L;
-        if (!seated && mc.inGameHud != null) {
-            mc.inGameHud.setOverlayMessage(Text.literal(msg), false);
+        if (!seated && mc.gui != null) {
+            mc.gui.hud.setOverlayMessage(Component.literal(msg), false);
         }
     }
 
@@ -493,14 +509,13 @@ public final class MahjongCrosshairController {
         if (name != null && !name.isEmpty()) {
             return name;
         }
-        String[] winds = {"东家", "南家", "西家", "北家"};
         int windIdx = view.getPhase() != GamePhase.INIT
             ? ((seat - view.getDealerSeat() + 4) & 3)
             : (seat & 3);
-        return winds[windIdx];
+        return label("seat." + windIdx);
     }
 
-    public static void refreshHover(MinecraftClient mc, float tickDelta) {
+    public static void refreshHover(Minecraft mc, float tickDelta) {
         if (mc == null || mc.player == null || !(mc.player.getVehicle() instanceof MahjongSeatEntity)) {
             currentHit = MahjongTableLayout.RaycastHit.none();
             hoveredTileId = -1;
@@ -527,15 +542,8 @@ public final class MahjongCrosshairController {
             return;
         }
 
-        Vec3d eye;
-        Vec3d dir;
-        if (TableTopDownCamera.isTopDownOrBlending()) {
-            eye = TableTopDownCamera.getActiveAimOrigin(mc, tickDelta);
-            dir = TableTopDownCamera.getActiveAimDirection(mc, tickDelta);
-        } else {
-            eye = mc.player.getCameraPosVec(tickDelta);
-            dir = mc.player.getRotationVec(tickDelta);
-        }
+        Vec3 eye = TableTopDownCamera.getActiveAimOrigin(mc, tickDelta);
+        Vec3 dir = TableTopDownCamera.getActiveAimDirection(mc, tickDelta);
         int closedCount = view.getPhase() == GamePhase.INIT ? 0 : view.getClosedTiles(viewerSeat).size();
         boolean hasDrawn = view.getPhase() != GamePhase.INIT && view.hasDrawnTile(viewerSeat);
         float handShiftX = MahjongTableLayout.computeHandShiftX(closedCount, hasDrawn, view.getMeldLayout(viewerSeat));
@@ -552,7 +560,7 @@ public final class MahjongCrosshairController {
             viewerSeat,
             eye.x, eye.y, eye.z,
             dir.x, dir.y, dir.z,
-            closedCount, hasDrawn, handShiftX, allowConsole
+            closedCount, hasDrawn, handShiftX, allowConsole, TableTopDownCamera.mahjongHandTilt(pos)
         );
 
         hoveredTileId = resolveHoveredTileId(view, viewerSeat, currentHit);
@@ -646,8 +654,8 @@ public final class MahjongCrosshairController {
     /**
      * 拦截入座状态下的鼠标右键点击：触发主手挥手与原版点击音效，直接转化为出牌/换三张/按骰动作。
      */
-    public static boolean tryConsumeRightClick(MinecraftClient mc) {
-        if (mc == null || mc.player == null || mc.currentScreen != null || mc.player.isSneaking()) {
+    public static boolean tryConsumeRightClick(Minecraft mc) {
+        if (mc == null || mc.player == null || mc.gui.screen() != null || mc.player.isShiftKeyDown()) {
             return false;
         }
         if (!(mc.player.getVehicle() instanceof MahjongSeatEntity)) {
@@ -670,7 +678,7 @@ public final class MahjongCrosshairController {
         }
 
         if (currentHit.getKind() == MahjongTableLayout.HitKind.CENTER_CONSOLE) {
-            mc.player.swingHand(Hand.MAIN_HAND);
+            mc.player.swing(InteractionHand.MAIN_HAND);
             mc.player.playSound(SoundEvents.UI_BUTTON_CLICK.value(), 0.65F, 1.18F);
             if (view.isWageringWindowActive() && view.needsViewerWager()) {
                 MahjongNetwork.sendToServer(C2SMahjongActionPacket.openWagerScreen(tablePos));
@@ -692,7 +700,7 @@ public final class MahjongCrosshairController {
         }
 
         if (view.getPhase() == GamePhase.EXCHANGE && hasLegalActionType(view, ActionType.EXCHANGE)) {
-            mc.player.swingHand(Hand.MAIN_HAND);
+            mc.player.swing(InteractionHand.MAIN_HAND);
             mc.player.playSound(SoundEvents.UI_BUTTON_CLICK.value(), 0.45F, 1.22F);
             handleExchangeTileClick(mc, tablePos, view, seat);
             return true;
@@ -704,35 +712,35 @@ public final class MahjongCrosshairController {
                 boolean legalRiichiTile = isTileLegalFor(view, ActionType.RIICHI, hoveredTileId);
                 if (!legalRiichiTile) {
                     mc.player.playSound(SoundEvents.UI_BUTTON_CLICK.value(), 0.4F, 0.75F);
-                    mc.inGameHud.setOverlayMessage(
-                        Text.translatable("message.ballsports.mahjong.riichi_invalid_tile").formatted(Formatting.RED), true);
+                    mc.gui.hud.setOverlayMessage(
+                        Component.translatable("message.ballsports.mahjong.riichi_invalid_tile").withStyle(ChatFormatting.RED), true);
                     return true;
                 }
                 pendingRiichiMode = false;
-                mc.player.swingHand(Hand.MAIN_HAND);
+                mc.player.swing(InteractionHand.MAIN_HAND);
                 mc.player.playSound(SoundEvents.UI_BUTTON_CLICK.value(), 0.5F, 1.25F);
-                mc.player.playSound(SoundEvents.BLOCK_BAMBOO_PLACE, 0.75F, 1.35F);
+                mc.player.playSound(SoundEvents.BAMBOO_PLACE, 0.75F, 1.35F);
                 MahjongNetwork.sendToServer(
                     C2SMahjongActionPacket.gameAction(tablePos, PlayerAction.riichi(seat, hoveredTileId)));
                 return true;
             }
 
             if (isTileLegalFor(view, ActionType.DISCARD, hoveredTileId)) {
-                mc.player.swingHand(Hand.MAIN_HAND);
+                mc.player.swing(InteractionHand.MAIN_HAND);
                 mc.player.playSound(SoundEvents.UI_BUTTON_CLICK.value(), 0.48F, 1.15F);
-                mc.player.playSound(SoundEvents.BLOCK_BAMBOO_PLACE, 0.72F, 1.18F);
+                mc.player.playSound(SoundEvents.BAMBOO_PLACE, 0.72F, 1.18F);
                 MahjongNetwork.sendToServer(
                     C2SMahjongActionPacket.gameAction(tablePos, PlayerAction.discard(seat, hoveredTileId)));
             } else if (view.getLackSuitOrdinal(seat) >= 0) {
                 mc.player.playSound(SoundEvents.UI_BUTTON_CLICK.value(), 0.4F, 0.80F);
-                mc.inGameHud.setOverlayMessage(
-                    Text.translatable("message.ballsports.mahjong.must_discard_lack").formatted(Formatting.YELLOW), true);
+                mc.gui.hud.setOverlayMessage(
+                    Component.translatable("message.ballsports.mahjong.must_discard_lack").withStyle(ChatFormatting.YELLOW), true);
             }
         }
         return true;
     }
 
-    private static void handleExchangeTileClick(MinecraftClient mc, BlockPos tablePos, MahjongClientView view, int seat) {
+    private static void handleExchangeTileClick(Minecraft mc, BlockPos tablePos, MahjongClientView view, int seat) {
         int slot = (currentHit.getKind() == MahjongTableLayout.HitKind.DRAWN_TILE)
             ? view.getClosedCount(seat)
             : currentHit.getHandIndex();
@@ -741,8 +749,8 @@ public final class MahjongCrosshairController {
             return;
         }
         if (hoveredTileId >= 27) {
-            mc.inGameHud.setOverlayMessage(
-                Text.translatable("message.ballsports.mahjong.exchange_same_suit").formatted(Formatting.YELLOW), true);
+            mc.gui.hud.setOverlayMessage(
+                Component.translatable("message.ballsports.mahjong.exchange_same_suit").withStyle(ChatFormatting.YELLOW), true);
             return;
         }
         int clickedSuit = hoveredTileId / 9;
@@ -776,7 +784,7 @@ public final class MahjongCrosshairController {
         return -1;
     }
 
-    public static void maybeAutoOpenActionPopup(MinecraftClient mc, MahjongClientView view) {
+    public static void maybeAutoOpenActionPopup(Minecraft mc, MahjongClientView view) {
         if (mc == null || view == null || view.getAnimState().isAnimatingStart() || view.isWageringWindowActive()) {
             return;
         }
@@ -784,24 +792,24 @@ public final class MahjongCrosshairController {
             return;
         }
         if (view.getPhase() == GamePhase.SKILL_SELECT) {
-            if (!(mc.currentScreen instanceof MahjongSkillScreen) && (mc.currentScreen == null
+            if (!(mc.gui.screen() instanceof MahjongSkillScreen) && (mc.gui.screen() == null
                     || view.selectionTicks() == MahjongSkillState.SELECT_TICKS
-                    || mc.currentScreen instanceof MahjongConfigScreen || mc.currentScreen instanceof MahjongActionPopupScreen)) {
-                mc.setScreen(new MahjongSkillScreen(view.getTablePos()));
+                    || mc.gui.screen() instanceof MahjongConfigScreen || mc.gui.screen() instanceof MahjongActionPopupScreen)) {
+                mc.gui.setScreen(new MahjongSkillScreen(view.getTablePos()));
             }
             return;
         }
-        if (mc.currentScreen instanceof MahjongConfigScreen || mc.currentScreen instanceof MahjongActionPopupScreen) {
+        if (mc.gui.screen() instanceof MahjongConfigScreen || mc.gui.screen() instanceof MahjongActionPopupScreen) {
             return;
         }
-        if (mc.currentScreen != null) {
+        if (mc.gui.screen() != null) {
             return;
         }
         String promptKey = buildSpecialPromptKey(view);
         if (promptKey == null || promptKey.equals(dismissedPromptKey)) {
             return;
         }
-        mc.setScreen(new MahjongActionPopupScreen(view.getTablePos(), promptKey));
+        mc.gui.setScreen(new MahjongActionPopupScreen(view.getTablePos(), promptKey));
     }
 
     public static String buildTenpaiSignature(List<TenpaiCutCandidate> candidates) {

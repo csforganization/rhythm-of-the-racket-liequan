@@ -21,7 +21,7 @@ import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiRules;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiVoiceRouter;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiSeats;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiVault;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.core.BlockPos;
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;
@@ -79,7 +79,7 @@ class AllMaidTabletopStartTest {
             }
 
             MahjongClientView specView = MahjongClientView.fromGame(
-                    BlockPos.ORIGIN, game, -1, 3, AIDifficulty.NORMAL.name(),
+                    BlockPos.ZERO, game, -1, 3, AIDifficulty.NORMAL.name(),
                     occupied, allAi, names);
             assertEquals(-1, specView.getViewerSeat());
             assertTrue(specView.isAllFourMaids());

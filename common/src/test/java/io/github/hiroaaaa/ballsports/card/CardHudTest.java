@@ -1,7 +1,7 @@
 package io.github.hiroaaaa.ballsports.card;
 
 import java.util.*;
-import net.minecraft.nbt.NbtCompound;
+import net.minecraft.nbt.CompoundTag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -21,7 +21,7 @@ class CardHudTest {
         CardRules original=rules(game,3);
         assertFalse(original.spectators());
         original.cycle(CardRules.SPECTATORS);
-        NbtCompound tag=new NbtCompound();
+        CompoundTag tag=new CompoundTag();
         original.write(tag);
         CardRules copy=new CardRules();
         copy.read(tag);
@@ -29,7 +29,7 @@ class CardHudTest {
         CardRound r=round(copy,0);
         while (r.phase==CardRound.Phase.WAGER) r.timeout();
         CardSnapshot.publish(tag,r);
-        CardRound.View pub=CardSnapshot.decode(tag.getIntArray("tableView"));
+        CardRound.View pub=CardSnapshot.decode(tag.getIntArray("tableView").orElseGet(() -> new int[0]));
         CardRound.View watch=CardSnapshot.decode(CardSnapshot.encode(r.recipient(-1)));
         assertTrue(watch.spectator);
         assertTrue(pub.publicOnly);

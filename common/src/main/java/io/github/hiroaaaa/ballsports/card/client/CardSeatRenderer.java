@@ -1,23 +1,20 @@
 package io.github.hiroaaaa.ballsports.card.client;
 
-import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.card.CardSeatEntity;
-import net.minecraft.client.render.Frustum;
-import net.minecraft.client.render.entity.EntityRenderer;
-import net.minecraft.client.render.entity.EntityRendererFactory;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.renderer.culling.Frustum;
+import net.minecraft.client.renderer.entity.EntityRenderer;
+import net.minecraft.client.renderer.entity.EntityRendererProvider;
+import net.minecraft.client.renderer.entity.state.EntityRenderState;
 
 /**
  * 纸牌隐形座位实体的空渲染器（避免客户端缺少 EntityRenderer 报错）。
  */
-public class CardSeatRenderer extends EntityRenderer<CardSeatEntity> {
+public class CardSeatRenderer extends EntityRenderer<CardSeatEntity, EntityRenderState> {
 
-    private static final Identifier DUMMY = BallSportsMod.id("textures/card/grain.png");
-
-    public CardSeatRenderer(EntityRendererFactory.Context ctx) {
+    public CardSeatRenderer(EntityRendererProvider.Context ctx) {
         super(ctx);
         this.shadowRadius = 0.0F;
-        this.shadowOpacity = 0.0F;
+        this.shadowStrength = 0.0F;
     }
 
     @Override
@@ -26,7 +23,7 @@ public class CardSeatRenderer extends EntityRenderer<CardSeatEntity> {
     }
 
     @Override
-    public Identifier getTexture(CardSeatEntity entity) {
-        return DUMMY;
+    public EntityRenderState createRenderState() {
+        return new EntityRenderState();
     }
 }

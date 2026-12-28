@@ -1,6 +1,6 @@
 package io.github.hiroaaaa.ballsports.sport.badminton.physics;
 
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -31,9 +31,9 @@ public class BadmintonOobJudgmentTest {
 					0.0, floorY, 0.0, alongX, 1);
 			assertTrue(pred.hasGroundLanding);
 
-			Vec3d p = new Vec3d(startX, startY, startZ);
-			Vec3d v = new Vec3d(vx, vy, vz);
-			Vec3d landed = null;
+			Vec3 p = new Vec3(startX, startY, startZ);
+			Vec3 v = new Vec3(vx, vy, vz);
+			Vec3 landed = null;
 			for (int t = 1; t <= 240; t++) {
 				BadmintonPhysics.StepResult step = BadmintonPhysics.advanceSingleTick(p, v, false, 0, floorY);
 				p = step.pos;

@@ -1,5 +1,12 @@
 package io.github.hiroaaaa.ballsports.sport.baseball.entity;
 
+import org.joml.Vector3fc;
+import net.minecraft.world.entity.InterpolationHandler;
+import net.minecraft.world.damagesource.DamageSource;
+import io.github.hiroaaaa.ballsports.core.util.GameData;
+import net.minecraft.world.level.storage.ValueOutput;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.core.UUIDUtil;
 import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.sport.baseball.Baseball;
@@ -17,41 +24,41 @@ import io.github.hiroaaaa.ballsports.sport.baseball.BaseballHomeRunBoardBlock;
 import io.github.hiroaaaa.ballsports.sport.baseball.BaseballPitchingMachineBlockEntity;
 import io.github.hiroaaaa.ballsports.sport.baseball.PracticeActors;
 import io.github.hiroaaaa.ballsports.sport.baseball.core.Practice;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.sound.SoundEvents;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.EntityType;
-import net.minecraft.entity.MovementType;
-import net.minecraft.entity.data.DataTracker;
-import net.minecraft.entity.data.TrackedData;
-import net.minecraft.entity.data.TrackedDataHandlerRegistry;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.ItemStack;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.particle.ParticleTypes;
-import net.minecraft.registry.tag.BlockTags;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.sound.SoundCategory;
-import net.minecraft.text.Text;
-import net.minecraft.util.Hand;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.World;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.MoverType;
+import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.level.Level;
 
 import org.joml.Vector3f;
 import java.util.UUID;
 
 public final class BaseballEntity extends Entity {
-	private static final TrackedData<Float> WX = DataTracker.registerData(BaseballEntity.class, TrackedDataHandlerRegistry.FLOAT);
-	private static final TrackedData<Float> WY = DataTracker.registerData(BaseballEntity.class, TrackedDataHandlerRegistry.FLOAT);
-	private static final TrackedData<Float> WZ = DataTracker.registerData(BaseballEntity.class, TrackedDataHandlerRegistry.FLOAT);
-	private static final TrackedData<Integer> GUIDE = DataTracker.registerData(BaseballEntity.class, TrackedDataHandlerRegistry.INTEGER);
-	private static final TrackedData<BlockPos> SOURCE = DataTracker.registerData(BaseballEntity.class, TrackedDataHandlerRegistry.BLOCK_POS);
-	private static final TrackedData<Vector3f> OFFSET = DataTracker.registerData(BaseballEntity.class, TrackedDataHandlerRegistry.VECTOR3F);
-	private static final TrackedData<Vector3f> VELOCITY = DataTracker.registerData(BaseballEntity.class, TrackedDataHandlerRegistry.VECTOR3F);
-	private static final TrackedData<Vector3f> SPIN = DataTracker.registerData(BaseballEntity.class, TrackedDataHandlerRegistry.VECTOR3F);
+	private static final EntityDataAccessor<Float> WX = SynchedEntityData.defineId(BaseballEntity.class, EntityDataSerializers.FLOAT);
+	private static final EntityDataAccessor<Float> WY = SynchedEntityData.defineId(BaseballEntity.class, EntityDataSerializers.FLOAT);
+	private static final EntityDataAccessor<Float> WZ = SynchedEntityData.defineId(BaseballEntity.class, EntityDataSerializers.FLOAT);
+	private static final EntityDataAccessor<Integer> GUIDE = SynchedEntityData.defineId(BaseballEntity.class, EntityDataSerializers.INT);
+	private static final EntityDataAccessor<BlockPos> SOURCE = SynchedEntityData.defineId(BaseballEntity.class, EntityDataSerializers.BLOCK_POS);
+	private static final EntityDataAccessor<Vector3fc> OFFSET = SynchedEntityData.defineId(BaseballEntity.class, EntityDataSerializers.VECTOR3);
+	private static final EntityDataAccessor<Vector3fc> VELOCITY = SynchedEntityData.defineId(BaseballEntity.class, EntityDataSerializers.VECTOR3);
+	private static final EntityDataAccessor<Vector3fc> SPIN = SynchedEntityData.defineId(BaseballEntity.class, EntityDataSerializers.VECTOR3);
 	private Flight flight = new Flight(BaseballPhysics.ZERO, BaseballPhysics.ZERO);
 	private boolean recoverable;
 	private int lifetime;
@@ -61,32 +68,32 @@ public final class BaseballEntity extends Entity {
 	private BaseballPitchingMachineBlockEntity machine;
 	private Practice.Round session;
 	private long advanced = -1;
-	private Vec3d origin;
-	private Vec3d target;
+	private Vec3 origin;
+	private Vec3 target;
 	private double phase;
 
-	public BaseballEntity(EntityType<? extends BaseballEntity> type, World world) {
+	public BaseballEntity(EntityType<? extends BaseballEntity> type, Level world) {
 		super(type, world);
 	}
 
 	// Vanilla scales culling distance by the 18 cm hitbox, shorter than the pitching lane.
 	@Override
-	public boolean shouldRender(double squaredDistance) {
+	public boolean shouldRenderAtSqrDistance(double squaredDistance) {
 		return squaredDistance < 160 * 160;
 	}
 
 	@Override
-	protected void initDataTracker(DataTracker.Builder builder) {
-		builder.add(WX, 0F).add(WY, 0F).add(WZ, 0F);
-		builder.add(GUIDE, -1).add(SOURCE, BlockPos.ORIGIN).add(OFFSET, new Vector3f())
-				.add(VELOCITY, new Vector3f()).add(SPIN, new Vector3f());
+	protected void defineSynchedData(SynchedEntityData.Builder builder) {
+		builder.define(WX, 0F).define(WY, 0F).define(WZ, 0F);
+		builder.define(GUIDE, -1).define(SOURCE, BlockPos.ZERO).define(OFFSET, new Vector3f())
+				.define(VELOCITY, new Vector3f()).define(SPIN, new Vector3f());
 	}
 
-	private static V vector(Vec3d v) { return new V(v.x, v.y, v.z); }
-	private static Vec3d vec(V v) { return new Vec3d(v.x, v.y, v.z); }
+	private static V vector(Vec3 v) { return new V(v.x, v.y, v.z); }
+	private static Vec3 vec(V v) { return new Vec3(v.x, v.y, v.z); }
 
-	public Vec3d spin() {
-		return new Vec3d(dataTracker.get(WX), dataTracker.get(WY), dataTracker.get(WZ));
+	public Vec3 spin() {
+		return new Vec3(entityData.get(WX), entityData.get(WY), entityData.get(WZ));
 	}
 
 	public double phase(float partial) {
@@ -94,124 +101,146 @@ public final class BaseballEntity extends Entity {
 	}
 
 	private void syncMotion() {
-		setVelocity(vec(flight.velocity).multiply(0.05));
-		dataTracker.set(WX, (float) flight.spin.x);
-		dataTracker.set(WY, (float) flight.spin.y);
-		dataTracker.set(WZ, (float) flight.spin.z);
+		setDeltaMovement(vec(flight.velocity).scale(0.05));
+		entityData.set(WX, (float) flight.spin.x);
+		entityData.set(WY, (float) flight.spin.y);
+		entityData.set(WZ, (float) flight.spin.z);
 	}
 
-	public void pitch(PlayerEntity player, BaseballPitchType type, int ticks) {
-		setPosition(player.getEyePos().add(0, -0.19, 0));
+	public void pitch(Player player, BaseballPitchType type, int ticks) {
+		setPos(player.getEyePosition().add(0, -0.19, 0));
+		pitcher = player.getUUID();
 		recoverable = !player.isCreative();
-		flight = BaseballPhysics.pitch(type, ticks, vector(player.getRotationVec(1)));
+		flight = BaseballPhysics.pitch(type, ticks, vector(player.getViewVector(1)));
 		syncMotion();
 	}
 
 	public Flight flight() { return flight; }
-	public boolean advancedThisTick() { return advanced == getWorld().getTime(); }
+	public boolean advancedThisTick() { return advanced == level().getGameTime(); }
 
-	public int guideId() { return dataTracker.get(GUIDE); }
+	public int guideId() { return entityData.get(GUIDE); }
 
-	public Vec3d releasePoint() {
-		Vector3f offset = dataTracker.get(OFFSET);
-		return Vec3d.of(dataTracker.get(SOURCE)).add(offset.x, offset.y, offset.z);
+	public boolean intendedFor(LivingEntity actor) {
+		return guideId() < 0 || guideId() == actor.getId();
+	}
+
+	public Vec3 releasePoint() {
+		Vector3fc offset = entityData.get(OFFSET);
+		return Vec3.atLowerCornerOf(entityData.get(SOURCE)).add(offset.x(), offset.y(), offset.z());
 	}
 
 	public Flight releaseFlight() {
-		Vector3f v = dataTracker.get(VELOCITY), w = dataTracker.get(SPIN);
-		return new Flight(new V(v.x,v.y,v.z), new V(w.x,w.y,w.z));
+		Vector3fc v = entityData.get(VELOCITY), w = entityData.get(SPIN);
+		return new Flight(new V(v.x(),v.y(),v.z()), new V(w.x(),w.y(),w.z()));
 	}
 
-	public static boolean fire(ServerWorld world, Vec3d start, Vec3d goal, BaseballPitchType type,
+	public static boolean fire(ServerLevel world, Vec3 start, Vec3 goal, BaseballPitchType type,
 			double speed, LivingEntity pitcher) {
+		return fire(world, start, goal, type, speed, pitcher, null);
+	}
+
+	public static boolean fire(ServerLevel world, Vec3 start, Vec3 goal, BaseballPitchType type,
+			double speed, LivingEntity pitcher, LivingEntity target) {
 		Flight release = Practice.aim(vector(goal.subtract(start)), type, speed, false);
-		return release != null && spawn(world,start,release,pitcher,null,null) != null;
+		return release != null && spawn(world,start,release,pitcher,null,null,target == null ? -1 : target.getId()) != null;
 	}
 
-	public static BaseballEntity firePrepared(ServerWorld world, Practice.Pitch pitch,
+	public static BaseballEntity firePrepared(ServerLevel world, Practice.Pitch pitch,
 			BaseballPitchingMachineBlockEntity machine, Practice.Round session) {
-		return spawn(world,vec(pitch.start),pitch.flight,null,machine,session);
+		return spawn(world,vec(pitch.start),pitch.flight,null,machine,session,machine.batterId());
 	}
 
-	private static BaseballEntity spawn(ServerWorld world, Vec3d start, Flight release, LivingEntity pitcher,
-			BaseballPitchingMachineBlockEntity machine, Practice.Round session) {
+	private static BaseballEntity spawn(ServerLevel world, Vec3 start, Flight release, LivingEntity pitcher,
+			BaseballPitchingMachineBlockEntity machine, Practice.Round session, int targetId) {
 		BaseballEntity ball = new BaseballEntity(Baseball.ENTITY, world);
-		ball.setPosition(start.add(0,-0.09,0));
+		ball.setPos(start.add(0,-0.09,0));
 		ball.flight = release;
 		ball.practice = machine != null;
 		ball.recoverable = pitcher != null;
-		if (machine != null && machine.batterId() >= 0) {
-			ball.dataTracker.set(SOURCE, machine.getPos());
-			ball.dataTracker.set(OFFSET, start.subtract(Vec3d.of(machine.getPos())).toVector3f());
-			ball.dataTracker.set(VELOCITY, vec(release.velocity).toVector3f());
-			ball.dataTracker.set(SPIN, vec(release.spin).toVector3f());
-			ball.dataTracker.set(GUIDE, machine.batterId());
+		if (targetId >= 0) {
+			BlockPos source = machine != null ? machine.getBlockPos() : BlockPos.containing(start);
+			ball.entityData.set(SOURCE, source);
+			ball.entityData.set(OFFSET, start.subtract(Vec3.atLowerCornerOf(source)).toVector3f());
+			ball.entityData.set(VELOCITY, vec(release.velocity).toVector3f());
+			ball.entityData.set(SPIN, vec(release.spin).toVector3f());
+			ball.entityData.set(GUIDE, targetId);
 		}
-		ball.pitcher = pitcher == null ? null : pitcher.getUuid();
+		ball.pitcher = pitcher == null ? null : pitcher.getUUID();
 		ball.machine = machine;
 		ball.session = session;
 		ball.syncMotion();
-		if (!LoadedArea.loaded(world, ball.getBoundingBox()) || !world.spawnEntity(ball)) return null;
+		if (!LoadedArea.loaded(world, ball.getBoundingBox()) || !world.addFreshEntity(ball)) return null;
 		ball.playSound(Baseball.THROW, 1.5F, 1);
 		return ball;
 	}
 
-	public void applyHit(LivingEntity hitter, BaseballHitResult hit, Vec3d forward) {
-		if (getWorld().isClient || hit.kind == BaseballHitResult.Kind.SWING_MISS) return;
-		dataTracker.set(GUIDE, -1);
+	public void applyHit(LivingEntity hitter, BaseballHitResult hit, Vec3 forward) {
+		if (level().isClientSide() || hit.kind == BaseballHitResult.Kind.SWING_MISS) return;
+		entityData.set(GUIDE, -1);
 		flight = hit.flight(vector(forward));
 		syncMotion();
-		batter = hitter.getUuid();
+		batter = hitter.getUUID();
 		launch = hit.launchAngle;
 		boolean sweet = hit.kind == BaseballHitResult.Kind.HOME_RUN;
 		if (hit.kind != BaseballHitResult.Kind.FOUL && !counted) {
 			counted = true;
 			if (machine != null) machine.score(session, false);
-			if (!sweet && !(hitter instanceof PlayerEntity) && hit.kind == BaseballHitResult.Kind.LINE_DRIVE) {
+			if (!sweet && !(hitter instanceof Player) && hit.kind == BaseballHitResult.Kind.LINE_DRIVE) {
 				java.util.List<UUID> participants = pitcher == null
 						? java.util.Collections.emptyList()
 						: java.util.Collections.singletonList(pitcher);
-				MaidSpeech.say((ServerWorld) getWorld(), hitter.getBlockPos(), Game.BASEBALL, hitter, Line.HAPPY, false, null, participants);
+				MaidSpeech.say((ServerLevel) level(), hitter.blockPosition(), Game.BASEBALL, hitter, Line.HAPPY, false, null, participants);
 			}
 		}
-		origin = getPos();
+		origin = position();
 		playSound(Baseball.CRACK, sweet ? 1.2F : 0.75F, sweet ? 1.12F : 0.82F);
-		((ServerWorld) getWorld()).spawnParticles(ParticleTypes.CRIT, getX(), getY()+0.09, getZ(), 8, 0.08, 0.08, 0.08, 0.12);
+		((ServerLevel) level()).sendParticles(ParticleTypes.CRIT, getX(), getY()+0.09, getZ(), 8, 0.08, 0.08, 0.08, 0.12);
 	}
 
+	private final InterpolationHandler tracking = new InterpolationHandler(this) {
+		@Override
+		public void interpolateTo(Vec3 target, float yaw, float pitch) {
+			receivePosition(target, yaw, pitch);
+		}
+	};
+
 	@Override
-	public void updateTrackedPositionAndAngles(double x, double y, double z, float yaw, float pitch, int steps) {
-		target = new Vec3d(x, y, z);
+	public InterpolationHandler getInterpolation() {
+		return tracking;
+	}
+
+	private void receivePosition(Vec3 incoming, float yaw, float pitch) {
+		target = incoming;
 	}
 
 	@Override
 	public void tick() {
-		if (!getWorld().isClient && !getWorld().isChunkLoaded(getBlockPos())) return;
+		if (!level().isClientSide() && !level().hasChunkAt(blockPosition())) return;
 		super.tick();
-		if (getWorld().isClient) {
+		if (level().isClientSide()) {
 			phase += spin().length() / 20;
-			if (target != null) setPosition(getPos().lerp(target, 0.86));
+			if (target != null) setPos(position().lerp(target, 0.86));
 			return;
 		}
 		if (++lifetime > 1200) {
 			discard();
 			return;
 		}
-		ServerWorld world = (ServerWorld) getWorld();
-		advanced = world.getTime();
+		ServerLevel world = (ServerLevel) level();
+		advanced = world.getGameTime();
 		for (int i = 0; i < BaseballPhysics.STEPS; i++) {
-			Vec3d start = getPos();
+			Vec3 start = position();
 			flight = flight.step();
-			Vec3d delta = vec(flight.velocity).multiply(BaseballPhysics.DT);
-			move(MovementType.SELF, delta);
-			Vec3d actual = getPos().subtract(start);
-			Vec3d center = start.add(0, 0.09, 0);
+			Vec3 delta = vec(flight.velocity).scale(BaseballPhysics.DT);
+			move(MoverType.SELF, delta);
+			Vec3 actual = position().subtract(start);
+			Vec3 center = start.add(0, 0.09, 0);
 			if (BattingServer.contact(this, center, actual, i, flight)
 					|| PracticeActors.contact(this, center, actual, i, flight)) continue;
 			if (batter != null && distance() >= 110) announce(world, false);
 			if (catchBall(world, center, actual)) return;
 			if (batter != null || flight.velocity.length() > 30 && i % 2 == 0) {
-				world.spawnParticles(batter != null ? ParticleTypes.END_ROD : ParticleTypes.CRIT,
+				world.sendParticles(batter != null ? ParticleTypes.END_ROD : ParticleTypes.CRIT,
 						getX(), getY() + 0.09, getZ(), 1, 0, 0, 0, 0);
 			}
 			if (Math.abs(delta.x - actual.x) > 1e-7) bounce(new V(-Math.signum(delta.x), 0, 0));
@@ -220,7 +249,7 @@ public final class BaseballEntity extends Entity {
 				bounce(new V(0, -Math.signum(delta.y), 0));
 				if (delta.y < 0) {
 					if (flight.velocity.length() < 0.1) {
-						if (recoverable) dropItem(Baseball.BALL);
+						if (recoverable) spawnAtLocation(world, Baseball.BALL);
 						discard();
 						return;
 					}
@@ -231,40 +260,40 @@ public final class BaseballEntity extends Entity {
 	}
 
 	private void bounce(V normal) {
-		dataTracker.set(GUIDE, -1);
-		BlockPos pos = BlockPos.ofFloored(getPos().add(0, 0.09, 0).subtract(vec(normal).multiply(0.091)));
-		BlockState block = LoadedBlocks.stateOrAir(getWorld(), pos);
+		entityData.set(GUIDE, -1);
+		BlockPos pos = BlockPos.containing(position().add(0, 0.09, 0).subtract(vec(normal).scale(0.091)));
+		BlockState block = LoadedBlocks.stateOrAir(level(), pos);
 		if (batter != null) {
-			boolean board = block.isOf(Baseball.BOARD);
-			if (board) BaseballHomeRunBoardBlock.flash((ServerWorld) getWorld(), pos);
-			announce((ServerWorld) getWorld(), board);
+			boolean board = block.is(Baseball.BOARD);
+			if (board) BaseballHomeRunBoardBlock.flash((ServerLevel) level(), pos);
+			announce((ServerLevel) level(), board);
 			batter = null;
 		}
-		Surface surface = block.isOf(Blocks.GRASS_BLOCK) ? Surface.GRASS
-				: block.isIn(BlockTags.DIRT) ? Surface.DIRT : Surface.HARD;
+		Surface surface = block.is(Blocks.GRASS_BLOCK) ? Surface.GRASS
+				: block.is(BlockTags.DIRT) ? Surface.DIRT : Surface.HARD;
 		flight = flight.collide(normal, surface);
 	}
 
-	private boolean catchBall(ServerWorld world, Vec3d start, Vec3d delta) {
-		for (PlayerEntity player : world.getPlayers()) {
-			if (BattingServer.active(player) || player.isSpectator() || !player.isAlive() || player.squaredDistanceTo(this) > 16) continue;
-			Hand hand = player.getMainHandStack().isOf(Baseball.GLOVE) ? Hand.MAIN_HAND : Hand.OFF_HAND;
-			if (!BaseballPhysics.canCatch(player.getStackInHand(hand).isOf(Baseball.GLOVE),
-					vector(start.subtract(player.getEyePos())), vector(delta), vector(player.getRotationVec(1)))
-					|| !player.canSee(this)) continue;
-			player.swingHand(hand, true);
+	private boolean catchBall(ServerLevel world, Vec3 start, Vec3 delta) {
+		for (Player player : world.players()) {
+			if (BattingServer.active(player) || player.isSpectator() || !player.isAlive() || player.distanceToSqr(this) > 16) continue;
+			InteractionHand hand = player.getMainHandItem().is(Baseball.GLOVE) ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND;
+			if (!BaseballPhysics.canCatch(player.getItemInHand(hand).is(Baseball.GLOVE),
+					vector(start.subtract(player.getEyePosition())), vector(delta), vector(player.getViewVector(1)))
+					|| !player.hasLineOfSight(this)) continue;
+			player.swing(hand, true);
 			playSound(Baseball.CATCH, 1, 1);
-			Hand free = hand == Hand.MAIN_HAND ? Hand.OFF_HAND : Hand.MAIN_HAND;
+			InteractionHand free = hand == InteractionHand.MAIN_HAND ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
 			ItemStack caught = new ItemStack(Baseball.BALL);
 			if (practice) {
 				announce(world, false);
 				discard();
 				return true;
 			}
-			if (player.getStackInHand(free).isEmpty()) {
-				player.setStackInHand(free, caught);
+			if (player.getItemInHand(free).isEmpty()) {
+				player.setItemInHand(free, caught);
 			} else if (recoverable || !player.isCreative() || !player.getInventory().contains(caught)) {
-				player.getInventory().offerOrDrop(caught);
+				player.getInventory().placeItemBackInInventory(caught);
 			}
 			announce(world, false);
 			discard();
@@ -277,7 +306,7 @@ public final class BaseballEntity extends Entity {
 		return Math.hypot(getX()-origin.x, getZ()-origin.z);
 	}
 
-	private void announce(ServerWorld world, boolean board) {
+	private void announce(ServerLevel world, boolean board) {
 		if (batter == null || !Practice.homer(true, true, board, distance(), launch)) return;
 		long distance = Math.round(distance());
 		if (machine != null) {
@@ -285,26 +314,27 @@ public final class BaseballEntity extends Entity {
 			machine.score(session, true);
 			machine = null;
 		}
-		world.spawnParticles(ParticleTypes.FIREWORK, getX(), getY(), getZ(), 52, 0.6, 0.6, 0.6, 0.18);
-		world.playSound(null, origin.x, origin.y, origin.z, SoundEvents.ENTITY_PLAYER_LEVELUP, SoundCategory.PLAYERS, 0.68F, 1.08F);
+		world.sendParticles(ParticleTypes.FIREWORK, getX(), getY(), getZ(), 52, 0.6, 0.6, 0.6, 0.18);
+		world.playSound(null, origin.x, origin.y, origin.z, SoundEvents.PLAYER_LEVELUP, SoundSource.PLAYERS, 0.68F, 1.08F);
 		java.util.List<UUID> baseballParticipants = new java.util.ArrayList<UUID>();
 		if (batter != null) baseballParticipants.add(batter);
 		if (pitcher != null) baseballParticipants.add(pitcher);
 		Entity hitter = world.getEntity(batter);
-		if (hitter != null && !(hitter instanceof PlayerEntity))
-			MaidSpeech.say(world, BlockPos.ofFloored(origin), Game.BASEBALL, hitter, Line.HAPPY, true, null, baseballParticipants);
+		if (hitter != null && !(hitter instanceof Player))
+			MaidSpeech.say(world, BlockPos.containing(origin), Game.BASEBALL, hitter, Line.HAPPY, true, null, baseballParticipants);
 		Entity thrower = pitcher == null ? null : world.getEntity(pitcher);
-		if (thrower != null) MaidSpeech.say(world, BlockPos.ofFloored(origin), Game.BASEBALL, thrower, Line.LOSE, true, null, baseballParticipants);
-		for (PlayerEntity player : world.getPlayers()) {
-			if (player.getUuid().equals(batter) || player.squaredDistanceTo(origin) < 4096) {
-				player.sendMessage(Text.translatable("baseball.ballsports.home_run", distance).formatted(net.minecraft.util.Formatting.GOLD), true);
+		if (thrower != null) MaidSpeech.say(world, BlockPos.containing(origin), Game.BASEBALL, thrower, Line.LOSE, true, null, baseballParticipants);
+		for (Player player : world.players()) {
+			if (player.getUUID().equals(batter) || player.distanceToSqr(origin) < 4096) {
+				player.sendOverlayMessage(Component.translatable("baseball.ballsports.home_run", distance).withStyle(net.minecraft.ChatFormatting.GOLD));
 			}
 		}
 		batter = null;
 	}
 
 	@Override
-	protected void writeCustomDataToNbt(NbtCompound nbt) {
+	protected void addAdditionalSaveData(ValueOutput output) {
+		CompoundTag nbt = new CompoundTag();
 		nbt.putBoolean("Practice", practice);
 		nbt.putDouble("Launch", launch);
 		nbt.putBoolean("Recoverable", recoverable);
@@ -313,25 +343,32 @@ public final class BaseballEntity extends Entity {
 		nbt.putDouble("SpinY", flight.spin.y);
 		nbt.putDouble("SpinZ", flight.spin.z);
 		if (batter != null) {
-			nbt.putUuid("Batter", batter);
+			nbt.store("Batter", UUIDUtil.CODEC, batter);
 			nbt.putDouble("OriginX", origin.x);
 			nbt.putDouble("OriginY", origin.y);
 			nbt.putDouble("OriginZ", origin.z);
 		}
+		GameData.write(output, nbt);
 	}
 
 	@Override
-	protected void readCustomDataFromNbt(NbtCompound nbt) {
-		practice = nbt.getBoolean("Practice");
-		launch = nbt.getDouble("Launch");
-		recoverable = nbt.getBoolean("Recoverable");
-		lifetime = nbt.getInt("Lifetime");
-		flight = new Flight(vector(getVelocity()).scale(20),
-				new V(nbt.getDouble("SpinX"), nbt.getDouble("SpinY"), nbt.getDouble("SpinZ")));
-		if (nbt.containsUuid("Batter")) {
-			batter = nbt.getUuid("Batter");
-			origin = new Vec3d(nbt.getDouble("OriginX"), nbt.contains("OriginY") ? nbt.getDouble("OriginY") : getY(), nbt.getDouble("OriginZ"));
+	protected void readAdditionalSaveData(ValueInput input) {
+		CompoundTag nbt = GameData.read(input);
+		practice = nbt.getBooleanOr("Practice", false);
+		launch = nbt.getDoubleOr("Launch", 0.0);
+		recoverable = nbt.getBooleanOr("Recoverable", false);
+		lifetime = nbt.getIntOr("Lifetime", 0);
+		flight = new Flight(vector(getDeltaMovement()).scale(20),
+				new V(nbt.getDoubleOr("SpinX", 0.0), nbt.getDoubleOr("SpinY", 0.0), nbt.getDoubleOr("SpinZ", 0.0)));
+		if (nbt.read("Batter", UUIDUtil.CODEC).isPresent()) {
+			batter = nbt.read("Batter", UUIDUtil.CODEC).orElse(null);
+			origin = new Vec3(nbt.getDoubleOr("OriginX", 0.0), nbt.contains("OriginY") ? nbt.getDoubleOr("OriginY", 0.0) : getY(), nbt.getDoubleOr("OriginZ", 0.0));
 		}
 		syncMotion();
+	}
+
+	@Override
+	public boolean hurtServer(ServerLevel world, DamageSource source, float amount) {
+		return false;
 	}
 }

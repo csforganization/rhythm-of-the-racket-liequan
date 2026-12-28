@@ -7,18 +7,10 @@
 		"DDD"
 	],
 	"key": {
-		"S": {
-			"item": "minecraft:sand"
-		},
-		"B": {
-			"item": "minecraft:blue_wool"
-		},
-		"N": {
-			"item": "minecraft:string"
-		},
-		"D": {
-			"item": "minecraft:sandstone"
-		}
+		"S": "minecraft:sand",
+		"B": "minecraft:blue_wool",
+		"N": "minecraft:string",
+		"D": "minecraft:sandstone"
 	},
 	"result": {
 		"id": "ballsports:beach_volleyball_court",

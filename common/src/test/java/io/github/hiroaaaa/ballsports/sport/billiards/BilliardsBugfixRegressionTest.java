@@ -24,8 +24,8 @@ import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.EightBallRuleEng
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.EightBallRuleEngine.ShotOutcome;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.SnookerRuleEngine.SnookerTargetPhase;
 import io.github.hiroaaaa.ballsports.sport.billiards.network.BilliardsMaidBridge;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.nbt.NbtElement;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -47,6 +47,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * post-loss maid seat retention, and disabling match stamina in billiards mode.
  */
 class BilliardsBugfixRegressionTest {
+	@org.junit.jupiter.api.BeforeAll
+	static void prepareRegistries() {
+		io.github.hiroaaaa.ballsports.core.TestRegistries.prepare();
+	}
+
 
 	private static final TableDimensions DIMS = TableDimensions.STANDARD_CHINESE_EIGHT_BALL;
 
@@ -193,17 +198,17 @@ class BilliardsBugfixRegressionTest {
 		assertEquals(BallGroup.STRIPES, fixedDup[0]);
 		assertEquals(BallGroup.SOLIDS, fixedDup[1]);
 
-		NbtCompound nbt = new NbtCompound();
+		CompoundTag nbt = new CompoundTag();
 		nbt.putInt("P1Group", match.eightBallGroupOf(PlayerSeat.PLAYER_ONE).ordinal());
 		nbt.putInt("P2Group", match.eightBallGroupOf(PlayerSeat.PLAYER_TWO).ordinal());
 		nbt.putInt("RackAnimSeq", 7);
-		BallGroup loadedP1 = BallGroup.values()[nbt.getInt("P1Group")];
-		BallGroup loadedP2 = BallGroup.values()[nbt.getInt("P2Group")];
+		BallGroup loadedP1 = BallGroup.values()[nbt.getIntOr("P1Group", 0)];
+		BallGroup loadedP2 = BallGroup.values()[nbt.getIntOr("P2Group", 0)];
 		BallGroup[] rt = BilliardsTableBlockEntity.resolveLoadedGroups(
 				match, 7, BilliardsGameMode.EIGHT_BALL, false, MatchPhase.IN_PROGRESS,
-				nbt.getInt("RackAnimSeq"),
-				nbt.contains("P1Group", NbtElement.NUMBER_TYPE), loadedP1,
-				nbt.contains("P2Group", NbtElement.NUMBER_TYPE), loadedP2);
+				nbt.getIntOr("RackAnimSeq", 0),
+				nbt.getInt("P1Group").isPresent(), loadedP1,
+				nbt.getInt("P2Group").isPresent(), loadedP2);
 		assertEquals(BallGroup.SOLIDS, rt[0]);
 		assertEquals(BallGroup.STRIPES, rt[1]);
 

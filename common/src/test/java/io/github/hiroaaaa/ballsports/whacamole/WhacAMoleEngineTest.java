@@ -20,6 +20,61 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 public class WhacAMoleEngineTest {
 
     @Test
+    public void lateJoinRestartsBothLanesWithoutPracticeScoreOrStun() {
+        WhacAMoleEngine host = new WhacAMoleEngine(new Random(4L));
+        WhacAMoleEngine guest = new WhacAMoleEngine(new Random(5L));
+        UUID player = UUID.randomUUID();
+        host.start(WhacGameMode.PK_PVP);
+        for (int i = 0; i < 450; i++) host.tick(i);
+        host.forceSpawn(2, MoleType.GOLDEN, 25, 450);
+        host.whack(player, 2, false, 450);
+        host.forceSpawn(4, MoleType.BOMB, 25, 454);
+        host.whack(player, 4, false, 454);
+        host.updateAwayStatus(false);
+        assertTrue(host.getScore() > 0);
+        assertTrue(host.isStunned(player));
+
+        host.start(WhacGameMode.PK_PVP);
+        guest.start(WhacGameMode.PK_PVP);
+        assertEquals(WhacPhase.ROUND_DURATION_TICKS, host.getRemainingTicks());
+        assertEquals(guest.getRemainingTicks(), host.getRemainingTicks());
+        assertEquals(0, host.getScore());
+        assertEquals(0, host.getMaxCombo());
+        assertEquals(0, host.getHits());
+        assertEquals(0, host.getAwayTicks());
+        assertEquals(0, host.activeHoleCount());
+        assertFalse(host.isStunned(player));
+        host.forceSpawn(4, MoleType.NORMAL, 25, 455);
+        assertEquals(WhacAMoleEngine.HitOutcome.HIT_NORMAL, host.whack(player, 4, false, 455).outcome);
+    }
+
+    @Test
+    public void eitherPkLaneCanStopFirstWithoutLosingTheFinalScores() {
+        for (WhacGameMode mode : new WhacGameMode[]{WhacGameMode.PK_PVP, WhacGameMode.PK_PVM}) {
+            for (int first = 0; first < 2; first++) {
+                WhacAMoleEngine[] lane = {new WhacAMoleEngine(new Random(1L)), new WhacAMoleEngine(new Random(2L))};
+                for (int i = 0; i < 2; i++) {
+                    lane[i].start(mode);
+                    assertFalse(lane[i].forceSpawn(0, MoleType.CLOCK, 20, 0));
+                    lane[i].forceSpawn(0, i == 0 ? MoleType.NORMAL : MoleType.GOLDEN, 20, 0);
+                    lane[i].whack(UUID.randomUUID(), 0, false, 0);
+                    for (int tick = 1; tick < WhacPhase.ROUND_DURATION_TICKS; tick++) assertFalse(lane[i].tick(tick));
+                }
+                assertTrue(lane[first].tick(WhacPhase.ROUND_DURATION_TICKS));
+                lane[1 - first].stop();
+                lane[first].stop();
+                for (WhacAMoleEngine engine : lane) {
+                    assertFalse(engine.tick(WhacPhase.ROUND_DURATION_TICKS + 1));
+                    assertEquals(0, engine.getRemainingTicks());
+                    assertEquals(0, engine.activeHoleCount());
+                }
+                assertEquals(10, lane[0].getScore());
+                assertEquals(30, lane[1].getScore());
+            }
+        }
+    }
+
+    @Test
     public void testPhaseCurveAndNoWarmupBombs() {
         assertEquals(WhacPhase.WARMUP, WhacPhase.fromRemainingTicks(1200));
         assertEquals(WhacPhase.WARMUP, WhacPhase.fromRemainingTicks(801));

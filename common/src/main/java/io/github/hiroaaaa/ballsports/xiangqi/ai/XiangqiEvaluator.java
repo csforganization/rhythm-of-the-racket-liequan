@@ -95,46 +95,43 @@ public final class XiangqiEvaluator {
     private XiangqiEvaluator() {
     }
 
-    public static int evaluate(XiangqiBoard board, XiangqiSide perspective, boolean useFullPst) {
-        int redScore = 0;
-        int blackScore = 0;
-        int redAdvisors = 0;
-        int blackAdvisors = 0;
-        int redElephants = 0;
-        int blackElephants = 0;
-
-        for (int idx = 0; idx < XiangqiBoard.CELLS; idx++) {
-            int p = board.pieceAtIdx(idx);
-            if (p == XiangqiPiece.EMPTY) {
-                continue;
-            }
-            int col = XiangqiMove.colOf(idx);
-            int row = XiangqiMove.rowOf(idx);
-            boolean red = XiangqiPiece.isRed(p);
-            int rRow = red ? row : (9 - row);
+    // The rows of the positional tables are mirrored for Black. Keep scores signed for Red.
+    private static final int[][] POSITION = new int[XiangqiBoard.CELLS][15];
+    private static final int[] MATERIAL = new int[15];
+    static {
+        for (int p : XiangqiPiece.allFourteenPieces()) {
             XiangqiPieceType type = XiangqiPiece.typeOf(p);
-            int val = type.baseValue;
-            if (useFullPst) {
-                val += pstBonus(type, rRow, col);
-            }
-            if (type == XiangqiPieceType.ADVISOR) {
-                if (red) redAdvisors++; else blackAdvisors++;
-            } else if (type == XiangqiPieceType.ELEPHANT) {
-                if (red) redElephants++; else blackElephants++;
-            }
-            if (red) {
-                redScore += val;
-            } else {
-                blackScore += val;
+            int sign = Integer.signum(p);
+            int slot = XiangqiPiece.zobristSlot(p);
+            MATERIAL[slot] = sign * type.baseValue;
+            for (int i = 0; i < XiangqiBoard.CELLS; i++) {
+                int row = XiangqiMove.rowOf(i);
+                int rRow = p > 0 ? row : XiangqiBoard.ROWS - 1 - row;
+                POSITION[i][slot] = sign * (type.baseValue + pstBonus(type, rRow, XiangqiMove.colOf(i)));
             }
         }
+    }
 
+    public static int evaluate(XiangqiBoard board, XiangqiSide perspective, boolean useFullPst) {
+        int diff = 0;
         if (useFullPst) {
-            if (redAdvisors == 2 && redElephants == 2) redScore += 24;
-            if (blackAdvisors == 2 && blackElephants == 2) blackScore += 24;
+            int redAdvisors = 0, blackAdvisors = 0;
+            int redElephants = 0, blackElephants = 0;
+            for (int idx = 0; idx < XiangqiBoard.CELLS; idx++) {
+                int p = board.pieceAtIdx(idx);
+                diff += POSITION[idx][XiangqiPiece.zobristSlot(p)];
+                if (p == XiangqiPiece.RED_ADVISOR) redAdvisors++;
+                if (p == XiangqiPiece.BLACK_ADVISOR) blackAdvisors++;
+                if (p == XiangqiPiece.RED_ELEPHANT) redElephants++;
+                if (p == XiangqiPiece.BLACK_ELEPHANT) blackElephants++;
+            }
+            if (redAdvisors == 2 && redElephants == 2) diff += 24;
+            if (blackAdvisors == 2 && blackElephants == 2) diff -= 24;
+        } else {
+            for (int idx = 0; idx < XiangqiBoard.CELLS; idx++) {
+                diff += MATERIAL[XiangqiPiece.zobristSlot(board.pieceAtIdx(idx))];
+            }
         }
-
-        int diff = redScore - blackScore;
         return perspective == XiangqiSide.RED ? diff : -diff;
     }
 

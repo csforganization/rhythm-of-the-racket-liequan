@@ -1,20 +1,16 @@
 {
-  "type": "minecraft:crafting_shaped",
-  "category": "equipment",
-  "pattern": [
-    "RRR",
-    "SSS"
-  ],
-  "key": {
-    "R": {
-      "item": "minecraft:redstone"
-    },
-    "S": {
-      "item": "minecraft:slime_ball"
-    }
-  },
-  "result": {
-    "id": "ballsports:rubber_inverted",
-    "count": 2
-  }
+	"type": "minecraft:crafting_shaped",
+	"category": "equipment",
+	"pattern": [
+		"RRR",
+		"SSS"
+	],
+	"key": {
+		"R": "minecraft:redstone",
+		"S": "minecraft:slime_ball"
+	},
+	"result": {
+		"id": "ballsports:rubber_inverted",
+		"count": 2
+	}
 }

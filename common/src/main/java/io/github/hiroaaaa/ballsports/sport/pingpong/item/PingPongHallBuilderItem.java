@@ -1,6 +1,7 @@
 package io.github.hiroaaaa.ballsports.sport.pingpong.item;
 
 
+import net.minecraft.world.item.component.TooltipDisplay;
 import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.core.util.HallPlacement;
 import io.github.hiroaaaa.ballsports.core.util.StructureBuilderHelper;
@@ -9,39 +10,39 @@ import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
 import io.github.hiroaaaa.ballsports.sport.pingpong.block.PingPongTableBlock;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlock;
 import io.github.hiroaaaa.ballsports.core.util.BallSportsAdvancements;
-import net.minecraft.block.BarrelBlock;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.ChestBlock;
-import net.minecraft.block.EndRodBlock;
-import net.minecraft.block.LanternBlock;
-import net.minecraft.block.LeavesBlock;
-import net.minecraft.block.LecternBlock;
-import net.minecraft.block.LeveledCauldronBlock;
-import net.minecraft.block.PillarBlock;
-import net.minecraft.block.SlabBlock;
-import net.minecraft.block.StairsBlock;
-import net.minecraft.block.WallBannerBlock;
-import net.minecraft.block.entity.BlockEntity;
-import net.minecraft.block.entity.ChestBlockEntity;
-import net.minecraft.block.enums.SlabType;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.tooltip.TooltipType;
-import net.minecraft.particle.ParticleTypes;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.sound.SoundCategory;
-import net.minecraft.sound.SoundEvents;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-import net.minecraft.util.Hand;
-import net.minecraft.util.TypedActionResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.world.World;
+import net.minecraft.world.level.block.BarrelBlock;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.ChestBlock;
+import net.minecraft.world.level.block.EndRodBlock;
+import net.minecraft.world.level.block.LanternBlock;
+import net.minecraft.world.level.block.LeavesBlock;
+import net.minecraft.world.level.block.LecternBlock;
+import net.minecraft.world.level.block.LayeredCauldronBlock;
+import net.minecraft.world.level.block.RotatedPillarBlock;
+import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.WallBannerBlock;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.ChestBlockEntity;
+import net.minecraft.world.level.block.state.properties.SlabType;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.network.chat.Component;
+import net.minecraft.ChatFormatting;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.level.Level;
 
 import java.util.List;
 
@@ -60,24 +61,24 @@ public class PingPongHallBuilderItem extends Item {
 			1, DEPTH, HALF_WIDTH, -1, HEIGHT, CENTER_DEPTH, 2, 1,
 			64, 9.0, 2.5, 9.0, 0.85F, 1.08F, 0.75F, 1.25F);
 
-	public PingPongHallBuilderItem(Settings settings) {
+	public PingPongHallBuilderItem(Properties settings) {
 		super(settings);
 	}
 
 	@Override
-	public void appendTooltip(ItemStack stack, TooltipContext context, List<Text> tooltip, TooltipType type) {
-		tooltip.add(Text.translatable("item.ballsports.pingpong_hall_builder.tip1").formatted(Formatting.AQUA));
-		tooltip.add(Text.translatable("item.ballsports.pingpong_hall_builder.tip2").formatted(Formatting.GRAY));
+	public void appendHoverText(ItemStack stack, TooltipContext context, TooltipDisplay display, java.util.function.Consumer<Component> tooltip, TooltipFlag type) {
+		tooltip.accept(Component.translatable("item.ballsports.pingpong_hall_builder.tip1").withStyle(ChatFormatting.AQUA));
+		tooltip.accept(Component.translatable("item.ballsports.pingpong_hall_builder.tip2").withStyle(ChatFormatting.GRAY));
 	}
 
 	@Override
-	public TypedActionResult<ItemStack> use(World world, PlayerEntity user, Hand hand) {
+	public InteractionResult use(Level world, Player user, InteractionHand hand) {
 		return StructureBuilderHelper.handleUse(
 				this, world, user, hand, SPEC,
-				Text.translatable("message.ballsports.hall_out_of_bounds"),
-				Text.translatable("message.ballsports.card_parlor_blocked"),
-				Text.translatable("message.ballsports.hall_built"),
-				false, null, null,
+				Component.translatable("message.ballsports.hall_out_of_bounds"),
+				Component.translatable("message.ballsports.card_parlor_blocked"),
+				Component.translatable("message.ballsports.hall_built"),
+				false, null, StructureBuilderHelper.allowSkipExceptCore(CENTER_DEPTH, 1),
 				(serverWorld, player, base, forward, right) -> {
 					buildHall(serverWorld, base, forward, right);
 					return true;
@@ -85,14 +86,14 @@ public class PingPongHallBuilderItem extends Item {
 				"build_hall");
 	}
 
-	private static void buildHall(ServerWorld world, BlockPos base, Direction forward, Direction right) {
-		HallPlacement placement = new HallPlacement(world, Block.NOTIFY_ALL);
+	private static void buildHall(ServerLevel world, BlockPos base, Direction forward, Direction right) {
+		HallPlacement placement = new HallPlacement(world, Block.UPDATE_ALL);
 		BlockPos tableCenterBlock = offset(base, forward, right, CENTER_DEPTH, 0, 1);
 
 		// 1. 地基、宽阔分层场地地胶、围墙玻璃幕墙与挑高穹顶
 		for (int d = 1; d <= DEPTH; d++) {
 			for (int w = -HALF_WIDTH; w <= HALF_WIDTH; w++) {
-				placement.set(offset(base, forward, right, d, w, -1), Blocks.STONE_BRICKS.getDefaultState());
+				placement.set(offset(base, forward, right, d, w, -1), Blocks.STONE_BRICKS.defaultBlockState());
 
 				// 主赛区（21×25：w∈[-10,10], d∈[7,31]）让台前/台后各有 10 格、左右各 9 格充裕跑动区
 				boolean inArena = d >= 7 && d <= 31 && Math.abs(w) <= 10;
@@ -102,20 +103,20 @@ public class PingPongHallBuilderItem extends Item {
 
 				BlockState floorState;
 				if (arenaBorder) {
-					floorState = ModBlocks.WHITE_COURT_FLOOR.getDefaultState();
+					floorState = ModBlocks.WHITE_COURT_FLOOR.defaultBlockState();
 				} else if (underTable) {
-					floorState = ModBlocks.CYAN_COURT_FLOOR.getDefaultState();
+					floorState = ModBlocks.CYAN_COURT_FLOOR.defaultBlockState();
 				} else if (inArena) {
-					floorState = ModBlocks.BLUE_COURT_FLOOR.getDefaultState();
+					floorState = ModBlocks.BLUE_COURT_FLOOR.defaultBlockState();
 				} else if (outerTrim) {
-					floorState = ModBlocks.ORANGE_COURT_FLOOR.getDefaultState();
+					floorState = ModBlocks.ORANGE_COURT_FLOOR.defaultBlockState();
 				} else {
-					floorState = Blocks.OAK_PLANKS.getDefaultState();
+					floorState = Blocks.OAK_PLANKS.defaultBlockState();
 				}
 				placement.set(offset(base, forward, right, d, w, 0), floorState);
 
 				for (int y = 1; y <= HEIGHT - 1; y++) {
-					placement.set(offset(base, forward, right, d, w, y), Blocks.AIR.getDefaultState());
+					placement.set(offset(base, forward, right, d, w, y), Blocks.AIR.defaultBlockState());
 				}
 
 				boolean isFront = d == 1;
@@ -132,17 +133,17 @@ public class PingPongHallBuilderItem extends Item {
 						}
 						BlockState wall;
 						if (isSidePillar || isEndPillar) {
-							wall = Blocks.QUARTZ_PILLAR.getDefaultState().with(PillarBlock.AXIS, Direction.Axis.Y);
+							wall = Blocks.QUARTZ_PILLAR.defaultBlockState().setValue(RotatedPillarBlock.AXIS, Direction.Axis.Y);
 						} else if (y == 8) {
-							wall = Blocks.SMOOTH_QUARTZ.getDefaultState();
+							wall = Blocks.SMOOTH_QUARTZ.defaultBlockState();
 						} else if (y <= 2) {
-							wall = (y == 1) ? Blocks.DEEPSLATE_BRICKS.getDefaultState() : Blocks.BLUE_TERRACOTTA.getDefaultState();
+							wall = (y == 1) ? Blocks.DEEPSLATE_BRICKS.defaultBlockState() : Blocks.DYED_TERRACOTTA.blue().defaultBlockState();
 						} else if ((isSide || isFront) && y <= 7 && Math.abs(w) != 0) {
-							wall = Blocks.LIGHT_BLUE_STAINED_GLASS.getDefaultState();
+							wall = Blocks.STAINED_GLASS.lightBlue().defaultBlockState();
 						} else if (isBack && y == 7) {
-							wall = Blocks.CHISELED_QUARTZ_BLOCK.getDefaultState();
+							wall = Blocks.CHISELED_QUARTZ_BLOCK.defaultBlockState();
 						} else {
-							wall = Blocks.SMOOTH_QUARTZ.getDefaultState();
+							wall = Blocks.SMOOTH_QUARTZ.defaultBlockState();
 						}
 						placement.set(offset(base, forward, right, d, w, y), wall);
 					}
@@ -154,22 +155,22 @@ public class PingPongHallBuilderItem extends Item {
 				if (!outerVault) {
 					boolean rimSpotlight = (Math.abs(w) == 9 && (d == 7 || d == 13 || d == 19 || d == 25 || d == 31));
 					placement.set(offset(base, forward, right, d, w, 9),
-							rimSpotlight ? Blocks.SEA_LANTERN.getDefaultState() : Blocks.WHITE_CONCRETE.getDefaultState());
+							rimSpotlight ? Blocks.SEA_LANTERN.defaultBlockState() : Blocks.CONCRETE.white().defaultBlockState());
 				} else if (!innerSkylight) {
-					placement.set(offset(base, forward, right, d, w, 10), Blocks.WHITE_CONCRETE.getDefaultState());
+					placement.set(offset(base, forward, right, d, w, 10), Blocks.CONCRETE.white().defaultBlockState());
 					if (Math.abs(w) == 7 || d == 6 || d == 32) {
-						placement.set(offset(base, forward, right, d, w, 10), Blocks.SMOOTH_QUARTZ.getDefaultState());
+						placement.set(offset(base, forward, right, d, w, 10), Blocks.SMOOTH_QUARTZ.defaultBlockState());
 					}
 					if (Math.abs(w) == 5 && (d == 9 || d == 19 || d == 29)) {
-						placement.set(offset(base, forward, right, d, w, 10), Blocks.SEA_LANTERN.getDefaultState());
+						placement.set(offset(base, forward, right, d, w, 10), Blocks.SEA_LANTERN.defaultBlockState());
 					}
 				} else {
 					if (Math.abs(w) == 4 || d == 8 || d == 30) {
-						placement.set(offset(base, forward, right, d, w, 11), Blocks.SMOOTH_QUARTZ.getDefaultState());
+						placement.set(offset(base, forward, right, d, w, 11), Blocks.SMOOTH_QUARTZ.defaultBlockState());
 					}
 					boolean lampNode = (Math.abs(w) == 0 || Math.abs(w) == 3) && (d == 11 || d == 19 || d == 27);
 					placement.set(offset(base, forward, right, d, w, 12),
-							lampNode ? Blocks.SEA_LANTERN.getDefaultState() : Blocks.WHITE_CONCRETE.getDefaultState());
+							lampNode ? Blocks.SEA_LANTERN.defaultBlockState() : Blocks.CONCRETE.white().defaultBlockState());
 				}
 			}
 		}
@@ -178,152 +179,152 @@ public class PingPongHallBuilderItem extends Item {
 		for (int wLamp : new int[]{-3, 3}) {
 			for (int dLamp : new int[]{11, 19, 27}) {
 				placement.set(offset(base, forward, right, dLamp, wLamp, 11),
-						Blocks.END_ROD.getDefaultState().with(EndRodBlock.FACING, Direction.DOWN));
-				placement.set(offset(base, forward, right, dLamp, wLamp, 10), Blocks.SEA_LANTERN.getDefaultState());
+						Blocks.END_ROD.defaultBlockState().setValue(EndRodBlock.FACING, Direction.DOWN));
+				placement.set(offset(base, forward, right, dLamp, wLamp, 10), Blocks.SEA_LANTERN.defaultBlockState());
 			}
 		}
 
 		// 3. 正门大堂迎宾红毯大道与入口台阶灯柱
 		for (int dCarpet = 1; dCarpet <= 6; dCarpet++) {
 			for (int wCarpet = -2; wCarpet <= 2; wCarpet++) {
-				placement.set(offset(base, forward, right, dCarpet, wCarpet, 1), Blocks.RED_CARPET.getDefaultState());
+				placement.set(offset(base, forward, right, dCarpet, wCarpet, 1), Blocks.CARPET.red().defaultBlockState());
 			}
 		}
 		for (int wStep = -2; wStep <= 2; wStep++) {
 			placement.set(offset(base, forward, right, 0, wStep, 0),
-					Blocks.STONE_BRICK_SLAB.getDefaultState().with(SlabBlock.TYPE, SlabType.TOP));
+					Blocks.STONE_BRICK_SLAB.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.TOP));
 		}
-		placement.set(offset(base, forward, right, 0, -3, 4), Blocks.LANTERN.getDefaultState().with(LanternBlock.HANGING, false));
-		placement.set(offset(base, forward, right, 0, 3, 4), Blocks.LANTERN.getDefaultState().with(LanternBlock.HANGING, false));
+		placement.set(offset(base, forward, right, 0, -3, 4), Blocks.LANTERN.defaultBlockState().setValue(LanternBlock.HANGING, false));
+		placement.set(offset(base, forward, right, 0, 3, 4), Blocks.LANTERN.defaultBlockState().setValue(LanternBlock.HANGING, false));
 
 		// 4. 入口左侧：运动补水休息吧台区（吧台 + 水桶 + 酿造饮料机 + 花盆 + 高脚凳）
-		BlockState barCounter = Blocks.DARK_OAK_STAIRS.getDefaultState().with(StairsBlock.FACING, forward);
+		BlockState barCounter = Blocks.DARK_OAK_STAIRS.defaultBlockState().setValue(StairBlock.FACING, forward);
 		for (int wBar = -12; wBar <= -7; wBar++) {
 			placement.set(offset(base, forward, right, 2, wBar, 1), barCounter);
 		}
 		placement.set(offset(base, forward, right, 2, -12, 2),
-				Blocks.WATER_CAULDRON.getDefaultState().with(LeveledCauldronBlock.LEVEL, 3));
-		placement.set(offset(base, forward, right, 2, -10, 2), Blocks.BREWING_STAND.getDefaultState());
-		placement.set(offset(base, forward, right, 2, -8, 2), Blocks.POTTED_OXEYE_DAISY.getDefaultState());
+				Blocks.WATER_CAULDRON.defaultBlockState().setValue(LayeredCauldronBlock.LEVEL, 3));
+		placement.set(offset(base, forward, right, 2, -10, 2), Blocks.BREWING_STAND.defaultBlockState());
+		placement.set(offset(base, forward, right, 2, -8, 2), Blocks.POTTED_OXEYE_DAISY.defaultBlockState());
 		for (int wStool : new int[]{-11, -9, -7}) {
-			placement.set(offset(base, forward, right, 4, wStool, 1), Blocks.OAK_FENCE.getDefaultState());
-			placement.set(offset(base, forward, right, 4, wStool, 2), Blocks.DARK_OAK_PRESSURE_PLATE.getDefaultState());
+			placement.set(offset(base, forward, right, 4, wStool, 1), Blocks.OAK_FENCE.defaultBlockState());
+			placement.set(offset(base, forward, right, 4, wStool, 2), Blocks.DARK_OAK_PRESSURE_PLATE.defaultBlockState());
 		}
 
 		// 5. 入口右侧：教练战术讲台 + 多色球拍/女仆球拍双列装备箱
 		placement.set(offset(base, forward, right, 4, 8, 1),
-				Blocks.LECTERN.getDefaultState().with(LecternBlock.FACING, forward.getOpposite()));
+				Blocks.LECTERN.defaultBlockState().setValue(LecternBlock.FACING, forward.getOpposite()));
 		placement.set(offset(base, forward, right, 4, 11, 1),
-				Blocks.LECTERN.getDefaultState().with(LecternBlock.FACING, forward.getOpposite()));
+				Blocks.LECTERN.defaultBlockState().setValue(LecternBlock.FACING, forward.getOpposite()));
 		for (int[] chestSpec : new int[][]{{2, -5, 0}, {2, 5, 1}, {2, 8, 1}, {2, 11, 1}}) {
 			BlockPos cp = offset(base, forward, right, chestSpec[0], chestSpec[1], 1);
-			placement.set(cp, Blocks.CHEST.getDefaultState().with(ChestBlock.FACING, forward));
+			placement.set(cp, Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, forward));
 			fillEquipmentChest(world, cp, chestSpec[2] != 0);
 		}
 
 		// 6. 两侧三层阶梯大型观众看台（w=±12, ±13, ±14，共 3 排 69 个座位，前排设石英矮护栏）
-		BlockState leftSeat = Blocks.OAK_STAIRS.getDefaultState().with(StairsBlock.FACING, right.getOpposite());
-		BlockState rightSeat = Blocks.OAK_STAIRS.getDefaultState().with(StairsBlock.FACING, right);
+		BlockState leftSeat = Blocks.OAK_STAIRS.defaultBlockState().setValue(StairBlock.FACING, right.getOpposite());
+		BlockState rightSeat = Blocks.OAK_STAIRS.defaultBlockState().setValue(StairBlock.FACING, right);
 		for (int dSeat = 8; dSeat <= 30; dSeat++) {
 			placement.set(offset(base, forward, right, dSeat, -12, 1), leftSeat);
-			placement.set(offset(base, forward, right, dSeat, -13, 1), Blocks.DARK_OAK_PLANKS.getDefaultState());
+			placement.set(offset(base, forward, right, dSeat, -13, 1), Blocks.DARK_OAK_PLANKS.defaultBlockState());
 			placement.set(offset(base, forward, right, dSeat, -13, 2), leftSeat);
-			placement.set(offset(base, forward, right, dSeat, -14, 1), Blocks.DARK_OAK_PLANKS.getDefaultState());
-			placement.set(offset(base, forward, right, dSeat, -14, 2), Blocks.DARK_OAK_PLANKS.getDefaultState());
+			placement.set(offset(base, forward, right, dSeat, -14, 1), Blocks.DARK_OAK_PLANKS.defaultBlockState());
+			placement.set(offset(base, forward, right, dSeat, -14, 2), Blocks.DARK_OAK_PLANKS.defaultBlockState());
 			placement.set(offset(base, forward, right, dSeat, -14, 3), leftSeat);
 
 			placement.set(offset(base, forward, right, dSeat, 12, 1), rightSeat);
-			placement.set(offset(base, forward, right, dSeat, 13, 1), Blocks.DARK_OAK_PLANKS.getDefaultState());
+			placement.set(offset(base, forward, right, dSeat, 13, 1), Blocks.DARK_OAK_PLANKS.defaultBlockState());
 			placement.set(offset(base, forward, right, dSeat, 13, 2), rightSeat);
-			placement.set(offset(base, forward, right, dSeat, 14, 1), Blocks.DARK_OAK_PLANKS.getDefaultState());
-			placement.set(offset(base, forward, right, dSeat, 14, 2), Blocks.DARK_OAK_PLANKS.getDefaultState());
+			placement.set(offset(base, forward, right, dSeat, 14, 1), Blocks.DARK_OAK_PLANKS.defaultBlockState());
+			placement.set(offset(base, forward, right, dSeat, 14, 2), Blocks.DARK_OAK_PLANKS.defaultBlockState());
 			placement.set(offset(base, forward, right, dSeat, 14, 3), rightSeat);
 		}
 		for (int dPost : new int[]{8, 13, 19, 25, 30}) {
-			placement.set(offset(base, forward, right, dPost, -11, 1), Blocks.OAK_FENCE.getDefaultState());
-			placement.set(offset(base, forward, right, dPost, 11, 1), Blocks.OAK_FENCE.getDefaultState());
+			placement.set(offset(base, forward, right, dPost, -11, 1), Blocks.OAK_FENCE.defaultBlockState());
+			placement.set(offset(base, forward, right, dPost, 11, 1), Blocks.OAK_FENCE.defaultBlockState());
 		}
 
 		// 7. 远端冠军领奖台 & 荣誉墙（位于 d=34..36，离球台端线足足 13 格外，丝毫不挡远台跑位）
 		for (int wStage = -5; wStage <= 5; wStage++) {
 			placement.set(offset(base, forward, right, 35, wStage, 1),
-					Blocks.SMOOTH_QUARTZ_SLAB.getDefaultState().with(SlabBlock.TYPE, SlabType.BOTTOM));
+					Blocks.SMOOTH_QUARTZ_SLAB.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.BOTTOM));
 		}
 		// 冠亚季军领奖台（中金 2 格高，左银、右铜）
-		placement.set(offset(base, forward, right, 35, 0, 1), Blocks.CHISELED_QUARTZ_BLOCK.getDefaultState());
-		placement.set(offset(base, forward, right, 35, 0, 2), Blocks.YELLOW_CONCRETE.getDefaultState());
-		placement.set(offset(base, forward, right, 35, 0, 3), Blocks.LANTERN.getDefaultState().with(LanternBlock.HANGING, false));
-		placement.set(offset(base, forward, right, 35, -2, 1), Blocks.LIGHT_GRAY_CONCRETE.getDefaultState());
-		placement.set(offset(base, forward, right, 35, 2, 1), Blocks.ORANGE_TERRACOTTA.getDefaultState());
-		placement.set(offset(base, forward, right, 35, -4, 2), Blocks.POTTED_AZALEA_BUSH.getDefaultState());
-		placement.set(offset(base, forward, right, 35, 4, 2), Blocks.POTTED_FLOWERING_AZALEA_BUSH.getDefaultState());
+		placement.set(offset(base, forward, right, 35, 0, 1), Blocks.CHISELED_QUARTZ_BLOCK.defaultBlockState());
+		placement.set(offset(base, forward, right, 35, 0, 2), Blocks.CONCRETE.yellow().defaultBlockState());
+		placement.set(offset(base, forward, right, 35, 0, 3), Blocks.LANTERN.defaultBlockState().setValue(LanternBlock.HANGING, false));
+		placement.set(offset(base, forward, right, 35, -2, 1), Blocks.CONCRETE.lightGray().defaultBlockState());
+		placement.set(offset(base, forward, right, 35, 2, 1), Blocks.DYED_TERRACOTTA.orange().defaultBlockState());
+		placement.set(offset(base, forward, right, 35, -4, 2), Blocks.POTTED_AZALEA.defaultBlockState());
+		placement.set(offset(base, forward, right, 35, 4, 2), Blocks.POTTED_FLOWERING_AZALEA.defaultBlockState());
 		// 荣誉墙红/蓝/青锦旗
 		placement.set(offset(base, forward, right, DEPTH - 1, -3, 4),
-				Blocks.RED_WALL_BANNER.getDefaultState().with(WallBannerBlock.FACING, forward.getOpposite()));
+				Blocks.WALL_BANNER.red().defaultBlockState().setValue(WallBannerBlock.FACING, forward.getOpposite()));
 		placement.set(offset(base, forward, right, DEPTH - 1, 0, 5),
-				Blocks.CYAN_WALL_BANNER.getDefaultState().with(WallBannerBlock.FACING, forward.getOpposite()));
+				Blocks.WALL_BANNER.cyan().defaultBlockState().setValue(WallBannerBlock.FACING, forward.getOpposite()));
 		placement.set(offset(base, forward, right, DEPTH - 1, 3, 4),
-				Blocks.BLUE_WALL_BANNER.getDefaultState().with(WallBannerBlock.FACING, forward.getOpposite()));
+				Blocks.WALL_BANNER.blue().defaultBlockState().setValue(WallBannerBlock.FACING, forward.getOpposite()));
 
 		// 8. 四角室内景观树与绿植花坛
-		BlockState persistentLeaves = Blocks.FLOWERING_AZALEA_LEAVES.getDefaultState().with(LeavesBlock.PERSISTENT, true);
+		BlockState persistentLeaves = Blocks.FLOWERING_AZALEA_LEAVES.defaultBlockState().setValue(LeavesBlock.PERSISTENT, true);
 		for (int[] corner : new int[][]{{2, -14}, {2, 14}, {35, -14}, {35, 14}}) {
-			placement.set(offset(base, forward, right, corner[0], corner[1], 1), Blocks.COMPOSTER.getDefaultState());
-			placement.set(offset(base, forward, right, corner[0], corner[1], 2), Blocks.OAK_FENCE.getDefaultState());
+			placement.set(offset(base, forward, right, corner[0], corner[1], 1), Blocks.COMPOSTER.defaultBlockState());
+			placement.set(offset(base, forward, right, corner[0], corner[1], 2), Blocks.OAK_FENCE.defaultBlockState());
 			placement.set(offset(base, forward, right, corner[0], corner[1], 3), persistentLeaves);
 		}
 
 		// 9. 中央标准 3×5 乒乓球台（处于宽阔赛场正中心）
 		boolean alongX = forward.getAxis() == Direction.Axis.X;
-		BlockPos tableOrigin = alongX ? tableCenterBlock.add(-2, 0, -1) : tableCenterBlock.add(-1, 0, -2);
+		BlockPos tableOrigin = alongX ? tableCenterBlock.offset(-2, 0, -1) : tableCenterBlock.offset(-1, 0, -2);
 		for (int u = 0; u < PingPongTableBlock.LENGTH; u++) {
 			for (int v = 0; v < PingPongTableBlock.WIDTH; v++) {
 				BlockPos tp = PingPongTableBlock.posFor(tableOrigin, alongX, u, v);
-				placement.set(tp, ModBlocks.PINGPONG_TABLE.getDefaultState()
-						.with(PingPongTableBlock.ALONG_X, alongX)
-						.with(PingPongTableBlock.U, u)
-						.with(PingPongTableBlock.V, v));
+				placement.set(tp, ModBlocks.PINGPONG_TABLE.defaultBlockState()
+						.setValue(PingPongTableBlock.ALONG_X, alongX)
+						.setValue(PingPongTableBlock.U, u)
+						.setValue(PingPongTableBlock.V, v));
 			}
 		}
 
 		// 10. 场边记分牌裁判席 & 供球休息区（外移至 w=±8 边外侧，保持球台周边 6 格以上净空）
 		BlockPos boardStand = offset(base, forward, right, CENTER_DEPTH, 8, 1);
-		placement.set(boardStand, Blocks.SMOOTH_QUARTZ.getDefaultState());
-		placement.set(boardStand.up(), ModBlocks.SCOREBOARD.getDefaultState().with(ScoreboardBlock.FACING, right.getOpposite()));
+		placement.set(boardStand, Blocks.SMOOTH_QUARTZ.defaultBlockState());
+		placement.set(boardStand.above(), ModBlocks.SCOREBOARD.defaultBlockState().setValue(ScoreboardBlock.FACING, right.getOpposite()));
 		BlockPos refChair = offset(base, forward, right, CENTER_DEPTH + 1, 9, 1);
-		placement.set(refChair, Blocks.OAK_FENCE.getDefaultState());
-		placement.set(refChair.up(), Blocks.RED_WOOL.getDefaultState());
+		placement.set(refChair, Blocks.OAK_FENCE.defaultBlockState());
+		placement.set(refChair.above(), Blocks.WOOL.red().defaultBlockState());
 
 		placement.set(offset(base, forward, right, CENTER_DEPTH, -8, 1),
-				Blocks.BARREL.getDefaultState().with(BarrelBlock.FACING, Direction.UP));
+				Blocks.BARREL.defaultBlockState().setValue(BarrelBlock.FACING, Direction.UP));
 		placement.set(offset(base, forward, right, CENTER_DEPTH - 2, -9, 1),
-				Blocks.SPRUCE_SLAB.getDefaultState().with(SlabBlock.TYPE, SlabType.BOTTOM));
+				Blocks.SPRUCE_SLAB.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.BOTTOM));
 		placement.set(offset(base, forward, right, CENTER_DEPTH + 2, -9, 1),
-				Blocks.SPRUCE_SLAB.getDefaultState().with(SlabBlock.TYPE, SlabType.BOTTOM));
+				Blocks.SPRUCE_SLAB.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.BOTTOM));
 		placement.finish();
 	}
 
-	private static void fillEquipmentChest(ServerWorld world, BlockPos pos, boolean includeMaidGear) {
+	private static void fillEquipmentChest(ServerLevel world, BlockPos pos, boolean includeMaidGear) {
 		BlockEntity be = LoadedBlocks.entity(world, pos);
 		if (!(be instanceof ChestBlockEntity)) {
 			return;
 		}
 		ChestBlockEntity chest = (ChestBlockEntity) be;
-		chest.setStack(0, PingPongPaddleItem.dyedStack(0xB22222));
-		chest.setStack(1, PingPongPaddleItem.dyedStack(0x2563EB));
-		chest.setStack(2, PingPongPaddleItem.dyedStack(0x16A34A));
-		chest.setStack(3, PingPongPaddleItem.dyedStack(0xF59E0B));
-		chest.setStack(4, new ItemStack(ModItems.PINGPONG_BALL, 16));
-		chest.setStack(9, new ItemStack(ModItems.PINGPONG_GUIDEBOOK));
+		chest.setItem(0, PingPongPaddleItem.dyedStack(0xB22222));
+		chest.setItem(1, PingPongPaddleItem.dyedStack(0x2563EB));
+		chest.setItem(2, PingPongPaddleItem.dyedStack(0x16A34A));
+		chest.setItem(3, PingPongPaddleItem.dyedStack(0xF59E0B));
+		chest.setItem(4, new ItemStack(ModItems.PINGPONG_BALL, 16));
+		chest.setItem(9, new ItemStack(ModItems.PINGPONG_GUIDEBOOK));
 		if (includeMaidGear) {
-			chest.setStack(5, io.github.hiroaaaa.ballsports.sport.pingpong.item.CustomPingPongPaddleItem.presetViscariaStandard());
-			chest.setStack(6, PingPongPaddleItem.dyedStack(0x9333EA));
-			chest.setStack(7, PingPongPaddleItem.dyedStack(0xEC4899));
-			chest.setStack(8, PingPongPaddleItem.dyedStack(0x06B6D4));
+			chest.setItem(5, io.github.hiroaaaa.ballsports.sport.pingpong.item.CustomPingPongPaddleItem.presetViscariaStandard());
+			chest.setItem(6, PingPongPaddleItem.dyedStack(0x9333EA));
+			chest.setItem(7, PingPongPaddleItem.dyedStack(0xEC4899));
+			chest.setItem(8, PingPongPaddleItem.dyedStack(0x06B6D4));
 		}
 	}
 
 	private static BlockPos offset(BlockPos base, Direction forward, Direction right, int d, int w, int y) {
-		return base.offset(forward, d).offset(right, w).up(y);
+		return base.relative(forward, d).relative(right, w).above(y);
 	}
 }

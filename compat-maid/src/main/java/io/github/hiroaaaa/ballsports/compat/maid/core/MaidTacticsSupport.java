@@ -1,11 +1,11 @@
 package io.github.hiroaaaa.ballsports.compat.maid.core;
 
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.util.math.random.Random;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.util.RandomSource;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -26,9 +26,9 @@ public final class MaidTacticsSupport {
 	}
 
 	/** 采集场上对方所有存活选手的场地坐标与基于帧间位移的速度估计。 */
-	public static List<OppSnapshot> scanOpponents(ServerWorld world, Vec3d center, Vec3d oppDir, Vec3d rightAxis,
+	public static List<OppSnapshot> scanOpponents(ServerLevel world, Vec3 center, Vec3 oppDir, Vec3 rightAxis,
 												  int maidSideSign, ScoreboardBlockEntity activeMatch,
-												  LivingEntity fallbackOpp, Map<UUID, Vec3d> prevPosCache) {
+												  LivingEntity fallbackOpp, Map<UUID, Vec3> prevPosCache) {
 		List<LivingEntity> entities = new ArrayList<LivingEntity>(4);
 		if (activeMatch != null) {
 			int mySide = maidSideSign;
@@ -56,29 +56,29 @@ public final class MaidTacticsSupport {
 		List<OppSnapshot> out = new ArrayList<OppSnapshot>(entities.size());
 		for (int i = 0; i < entities.size(); i++) {
 			LivingEntity opp = entities.get(i);
-			Vec3d cur = opp.getPos();
-			Vec3d prev = prevPosCache.put(opp.getUuid(), cur);
-			Vec3d delta = prev != null ? cur.subtract(prev) : opp.getVelocity();
+			Vec3 cur = opp.position();
+			Vec3 prev = prevPosCache.put(opp.getUUID(), cur);
+			Vec3 delta = prev != null ? cur.subtract(prev) : opp.getDeltaMovement();
 			double dHoriz = Math.hypot(delta.x, delta.z);
 			if (dHoriz > 0.90) {
-				delta = opp.getVelocity();
+				delta = opp.getDeltaMovement();
 			} else if (dHoriz < 0.015) {
-				Vec3d v = opp.getVelocity();
+				Vec3 v = opp.getDeltaMovement();
 				if (Math.hypot(v.x, v.z) > dHoriz) {
 					delta = v;
 				}
 			}
-			Vec3d rel = cur.subtract(center);
-			double u = rel.dotProduct(oppDir);
-			double w = rel.dotProduct(rightAxis);
-			double vu = delta.dotProduct(oppDir);
-			double vw = delta.dotProduct(rightAxis);
+			Vec3 rel = cur.subtract(center);
+			double u = rel.dot(oppDir);
+			double w = rel.dot(rightAxis);
+			double vu = delta.dot(oppDir);
+			double vw = delta.dot(rightAxis);
 			out.add(new OppSnapshot(u, w, vu, vw));
 		}
 		return out;
 	}
 
-	private static void addIfAlive(ServerWorld world, UUID uid, List<LivingEntity> out) {
+	private static void addIfAlive(ServerLevel world, UUID uid, List<LivingEntity> out) {
 		if (uid == null) {
 			return;
 		}
@@ -90,7 +90,7 @@ public final class MaidTacticsSupport {
 
 	/** 从高威胁候选池中取 Top-K 进行温度 Softmax 加权随机抽样。 */
 	public static double[] sampleTopKSoftmax(List<double[]> candidates, double[] scores,
-											 int topK, double temperature, Random rng) {
+											 int topK, double temperature, RandomSource rng) {
 		int n = candidates.size();
 		int k = Math.min(topK, n);
 		int[] idx = new int[n];

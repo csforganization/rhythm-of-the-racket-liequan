@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "id": "${mod_id}",
+  "version": "${version}",
+  "name": "方庭球韵：洌泉 · ${mod_name}",
+  "description": "Independent Fabric port of Rhythm of the Racket with ball sports, tabletop games, party games and optional Touhou Little Maid integration.",
+  "authors": ["Liequan (Fabric port)", "HIROaaaa (original project)"],
+  "license": "MIT",
+  "icon": "assets/ballsports/icon.png",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["io.github.hiroaaaa.ballsports.fabric.BallSportsFabric"],
+    "client": ["io.github.hiroaaaa.ballsports.fabric.client.BallSportsFabricClient"],
+    "modmenu": ["io.github.hiroaaaa.ballsports.fabric.client.BallSportsModMenu"],
+    "little_maid_extension": ["io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongExtension"]
+  },
+  "mixins": ["ballsports.mixins.json", "ballsports.maid.mixins.json"],
+  "depends": {
+    "fabricloader": ">=${loader_version}",
+    "minecraft": "${minecraft_version}",
+    "java": ">=25",
+    "fabric-api": ">=${fabric_api_version}"
+  },
+  "suggests": {
+    "touhoulittlemaid-liequan": "*"
+  },
+  "breaks": {
+    "ballsports": "*"
+  }
+}

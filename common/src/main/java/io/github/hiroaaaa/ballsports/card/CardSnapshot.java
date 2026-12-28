@@ -1,7 +1,7 @@
 package io.github.hiroaaaa.ballsports.card;
 
 import java.nio.IntBuffer;
-import net.minecraft.nbt.NbtCompound;
+import net.minecraft.nbt.CompoundTag;
 
 /** The same bounded encoding carries a public projection or a unicast seat projection. */
 public final class CardSnapshot {
@@ -73,7 +73,7 @@ public final class CardSnapshot {
         }
     }
 
-    static void publish(NbtCompound tag,CardRound round) {
+    static void publish(CompoundTag tag,CardRound round) {
         if (round!=null) tag.putIntArray("tableView",encode(round.view(-1)));
     }
 

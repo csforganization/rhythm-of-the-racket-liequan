@@ -4,35 +4,27 @@ import io.github.hiroaaaa.ballsports.sport.pingpong.equipment.BladeType;
 import io.github.hiroaaaa.ballsports.sport.pingpong.equipment.PaddleConfig;
 import io.github.hiroaaaa.ballsports.sport.pingpong.item.CustomPingPongPaddleItem;
 import io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem;
-import net.minecraft.block.BlockState;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.render.model.json.ModelOverrideList;
-import net.minecraft.client.render.model.json.ModelTransformation;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.client.world.ClientWorld;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.item.ItemStack;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.random.Random;
-
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
+import io.github.hiroaaaa.ballsports.core.client.render.EquipmentModel;
+import io.github.hiroaaaa.ballsports.core.platform.ClientPlatformHelper.ItemColor;
+import net.minecraft.client.renderer.item.ItemModel;
+import net.minecraft.client.renderer.item.ModelRenderProperties;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.core.Direction;
+import org.joml.Matrix4fc;
+import net.minecraft.world.item.ItemStack;
 
 /**
- * 球拍 3D 自定义烘焙模型：采用纯原版 {@link BakedQuad} 生成真实竞赛级 FL 横板立体几何体。
+ * 球拍 3D 自定义烘焙模型：采用纯原版 四边形网格 生成真实竞赛级 FL 横板立体几何体。
  *
  * <p>特性：
  * <ol>
  *   <li>共享顶点 7 切片 FL 放样拍柄（Loft Mesh）：平滑连续收腰 + 顶部斜面贴合底板木芯，零台阶与零断层；</li>
  *   <li>五层立体拍头：贯通底板木芯（含两翼弧形原木拍肩与斯蒂卡 CL 双红夹层）、平直切齐海绵层与倒角双面胶皮；</li>
  *   <li>全部 7 款名板 + 经典原木/可染色拍 + 女仆拍独立拼色纵纹、正背标牌与金属尾标；</li>
- *   <li>显式 {@link #packAbgr(int)} 顶点色搭配纯白/高亮度中性 UV，绝不将深色底纹与 tintIndex 叠乘造成发黑发脏。</li>
+ *   <li>独立调色板搭配中性 UV，绝不将深色底纹与 tintIndex 叠乘造成发黑发脏。</li>
  * </ol>
  */
-public final class PaddleBakedModel implements BakedModel {
+public final class PaddleBakedModel {
 
 	/** 模型像素转归一化方块空间（0~1） */
 	private static final float PX = 1.0F / 16.0F;
@@ -45,11 +37,6 @@ public final class PaddleBakedModel implements BakedModel {
 	public static final float RUBBER_THICK = 0.13F;
 	public static final float HEAD_TOTAL_THICK = (CORE_HALF + SPONGE_THICK + RUBBER_THICK) * 2.0F;
 	public static final float RUBBER_CUT_Y = 6.34F;
-
-	/** 缩放锚点位于 FL 握柄主握区中心，保证 2.8x 巨型女仆拍依然严丝合缝握在掌心 */
-	private static final float SCALE_ANCHOR_X = 8.0F;
-	private static final float SCALE_ANCHOR_Y = 2.8F;
-	private static final float SCALE_ANCHOR_Z = 8.0F;
 
 	/** 7 个严格共享顶点的 FL 横板拍柄放样截面 [y, width, thickness] */
 	public static final float[][] FL_SLICES = {
@@ -224,48 +211,48 @@ public final class PaddleBakedModel implements BakedModel {
 					int rgb, int tintIndex);
 	}
 
-	private final BakedModel original;
-	private final Sprite sprite;
-	private final int redRubberTintIndex;
-	private final boolean tintHandleCenter;
-	private final boolean swappedFaces;
-	private final float modelScale;
-	private final HandlePalette palette;
-	private final ModelOverrideList customOverrides;
-	private volatile List<BakedQuad> cachedQuads;
-
-	public PaddleBakedModel(BakedModel original) {
-		this(original, 0, true, false, 1.0F, PALETTE_CLASSIC, true);
+	private PaddleBakedModel() {
 	}
 
-	public PaddleBakedModel(BakedModel original, boolean tintableRubber) {
-		this(original, tintableRubber ? 0 : -1, false, false, 1.0F, PALETTE_CLASSIC, tintableRubber);
-	}
-
-	public PaddleBakedModel(BakedModel original, boolean tintableRubber, float modelScale) {
-		this(original, tintableRubber ? 0 : -1, false, false, modelScale, PALETTE_CLASSIC, tintableRubber);
-	}
-
-	/** 构造双面定制球拍：为 7 款名板 × 正反倒板预置精确 ABGR 烘焙变体（完全脱离 tintIndex=0 污染）。 */
-	public static PaddleBakedModel forCustomPaddle(BakedModel original) {
-		if (original == null) {
-			return null;
+	public static ItemModel bake(ModelRenderProperties properties, Matrix4fc transform, ItemColor color, boolean custom) {
+		if (!custom) {
+			ItemModel undyed = variant(properties, transform, color, PALETTE_CLASSIC, 0, false, false);
+			ItemModel dyed = variant(properties, transform, color, PALETTE_CLASSIC, 0, false, true);
+			return (output, item, resolver, display, level, owner, seed) -> {
+				boolean tinted = item.getItem() instanceof PingPongPaddleItem
+						&& ((PingPongPaddleItem) item.getItem()).hasCustomColor(item);
+				(tinted ? dyed : undyed).update(output, item, resolver, display, level, owner, seed);
+			};
 		}
-		if (original instanceof PaddleBakedModel) {
-			return (PaddleBakedModel) original;
+		ItemModel[][] variants = new ItemModel[BladeType.values().length][2];
+		for (BladeType blade : BladeType.values()) {
+			HandlePalette palette = paletteForBlade(blade);
+			variants[blade.ordinal()][0] = variant(properties, transform, color, palette, 1, false, false);
+			variants[blade.ordinal()][1] = variant(properties, transform, color, palette, 1, true, false);
 		}
-		BladeType[] blades = BladeType.values();
-		PaddleBakedModel[][] variants = new PaddleBakedModel[blades.length][2];
-		for (int i = 0; i < blades.length; i++) {
-			HandlePalette pal = paletteForBlade(blades[i]);
-			variants[i][0] = new PaddleBakedModel(original, 1, false, false, 1.0F, pal, null);
-			variants[i][1] = new PaddleBakedModel(original, 1, false, true, 1.0F, pal, null);
-		}
-		return new PaddleBakedModel(original, 1, false, false, 1.0F, PALETTE_VISCARIA,
-				new CustomPaddleOverrideList(variants));
+		return (output, item, resolver, display, level, owner, seed) -> {
+			PaddleConfig config = item.getItem() instanceof CustomPingPongPaddleItem
+					? CustomPingPongPaddleItem.getConfig(item) : PaddleConfig.DEFAULT;
+			variants[config.blade().ordinal()][config.isBackhandSideActive() ? 1 : 0]
+					.update(output, item, resolver, display, level, owner, seed);
+		};
 	}
 
-	/** 定制球拍物品染色通道：仅 tintIndex=1 染深红胶皮（手柄与木芯使用 direct ABGR + tintIndex=-1）。 */
+	private static ItemModel variant(ModelRenderProperties properties, Matrix4fc transform, ItemColor color,
+									 HandlePalette palette, int tint, boolean swapped, boolean dyed) {
+		EquipmentModel.Builder builder = new EquipmentModel.Builder(properties, transform, color, tint + 1);
+		TextureAtlasSprite sprite = builder.sprite();
+		emitFullGeometry(palette, tint, swapped, dyed,
+				(uv, dir, x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, rgb, tintIndex) -> {
+					float[] coords = interpolateQuadUv(sprite.getU0(), sprite.getU1(), sprite.getV0(), sprite.getV1(), uv);
+					builder.rectangle(dir, tintIndex, rgb, coords[0], coords[1], coords[2], coords[3],
+							x0 * PX, y0 * PX, z0 * PX, x1 * PX, y1 * PX, z1 * PX,
+							x2 * PX, y2 * PX, z2 * PX, x3 * PX, y3 * PX, z3 * PX);
+				});
+		return builder.build();
+	}
+
+	/** 定制球拍物品染色通道：仅 tintIndex=1 染深红胶皮（手柄与木芯使用固定调色板）。 */
 	public static int customItemColor(ItemStack stack, int tintIndex) {
 		if (tintIndex == 0 && stack != null && stack.getItem() instanceof CustomPingPongPaddleItem) {
 			return 0xFF000000 | ((CustomPingPongPaddleItem) stack.getItem()).getColor(stack);
@@ -281,121 +268,6 @@ public final class PaddleBakedModel implements BakedModel {
 		int frontTint = swappedFaces ? -1 : redRubberTintIndex;
 		int backTint = swappedFaces ? redRubberTintIndex : -1;
 		return new int[]{frontTint, backTint};
-	}
-
-	private PaddleBakedModel(BakedModel original, int redRubberTintIndex, boolean tintHandleCenter,
-							 boolean swappedFaces, float modelScale, HandlePalette palette, boolean withClassicOverrides) {
-		this(original, redRubberTintIndex, tintHandleCenter, swappedFaces, modelScale, palette,
-				withClassicOverrides ? buildClassicOverrides(original, redRubberTintIndex, swappedFaces, modelScale, palette) : null);
-	}
-
-	private static ModelOverrideList buildClassicOverrides(BakedModel original, int redRubberTintIndex,
-														   boolean swappedFaces, float modelScale,
-														   HandlePalette palette) {
-		PaddleBakedModel undyed = new PaddleBakedModel(original, redRubberTintIndex, false, swappedFaces, modelScale, palette, null);
-		PaddleBakedModel dyed = new PaddleBakedModel(original, redRubberTintIndex, true, swappedFaces, modelScale, palette, null);
-		return new ClassicPaddleOverrideList(undyed, dyed);
-	}
-
-	private PaddleBakedModel(BakedModel original, int redRubberTintIndex, boolean tintHandleCenter,
-							 boolean swappedFaces, float modelScale, HandlePalette palette,
-							 ModelOverrideList overrideList) {
-		BakedModel unwrapped = (original instanceof PaddleBakedModel) ? ((PaddleBakedModel) original).original : original;
-		this.original = unwrapped;
-		this.sprite = resolveSafeSprite(unwrapped);
-		this.redRubberTintIndex = redRubberTintIndex;
-		this.tintHandleCenter = tintHandleCenter;
-		this.swappedFaces = swappedFaces;
-		this.modelScale = modelScale > 0.01F ? modelScale : 1.0F;
-		this.palette = palette != null ? palette : PALETTE_CLASSIC;
-		this.customOverrides = overrideList;
-	}
-
-	public boolean isSwappedFaces() {
-		return this.swappedFaces;
-	}
-
-	public int getRedRubberTintIndex() {
-		return this.redRubberTintIndex;
-	}
-
-	private static Sprite resolveSafeSprite(BakedModel model) {
-		Sprite s = model != null ? model.getParticleSprite() : null;
-		if (s != null) {
-			return s;
-		}
-		MinecraftClient client = MinecraftClient.getInstance();
-		if (client != null && client.getBakedModelManager() != null) {
-			BakedModel missing = client.getBakedModelManager().getMissingModel();
-			if (missing != null && missing.getParticleSprite() != null) {
-				return missing.getParticleSprite();
-			}
-		}
-		return null;
-	}
-
-	private static final class CustomPaddleOverrideList extends ModelOverrideList {
-		private final PaddleBakedModel[][] variants;
-
-		CustomPaddleOverrideList(PaddleBakedModel[][] variants) {
-			super();
-			this.variants = variants;
-		}
-
-		@Override
-		public BakedModel apply(BakedModel model, ItemStack stack, ClientWorld world,
-								LivingEntity entity, int seed) {
-			PaddleConfig cfg = (stack != null && !stack.isEmpty() && stack.getItem() instanceof CustomPingPongPaddleItem)
-					? CustomPingPongPaddleItem.getConfig(stack)
-					: PaddleConfig.DEFAULT;
-			BladeType blade = cfg != null ? cfg.blade() : BladeType.VISCARIA;
-			int idx = blade.id >= 0 && blade.id < this.variants.length ? blade.id : 0;
-			int side = (cfg != null && cfg.isBackhandSideActive()) ? 1 : 0;
-			return this.variants[idx][side];
-		}
-	}
-
-	private static final class ClassicPaddleOverrideList extends ModelOverrideList {
-		private final PaddleBakedModel undyed;
-		private final PaddleBakedModel dyed;
-
-		ClassicPaddleOverrideList(PaddleBakedModel undyed, PaddleBakedModel dyed) {
-			super();
-			this.undyed = undyed;
-			this.dyed = dyed;
-		}
-
-		@Override
-		public BakedModel apply(BakedModel model, ItemStack stack, ClientWorld world,
-								LivingEntity entity, int seed) {
-			if (stack != null && !stack.isEmpty() && stack.getItem() instanceof PingPongPaddleItem) {
-				if (((PingPongPaddleItem) stack.getItem()).hasCustomColor(stack)) {
-					return this.dyed;
-				}
-			}
-			return this.undyed;
-		}
-	}
-
-	@Override
-	public List<BakedQuad> getQuads(BlockState state, Direction face, Random random) {
-		if (face != null) {
-			return Collections.emptyList();
-		}
-		List<BakedQuad> quads = this.cachedQuads;
-		if (quads == null) {
-			quads = bakeQuads();
-			this.cachedQuads = quads;
-		}
-		return quads;
-	}
-
-	private List<BakedQuad> bakeQuads() {
-		List<BakedQuad> out = new ArrayList<>(512);
-		emitFullGeometry(this.palette, this.redRubberTintIndex, this.swappedFaces, this.tintHandleCenter,
-				(uv, dir, x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, rgb, tintIndex) ->
-						emitQuad(out, uv, dir, x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, rgb, tintIndex));
-		return Collections.unmodifiableList(out);
 	}
 
 	/** 供运行时烘焙与纯 Java 单元测试共用的 3D FL 球拍几何生成管线。 */
@@ -799,18 +671,6 @@ public final class PaddleBakedModel implements BakedModel {
 		out.accept(uv, Direction.EAST, x1, y0, z0, x1, y1, z0, x1, y1, z1, x1, y0, z1, rgb, -1);
 	}
 
-	private float scaleX(float x) {
-		return (SCALE_ANCHOR_X + (x - SCALE_ANCHOR_X) * this.modelScale) * PX;
-	}
-
-	private float scaleY(float y) {
-		return (SCALE_ANCHOR_Y + (y - SCALE_ANCHOR_Y) * this.modelScale) * PX;
-	}
-
-	private float scaleZ(float z) {
-		return (SCALE_ANCHOR_Z + (z - SCALE_ANCHOR_Z) * this.modelScale) * PX;
-	}
-
 	/** 使用纯跨版本一致的 minU/maxU 线性插值计算 UV，彻底消除 1.20.1 与 1.21.1 getFrameU 标度差异。 */
 	public static float[] interpolateQuadUv(float minU, float maxU, float minV, float maxV, float[] uv) {
 		float normU0 = (uv[0] + 0.15F) / 16.0F;
@@ -853,7 +713,7 @@ public final class PaddleBakedModel implements BakedModel {
 		if (nx * nx + ny * ny + nz * nz <= 1.0e-12F) {
 			return fallback;
 		}
-		return Direction.getFacing(nx, ny, nz);
+		return Direction.getApproximateNearest(nx, ny, nz);
 	}
 
 	/** 将单位法线打包为 3×signed-byte 顶点法线字段。 */
@@ -879,46 +739,6 @@ public final class PaddleBakedModel implements BakedModel {
 		return data;
 	}
 
-	private void emitQuad(List<BakedQuad> out, float[] uv, Direction dir,
-						  float x0, float y0, float z0,
-						  float x1, float y1, float z1,
-						  float x2, float y2, float z2,
-						  float x3, float y3, float z3,
-						  int rgb, int tintIndex) {
-		float vx0 = scaleX(x0);
-		float vy0 = scaleY(y0);
-		float vz0 = scaleZ(z0);
-		float vx1 = scaleX(x1);
-		float vy1 = scaleY(y1);
-		float vz1 = scaleZ(z1);
-		float vx2 = scaleX(x2);
-		float vy2 = scaleY(y2);
-		float vz2 = scaleZ(z2);
-		float vx3 = scaleX(x3);
-		float vy3 = scaleY(y3);
-		float vz3 = scaleZ(z3);
-
-		float[] normal = computeQuadNormal(vx0, vy0, vz0, vx1, vy1, vz1, vx2, vy2, vz2, vx3, vy3, vz3);
-		int packedNormal = normal[3] > 1.0e-6F ? packNormal(normal[0], normal[1], normal[2]) : 0;
-		Direction resolvedDir = normal[3] > 1.0e-6F
-				? resolveQuadDirection(normal[0], normal[1], normal[2], dir)
-				: dir;
-
-		Sprite quadSprite = this.sprite != null ? this.sprite : resolveSafeSprite(this.original);
-		if (quadSprite == null) {
-			return;
-		}
-		float[] quadUv = interpolateQuadUv(
-				quadSprite.getMinU(), quadSprite.getMaxU(),
-				quadSprite.getMinV(), quadSprite.getMaxV(), uv);
-		int abgrColor = (tintIndex >= 0) ? -1 : packAbgr(rgb);
-		int[] data = buildQuadVertexData(
-				vx0, vy0, vz0, vx1, vy1, vz1, vx2, vy2, vz2, vx3, vy3, vz3,
-				abgrColor, quadUv[0], quadUv[1], quadUv[2], quadUv[3], packedNormal);
-
-		out.add(new BakedQuad(data, tintIndex, resolvedDir, quadSprite, true));
-	}
-
 	private static void packVertex(int[] data, int vertexIndex,
 								   float x, float y, float z, int abgrColor,
 								   float u, float v, int packedNormal) {
@@ -931,49 +751,5 @@ public final class PaddleBakedModel implements BakedModel {
 		data[base + 5] = Float.floatToRawIntBits(v);
 		data[base + 6] = 0;
 		data[base + 7] = packedNormal;
-	}
-
-	@Override
-	public boolean useAmbientOcclusion() {
-		return false;
-	}
-
-	@Override
-	public boolean hasDepth() {
-		return true;
-	}
-
-	@Override
-	public boolean isSideLit() {
-		return true;
-	}
-
-	@Override
-	public boolean isBuiltin() {
-		return false;
-	}
-
-	@Override
-	public Sprite getParticleSprite() {
-		return this.sprite != null ? this.sprite : resolveSafeSprite(this.original);
-	}
-
-	@Override
-	public ModelTransformation getTransformation() {
-		if (this.original != null && this.original.getTransformation() != null) {
-			return this.original.getTransformation();
-		}
-		return ModelTransformation.NONE;
-	}
-
-	@Override
-	public ModelOverrideList getOverrides() {
-		if (this.customOverrides != null) {
-			return this.customOverrides;
-		}
-		if (this.original != null && this.original.getOverrides() != null) {
-			return this.original.getOverrides();
-		}
-		return ModelOverrideList.EMPTY;
 	}
 }

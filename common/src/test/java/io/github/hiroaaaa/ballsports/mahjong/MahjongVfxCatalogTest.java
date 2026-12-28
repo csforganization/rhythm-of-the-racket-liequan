@@ -15,8 +15,8 @@ import io.github.hiroaaaa.ballsports.mahjong.network.MahjongClientView;
 import io.github.hiroaaaa.ballsports.mahjong.network.S2CMahjongTableSyncPacket;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableLayout;
 import io.netty.buffer.Unpooled;
-import net.minecraft.network.PacketByteBuf;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.core.BlockPos;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
@@ -159,7 +159,7 @@ class MahjongVfxCatalogTest {
         String[] names = {"P0", "M1", "M2", "M3"};
         S2CMahjongTableSyncPacket pkt = S2CMahjongTableSyncPacket.createForSeat(
             new BlockPos(10, 65, -20), game, 0, 1, "NORMAL", occ, human, names, false);
-        PacketByteBuf buf = new PacketByteBuf(Unpooled.buffer());
+        FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
         pkt.write(buf);
         S2CMahjongTableSyncPacket decoded = S2CMahjongTableSyncPacket.read(buf);
         MahjongClientView view = decoded.getView();
@@ -265,7 +265,7 @@ class MahjongVfxCatalogTest {
         String[] names = {"P0", "M1", "M2", "M3"};
         S2CMahjongTableSyncPacket pkt = S2CMahjongTableSyncPacket.createForSeat(
             new BlockPos(1, 64, 1), game, 0, 1, "NORMAL", occ, human, names, false);
-        PacketByteBuf buf = new PacketByteBuf(Unpooled.buffer());
+        FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
         pkt.write(buf);
         MahjongClientView view = S2CMahjongTableSyncPacket.read(buf).getView();
         MahjongVfxCatalog.VfxEvent decoded = view.getRecentVfxEvents().get(view.getRecentVfxEvents().size() - 1);

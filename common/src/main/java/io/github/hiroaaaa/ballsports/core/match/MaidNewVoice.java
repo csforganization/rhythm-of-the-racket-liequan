@@ -1,10 +1,10 @@
 package io.github.hiroaaaa.ballsports.core.match;
 
 import io.github.hiroaaaa.ballsports.core.registry.ModSounds;
-import net.minecraft.entity.Entity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.sound.SoundEvent;
-import net.minecraft.util.Identifier;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.resources.Identifier;
 
 import java.util.Collection;
 import java.util.HashMap;
@@ -86,13 +86,13 @@ public enum MaidNewVoice {
     public static final int MAX_BUBBLE_TICKS = 70;
 
     public interface NativeBubbleVoiceBridge {
-        boolean play(ServerWorld world, Entity maid, SoundEvent sound, String bubbleKey,
+        boolean play(ServerLevel world, Entity maid, SoundEvent sound, String bubbleKey,
                      int bubbleTicks, boolean type2, int priority, int radius);
     }
 
     private static volatile NativeBubbleVoiceBridge bridge = new NativeBubbleVoiceBridge() {
         @Override
-        public boolean play(ServerWorld world, Entity maid, SoundEvent sound, String bubbleKey,
+        public boolean play(ServerLevel world, Entity maid, SoundEvent sound, String bubbleKey,
                             int bubbleTicks, boolean type2, int priority, int radius) {
             return false;
         }
@@ -178,22 +178,22 @@ public enum MaidNewVoice {
         }
     }
 
-    public static boolean emit(ServerWorld world, Entity maid, MaidNewVoice voice, Tracker tracker,
+    public static boolean emit(ServerLevel world, Entity maid, MaidNewVoice voice, Tracker tracker,
                                boolean virtualAi, boolean enabled) {
         return emit(world, maid, voice, tracker, virtualAi, enabled, false, null);
     }
 
-    public static boolean emit(ServerWorld world, Entity maid, MaidNewVoice voice, Tracker tracker,
+    public static boolean emit(ServerLevel world, Entity maid, MaidNewVoice voice, Tracker tracker,
                                boolean virtualAi, boolean enabled, boolean allowSilent) {
         return emit(world, maid, voice, tracker, virtualAi, enabled, allowSilent, null);
     }
 
-    public static boolean emit(ServerWorld world, Entity maid, MaidNewVoice voice, Tracker tracker,
+    public static boolean emit(ServerLevel world, Entity maid, MaidNewVoice voice, Tracker tracker,
                                boolean virtualAi, boolean enabled, Collection<UUID> participants) {
         return emit(world, maid, voice, tracker, virtualAi, enabled, false, participants);
     }
 
-    public static boolean emit(ServerWorld world, Entity maid, MaidNewVoice voice, Tracker tracker,
+    public static boolean emit(ServerLevel world, Entity maid, MaidNewVoice voice, Tracker tracker,
                                boolean virtualAi, boolean enabled, boolean allowSilent,
                                Collection<UUID> participants) {
         if (world == null || voice == null || !enabled) {
@@ -202,7 +202,7 @@ public enum MaidNewVoice {
         if (virtualAi || maid == null || !maid.isAlive() || (maid.isSilent() && !allowSilent)) {
             return false;
         }
-        long now = world.getTime();
+        long now = world.getGameTime();
         if (tracker != null && !tracker.tryAcquire(now, true, false, voice)) {
             return false;
         }

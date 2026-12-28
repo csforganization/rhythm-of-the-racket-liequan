@@ -1,7 +1,10 @@
 package io.github.hiroaaaa.ballsports.mahjong.client;
 
+import static io.github.hiroaaaa.ballsports.mahjong.client.MahjongText.label;
+
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongMode;
 import io.github.hiroaaaa.ballsports.mahjong.core.skill.*;
+import io.github.hiroaaaa.ballsports.core.client.GameHudFocus;
 import io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera;
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.GamePhase;
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.GameResult;
@@ -11,13 +14,14 @@ import io.github.hiroaaaa.ballsports.mahjong.core.model.PlayerAction;
 import io.github.hiroaaaa.ballsports.mahjong.network.C2SMahjongActionPacket;
 import io.github.hiroaaaa.ballsports.mahjong.network.MahjongClientView;
 import io.github.hiroaaaa.ballsports.mahjong.network.MahjongNetwork;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.sound.PositionedSoundInstance;
-import net.minecraft.sound.SoundEvents;
-import net.minecraft.text.Text;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.core.BlockPos;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableLayout;
 import org.lwjgl.glfw.GLFW;
 
@@ -50,6 +54,7 @@ public class MahjongActionPopupScreen extends Screen {
         int x, y, w, h;
         String keyBadge = "";
         String title = "";
+        boolean winning;
         String subtitle = "";
         int titleColor = 0xFFEFECE0;
         int bgColor = BG_CARD;
@@ -80,18 +85,18 @@ public class MahjongActionPopupScreen extends Screen {
     private ActionCard passCard;
 
     public MahjongActionPopupScreen(BlockPos tablePos, String promptKey) {
-        super(Text.translatable("screen.ballsports.mahjong.action_popup"));
+        super(Component.translatable("screen.ballsports.mahjong.action_popup"));
         this.tablePos = tablePos;
         this.promptKey = promptKey == null ? "" : promptKey;
     }
 
     @Override
-    public boolean shouldPause() {
+    public boolean isPauseScreen() {
         return false;
     }
 
     @Override
-    public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void extractBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
         // 严禁绘制原版全屏黑底，保持 3D 牌桌完全透亮可见
     }
 
@@ -112,12 +117,12 @@ public class MahjongActionPopupScreen extends Screen {
     public void tick() {
         MahjongClientView view = MahjongNetwork.getClientView(tablePos);
         if (view == null) {
-            close();
+            onClose();
             return;
         }
         String currentKey = MahjongCrosshairController.buildSpecialPromptKey(view);
         if (currentKey == null) {
-            close();
+            onClose();
             return;
         }
         if (!currentKey.equals(lastBuiltKey)) {
@@ -164,7 +169,7 @@ public class MahjongActionPopupScreen extends Screen {
     }
 
     private void buildSettlementCards(MahjongClientView view) {
-        int cy = this.height - 46;
+        int cy = this.height - 30;
         int cx = this.width / 2;
 
         boolean newMatch = view.isWageringEnabled() && !view.isWageringMatchActive();
@@ -174,7 +179,7 @@ public class MahjongActionPopupScreen extends Screen {
         next.w = 100;
         next.h = 26;
         next.keyBadge = "1";
-        next.title = newMatch ? "开启新大局" : "下一局";
+        next.title = newMatch ? label("new_match") : label("next_hand");
         next.titleColor = 0xFFFFE588;
         next.onClick = () -> {
             if (newMatch) {
@@ -182,7 +187,7 @@ public class MahjongActionPopupScreen extends Screen {
             } else {
                 MahjongNetwork.sendToServer(C2SMahjongActionPacket.restartGame(tablePos));
             }
-            close();
+            onClose();
         };
         cards.add(next);
 
@@ -192,7 +197,7 @@ public class MahjongActionPopupScreen extends Screen {
         cls.w = 100;
         cls.h = 26;
         cls.keyBadge = "ESC";
-        cls.title = "关闭";
+        cls.title = label("close");
         cls.titleColor = 0xFFD0DAD4;
         cls.borderColor = BORDER_PASS;
         cls.onClick = this::dismissAndClose;
@@ -214,12 +219,12 @@ public class MahjongActionPopupScreen extends Screen {
             if (suitCounts[k] < suitCounts[bestSuit]) bestSuit = k;
         }
 
-        String[] names = {"缺万", "缺条", "缺饼"};
+        String[] names = {label("lack.wan"), label("lack.tiao"), label("lack.bing")};
         int[] iconTiles = {0, 9, 18};
-        int cardW = 106;
         int gap = 8;
+        int cardW = Math.min(106, (this.width - 12 - 2 * gap) / 3);
         int startX = this.width / 2 - (3 * cardW + 2 * gap) / 2;
-        int y = this.height - 68;
+        int y = this.height - 48;
         for (int k = 0; k < 3; k++) {
             final int suitOrd = k;
             ActionCard c = new ActionCard();
@@ -229,7 +234,7 @@ public class MahjongActionPopupScreen extends Screen {
             c.h = 34;
             c.keyBadge = String.valueOf(k + 1);
             c.title = names[k] + (k == bestSuit ? " ★" : "");
-            c.subtitle = suitCounts[k] + " 张";
+            c.subtitle = label("tile_count", suitCounts[k]);
             c.titleColor = k == bestSuit ? 0xFFFFE67A : 0xFFE6EFE8;
             c.highlightTileId = iconTiles[k];
             c.onClick = () -> {
@@ -239,7 +244,7 @@ public class MahjongActionPopupScreen extends Screen {
                         break;
                     }
                 }
-                close();
+                onClose();
             };
             cards.add(c);
         }
@@ -253,9 +258,10 @@ public class MahjongActionPopupScreen extends Screen {
         PlayerAction huAct = findFirstAction(legal, ActionType.HU);
         if (huAct != null) {
             ActionCard c = new ActionCard();
-            c.title = view.isLegalHuTsumo() ? "自摸和" : "荣和";
+            c.winning = true;
+            c.title = view.isLegalHuTsumo() ? label("tsumo") : label("ron");
             if (view.getLegalHuFan() > 0) {
-                c.title = c.title + " · " + view.getLegalHuFan() + "番";
+                c.title = c.title + " · " + label("fan", view.getLegalHuFan());
             }
             if (!view.getLegalHuYaku().isEmpty()) {
                 List<String> y = view.getLegalHuYaku();
@@ -274,7 +280,7 @@ public class MahjongActionPopupScreen extends Screen {
             c.h = 44;
             c.onClick = () -> {
                 MahjongNetwork.sendToServer(C2SMahjongActionPacket.gameAction(tablePos, huAct));
-                close();
+                onClose();
             };
             built.add(c);
         }
@@ -294,8 +300,8 @@ public class MahjongActionPopupScreen extends Screen {
 
         if (!riichiList.isEmpty()) {
             ActionCard c = new ActionCard();
-            c.title = "立直";
-            c.subtitle = "锁定手牌 · " + riichiList.size() + "种";
+            c.title = label("riichi");
+            c.subtitle = label("riichi_count", riichiList.size());
             c.titleColor = 0xFFFFDC72;
             c.highlightTileId = riichiList.get(0).getTile();
             c.w = 122;
@@ -311,17 +317,17 @@ public class MahjongActionPopupScreen extends Screen {
         if (!tenpaiOpts.isEmpty() && !selfLocked) {
             ActionCard c = new ActionCard();
             if (riichiRule) {
-                c.title = "默听";
-                c.subtitle = "不立直 · 可改听";
+                c.title = label("dama");
+                c.subtitle = label("dama_hint");
                 c.w = 128;
             } else if (lockedMode) {
-                c.title = "报听";
-                c.subtitle = "听牌锁定 · " + tenpaiOpts.size() + "种";
+                c.title = label("call_ready");
+                c.subtitle = label("lock_count", tenpaiOpts.size());
                 c.w = 132;
             } else {
                 boolean alreadyTenpai = MahjongCrosshairController.computeCurrentTenpai(view, seat) != null;
-                c.title = alreadyTenpai ? "改听 / 听牌" : "听牌";
-                c.subtitle = "可自由换听 · " + tenpaiOpts.size() + "种";
+                c.title = alreadyTenpai ? label("change_wait") : label("tenpai");
+                c.subtitle = label("free_count", tenpaiOpts.size());
                 c.w = 126;
             }
             c.titleColor = 0xFF8BEEC4;
@@ -341,7 +347,7 @@ public class MahjongActionPopupScreen extends Screen {
             if (t == ActionType.AN_GANG || t == ActionType.JIA_GANG || t == ActionType.GANG) {
                 int target = a.getTile() >= 0 ? a.getTile() : view.getLastDiscardTile();
                 ActionCard c = new ActionCard();
-                c.title = t == ActionType.AN_GANG ? "暗杠" : (t == ActionType.JIA_GANG ? "加杠" : "明杠");
+                c.title = t == ActionType.AN_GANG ? label("closed_kong") : (t == ActionType.JIA_GANG ? label("added_kong") : label("open_kong"));
                 c.titleColor = 0xFF8BEEC4;
                 c.renderFourKongTiles = true;
                 c.darkKongEnds = (t == ActionType.AN_GANG);
@@ -351,7 +357,7 @@ public class MahjongActionPopupScreen extends Screen {
                 final PlayerAction chosen = a;
                 c.onClick = () -> {
                     MahjongNetwork.sendToServer(C2SMahjongActionPacket.gameAction(tablePos, chosen));
-                    close();
+                    onClose();
                 };
                 built.add(c);
             }
@@ -362,7 +368,7 @@ public class MahjongActionPopupScreen extends Screen {
         if (pengAct != null) {
             int target = pengAct.getTile() >= 0 ? pengAct.getTile() : view.getLastDiscardTile();
             ActionCard c = new ActionCard();
-            c.title = "碰";
+            c.title = label("pon");
             c.titleColor = 0xFF9AF0C8;
             c.handPreviewTiles.add(Integer.valueOf(target));
             c.handPreviewTiles.add(Integer.valueOf(target));
@@ -371,7 +377,7 @@ public class MahjongActionPopupScreen extends Screen {
             c.h = 44;
             c.onClick = () -> {
                 MahjongNetwork.sendToServer(C2SMahjongActionPacket.gameAction(tablePos, pengAct));
-                close();
+                onClose();
             };
             built.add(c);
         }
@@ -382,7 +388,7 @@ public class MahjongActionPopupScreen extends Screen {
                 int target = a.getTile() >= 0 ? a.getTile() : view.getLastDiscardTile();
                 List<Integer> handPair = extractChiPartnerPair(a.getTiles(), target);
                 ActionCard c = new ActionCard();
-                c.title = "吃";
+                c.title = label("chi");
                 c.titleColor = 0xFF8CE8FF;
                 c.handPreviewTiles.addAll(handPair);
                 c.highlightTileId = target;
@@ -391,7 +397,7 @@ public class MahjongActionPopupScreen extends Screen {
                 final PlayerAction chosen = a;
                 c.onClick = () -> {
                     MahjongNetwork.sendToServer(C2SMahjongActionPacket.gameAction(tablePos, chosen));
-                    close();
+                    onClose();
                 };
                 built.add(c);
             }
@@ -401,19 +407,19 @@ public class MahjongActionPopupScreen extends Screen {
         if (MahjongCrosshairController.isAutoDiscardControlAvailable(view)) {
             boolean autoActive = view.isViewerAutoDiscard();
             ActionCard autoCard = new ActionCard();
-            autoCard.title = Text.translatable(autoActive
+            autoCard.title = Component.translatable(autoActive
                 ? "button.ballsports.mahjong.auto_discard_active"
                 : "button.ballsports.mahjong.auto_discard").getString();
-            autoCard.subtitle = Text.translatable(autoActive
+            autoCard.subtitle = Component.translatable(autoActive
                 ? "hud.ballsports.mahjong.auto_discard_sub_active"
                 : "hud.ballsports.mahjong.auto_discard_sub_idle").getString();
             autoCard.titleColor = autoActive ? 0xFFFFD868 : 0xFF8BEEC4;
             autoCard.borderColor = autoActive ? BORDER_GOLD_BRIGHT : BORDER_GOLD;
-            autoCard.w = Math.max(124, Math.max(this.textRenderer.getWidth(autoCard.title), this.textRenderer.getWidth(autoCard.subtitle)) + 28);
+            autoCard.w = Math.max(124, Math.max(this.font.width(autoCard.title), this.font.width(autoCard.subtitle)) + 28);
             autoCard.h = 44;
             autoCard.onClick = () -> {
                 MahjongNetwork.sendToServer(C2SMahjongActionPacket.toggleAutoDiscard(tablePos));
-                close();
+                onClose();
             };
             built.add(autoCard);
         }
@@ -421,9 +427,9 @@ public class MahjongActionPopupScreen extends Screen {
         if (view.skillAvailable()) {
             MahjongSkill skill = view.skill(seat);
             ActionCard use = new ActionCard();
-            use.title = Text.translatable(skill.key()).getString();
-            use.subtitle = Text.translatable("skill.ballsports.mahjong.activate").getString();
-            use.w = Math.max(106, textRenderer.getWidth(use.title) + 38);
+            use.title = Component.translatable(skill.key()).getString();
+            use.subtitle = Component.translatable("skill.ballsports.mahjong.activate").getString();
+            use.w = Math.max(106, font.width(use.title) + 38);
             use.h = 44;
             use.onClick = () -> {
                 if (skill == MahjongSkill.ORBIT_SHIFT || skill == MahjongSkill.SPIRIT_SAFEGUARD
@@ -442,8 +448,8 @@ public class MahjongActionPopupScreen extends Screen {
         PlayerAction passAct = findFirstAction(legal, ActionType.PASS);
         ActionCard pass = new ActionCard();
         pass.keyBadge = "ESC";
-        pass.title = passAct != null ? "过牌" : "准心手打";
-        pass.subtitle = "关闭弹窗";
+        pass.title = passAct != null ? label("pass") : label("manual");
+        pass.subtitle = label("dismiss");
         pass.titleColor = 0xFFD0DAD4;
         pass.borderColor = BORDER_PASS;
         pass.w = 84;
@@ -464,13 +470,13 @@ public class MahjongActionPopupScreen extends Screen {
         }
         built.add(pass);
 
-        layoutHorizontalWrapped(built, this.height - 62);
+        layoutHorizontalWrapped(built, this.height - 48);
         this.cards.addAll(built);
     }
 
     private void sendSkill(int slot, int opponent, int index) {
         MahjongNetwork.sendToServer(C2SMahjongActionPacket.useSkill(tablePos, slot, opponent, index));
-        close();
+        onClose();
     }
 
     private ActionCard target(String label, List<Integer> tiles, Runnable click) {
@@ -522,7 +528,7 @@ public class MahjongActionPopupScreen extends Screen {
         int first = cutPage * pageSize;
         cards.addAll(options.subList(first, Math.min(first + pageSize, options.size())));
         layoutHorizontalWrapped(cards, height - 90);
-        passCard = target(Text.translatable("gui.back").getString(), java.util.Collections.<Integer>emptyList(), () -> {
+        passCard = target(Component.translatable("gui.back").getString(), java.util.Collections.<Integer>emptyList(), () -> {
             selectingSkill = skillSlot >= 0;
             skillSlot = -1;
             cutPage = 0;
@@ -556,7 +562,7 @@ public class MahjongActionPopupScreen extends Screen {
         cutPage = Math.min(cutPage, Math.max(0, (filtered.size() - 1) / perPage));
         int first = cutPage * perPage;
         int totalRows = Math.min(perPage, filtered.size() - first);
-        int cardW = 312;
+        int cardW = Math.min(410, this.width - 8);
         int baseBottom = this.height - 46;
         int topY = baseBottom - totalRows * (rowH + rowGap);
         final boolean declareLockedTenpai = !riichiMode && !MahjongMode.isRiichi(view.getRuleId())
@@ -581,7 +587,7 @@ public class MahjongActionPopupScreen extends Screen {
                 } else if (actionToSend != null) {
                     MahjongNetwork.sendToServer(C2SMahjongActionPacket.gameAction(tablePos, actionToSend));
                 }
-                close();
+                onClose();
             };
             cards.add(c);
         }
@@ -592,7 +598,7 @@ public class MahjongActionPopupScreen extends Screen {
         back.w = 96;
         back.h = 22;
         back.keyBadge = "ESC";
-        back.title = "返回";
+        back.title = label("back");
         back.borderColor = BORDER_PASS;
         back.titleColor = 0xFFD0DAD4;
         back.onClick = () -> {
@@ -611,7 +617,7 @@ public class MahjongActionPopupScreen extends Screen {
         button.y = y;
         button.w = 88;
         button.h = 22;
-        button.title = direction < 0 ? "上一页" : "下一页";
+        button.title = direction < 0 ? label("previous") : label("next");
         button.titleColor = 0xFFD0DAD4;
         button.onClick = () -> {
             cutPage += direction;
@@ -627,6 +633,7 @@ public class MahjongActionPopupScreen extends Screen {
         List<ActionCard> curRow = new ArrayList<ActionCard>();
         int curW = 0;
         for (ActionCard c : list) {
+            c.w = Math.min(c.w, maxRowW);
             int need = curRow.isEmpty() ? c.w : curW + gap + c.w;
             if (!curRow.isEmpty() && need > maxRowW) {
                 rows.add(curRow);
@@ -656,7 +663,7 @@ public class MahjongActionPopupScreen extends Screen {
     }
 
     @Override
-    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
         MahjongClientView view = MahjongNetwork.getClientView(tablePos);
         if (view != null && (view.getPhase() == GamePhase.AGARI || view.getPhase() == GamePhase.RYUKYOKU)) {
             renderSettlementCard(context, view);
@@ -664,24 +671,24 @@ public class MahjongActionPopupScreen extends Screen {
             int cx = this.width / 2;
             String header;
             if (selectingSkill) {
-                header = Text.translatable("skill.ballsports.mahjong." + (skillSlot >= 0 ? "river"
+                header = Component.translatable("skill.ballsports.mahjong." + (skillSlot >= 0 ? "river"
                     : view.skill(view.getViewerSeat()) == MahjongSkill.SEAL_RECLAIM ? "meld" : "hand")).getString();
             } else if (showcaseMode == ShowcaseMode.RIICHI) {
-                header = "选择切牌立直（宣言后锁定手牌，悬停同步抬起 3D 立牌）";
+                header = label("help.riichi");
             } else if (showcaseMode == ShowcaseMode.TENPAI_DISCARD) {
-                header = MahjongMode.isRiichi(view.getRuleId()) ? "选择默听切牌（荣和仍需有役，右键桌心可重开动作）"
+                header = MahjongMode.isRiichi(view.getRuleId()) ? label("help.dama")
                     : !view.isAllowTenpaiChange()
-                    ? "选择切牌报听（确认后锁定听牌，后续不可换听）"
-                    : "选择切牌听牌（摸牌后可自由改听，悬停同步抬起 3D 立牌）";
+                    ? label("help.lock")
+                    : label("help.wait");
             } else if (view.getPhase() == GamePhase.LACK_SELECTION) {
-                header = "请选择本局定缺花色（推荐缺最少一门）";
+                header = label("help.lack");
             } else {
-                header = "选择动作或直接点击牌面组合";
+                header = label("help.action");
             }
             int yTop = cards.isEmpty() ? (this.height - 84) : (cards.get(0).y - 20);
-            int hw = this.textRenderer.getWidth(header) + 18;
+            int hw = Math.min(this.width - 8, this.font.width(header) + 18);
             drawFrame(context, cx - hw / 2, yTop, hw, 16, BG_CARD, BORDER_GOLD);
-            context.drawCenteredTextWithShadow(this.textRenderer, header, cx, yTop + 4, 0xFFFFE588);
+            MahjongText.fit(context, font, header, cx - hw / 2 + 9, yTop + 4, hw - 18, 0xFFFFE588, true);
         }
 
         int hoveredCutTile = -1;
@@ -694,10 +701,10 @@ public class MahjongActionPopupScreen extends Screen {
         }
         MahjongCrosshairController.setUiHoveredDiscardTile(hoveredCutTile);
 
-        super.render(context, mouseX, mouseY, delta);
+        super.extractRenderState(context, mouseX, mouseY, delta);
     }
 
-    private void renderActionCard(DrawContext ctx, ActionCard c, boolean hovered) {
+    private void renderActionCard(GuiGraphicsExtractor ctx, ActionCard c, boolean hovered) {
         int bg = hovered ? c.hoverBgColor : c.bgColor;
         int border = hovered ? BORDER_GOLD_BRIGHT : c.borderColor;
         drawFrame(ctx, c.x, c.y, c.w, c.h, bg, border);
@@ -710,23 +717,25 @@ public class MahjongActionPopupScreen extends Screen {
         if (c.handPreviewTiles.isEmpty() && c.highlightTileId < 0 && !c.renderFourKongTiles) {
             int textY = c.subtitle.isEmpty() ? (c.y + c.h / 2 - 4) : (c.y + 8);
             String head = c.keyBadge.isEmpty() ? c.title : ("[" + c.keyBadge + "] " + c.title);
-            ctx.drawCenteredTextWithShadow(this.textRenderer, head, c.x + c.w / 2, textY, c.titleColor);
+            MahjongText.fit(ctx, font, head, c.x + 5, textY, c.w - 10, c.titleColor, true);
             if (!c.subtitle.isEmpty()) {
-                ctx.drawCenteredTextWithShadow(this.textRenderer, c.subtitle, c.x + c.w / 2, c.y + 24, 0xFF9AA8A0);
+                MahjongText.fit(ctx, font, c.subtitle, c.x + 5, c.y + 24, c.w - 10, 0xFF9AA8A0, true);
             }
             return;
         }
 
         int tx = c.x + 6;
         if (!c.keyBadge.isEmpty()) {
-            ctx.drawTextWithShadow(this.textRenderer, "[" + c.keyBadge + "]", tx, c.y + 5, 0xFF9AD8B4);
-            tx += this.textRenderer.getWidth("[" + c.keyBadge + "]") + 4;
+            ctx.text(this.font, "[" + c.keyBadge + "]", tx, c.y + 5, 0xFF9AD8B4);
+            tx += this.font.width("[" + c.keyBadge + "]") + 4;
         }
-        ctx.drawTextWithShadow(this.textRenderer, c.title, tx, c.y + 5, c.titleColor);
+        int right = c.x + c.w - (c.highlightTileId >= 0 && c.handPreviewTiles.isEmpty()
+            && !c.renderFourKongTiles ? 32 : 6);
+        MahjongText.fit(ctx, font, c.title, tx, c.y + 5, right - tx, c.titleColor, false);
 
-        if (c.title.startsWith("自摸和") || c.title.startsWith("荣和")) {
+        if (c.winning) {
             if (!c.subtitle.isEmpty()) {
-                ctx.drawTextWithShadow(this.textRenderer, c.subtitle, c.x + 6, c.y + 22, 0xFFEFE4C4);
+                MahjongText.fit(ctx, font, c.subtitle, c.x + 6, c.y + 22, right - c.x - 6, 0xFFEFE4C4, false);
             }
             if (c.highlightTileId >= 0) {
                 int ix = c.x + c.w - 28;
@@ -768,130 +777,176 @@ public class MahjongActionPopupScreen extends Screen {
             }
         } else if (c.highlightTileId >= 0) {
             if (!c.subtitle.isEmpty()) {
-                ctx.drawTextWithShadow(this.textRenderer, c.subtitle, c.x + 8, c.y + 22, 0xFFBCD4C6);
+                MahjongText.fit(ctx, font, c.subtitle, c.x + 8, c.y + 22, right - c.x - 8, 0xFFBCD4C6, false);
             }
             MahjongTileAtlas.drawTile2D(ctx, MahjongTileAtlas.cellForTileId(c.highlightTileId),
-                c.x + c.w - 26, c.y + 10, 18, 24);
+                c.x + c.w - 26, c.y + (c.h - 24) / 2, 18, 24);
         }
     }
 
-    private void renderTenpaiCandidateRow(DrawContext ctx, ActionCard c) {
+    private void renderTenpaiCandidateRow(GuiGraphicsExtractor ctx, ActionCard c) {
         int px = c.x + 6;
         int py = c.y + 5;
         if (!c.keyBadge.isEmpty()) {
-            ctx.drawTextWithShadow(this.textRenderer, "[" + c.keyBadge + "]", px, py + 7, 0xFF9AD8B4);
+            ctx.text(this.font, "[" + c.keyBadge + "]", px, py + 7, 0xFF9AD8B4);
             px += 22;
         }
-        ctx.drawTextWithShadow(this.textRenderer, "切", px, py + 7, 0xFFEFE6C8);
-        px += 14;
+        MahjongCrosshairController.TenpaiPreview tp = c.tenpaiPreview;
+        int count = tp == null ? 0 : tp.getWaitTiles().size();
+        boolean shortCaption = count * 16 + 180 > c.w;
+        if (!shortCaption) {
+            String cut = label("cut");
+            ctx.text(font, cut, px, py + 7, 0xFFEFE6C8);
+            px += font.width(cut) + 4;
+        }
         MahjongTileAtlas.drawTile2D(ctx, MahjongTileAtlas.cellForTileId(c.riichiCutTile), px, py, 18, 24);
         px += 22;
-        ctx.drawTextWithShadow(this.textRenderer, "→ 听", px, py + 7, 0xFF8BEEC4);
-        px += 26;
+        String arrow = shortCaption ? "→" : label("wait_arrow");
+        ctx.text(font, arrow, px, py + 7, 0xFF8BEEC4);
+        px += font.width(arrow) + 4;
 
-        MahjongCrosshairController.TenpaiPreview tp = c.tenpaiPreview;
-        if (tp == null || tp.getWaitTiles().isEmpty()) {
-            ctx.drawTextWithShadow(this.textRenderer, "听牌", px, py + 7, 0xFFD0DAD4);
+        if (count == 0) {
+            ctx.text(this.font, label("tenpai"), px, py + 7, 0xFFD0DAD4);
             return;
         }
 
         int totalRem = 0;
         for (int rem : tp.getRemainingCounts()) totalRem += rem;
-        int shown = Math.min(6, tp.getWaitTiles().size());
-        for (int i = 0; i < shown; i++) {
+        String total = label("total", totalRem);
+        String warning = tp.isFuritenRisk() ? label("furiten")
+            : tp.areAllWaitsTsumoOnly() ? label("tsumo_only_tag") : "";
+        int right = c.x + c.w - 6;
+        ctx.text(font, total, right - font.width(total), py + (warning.isEmpty() ? 7 : 1), 0xFFFFDF78);
+        if (!warning.isEmpty()) {
+            ctx.text(font, warning, right - font.width(warning), py + 13,
+                tp.isFuritenRisk() ? 0xFFFF6666 : 0xFFFFB040);
+        }
+
+        int available = right - Math.max(font.width(total), font.width(warning)) - 4 - px;
+        int stride = Math.min(34, available / count);
+        boolean stacked = stride < 34;
+        int tileWidth = Math.min(15, stride - 1);
+        for (int i = 0; i < count; i++) {
             int wt = tp.getWaitTiles().get(i);
             int rem = tp.getRemainingCounts().get(i);
             boolean waitTsumoOnly = tp.isWaitTsumoOnly(i);
             if (waitTsumoOnly) {
-                ctx.fill(px - 1, py + 1, px + 31, py + 23, 0x44E68A20);
+                ctx.fill(px - 1, py - 1, px + stride - 1, py + 25, 0x44E68A20);
             }
-            MahjongTileAtlas.drawTile2D(ctx, MahjongTileAtlas.cellForTileId(wt), px, py + 2, 15, 20);
             int remCol = rem <= 0 ? 0xFFFF6868 : (waitTsumoOnly ? 0xFFFFC060 : 0xFFE8F4EC);
-            ctx.drawTextWithShadow(this.textRenderer, "余" + rem, px + 16, py + 7, remCol);
-            px += 33;
+            if (stacked) {
+                int tw = Math.min(13, tileWidth);
+                MahjongTileAtlas.drawTile2D(ctx, MahjongTileAtlas.cellForTileId(wt),
+                    px + (stride - tw) / 2, py - 2, tw, 17);
+                ctx.centeredText(font, String.valueOf(rem), px + stride / 2, py + 16, remCol);
+            } else {
+                MahjongTileAtlas.drawTile2D(ctx, MahjongTileAtlas.cellForTileId(wt), px, py + 2, 15, 20);
+                ctx.text(font, label("remaining", rem), px + 16, py + 7, remCol);
+            }
+            px += stride;
         }
-
-        int rx = c.x + c.w - 6;
-        if (tp.isFuritenRisk()) {
-            String fTxt = "振听";
-            int fw = this.textRenderer.getWidth(fTxt);
-            rx -= fw;
-            ctx.drawTextWithShadow(this.textRenderer, fTxt, rx, py + 7, 0xFFFF6666);
-            rx -= 6;
-        } else if (tp.areAllWaitsTsumoOnly()) {
-            String tTxt = net.minecraft.text.Text.translatable("hud.ballsports.mahjong.tsumo_only_tag").getString();
-            int fw = this.textRenderer.getWidth(tTxt);
-            rx -= fw;
-            ctx.drawTextWithShadow(this.textRenderer, tTxt, rx, py + 7, 0xFFFFB040);
-            rx -= 6;
-        }
-        String totTxt = "共" + totalRem + "张";
-        int tw = this.textRenderer.getWidth(totTxt);
-        ctx.drawTextWithShadow(this.textRenderer, totTxt, rx - tw, py + 7, 0xFFFFDF78);
     }
 
-    private void renderSettlementCard(DrawContext ctx, MahjongClientView view) {
-        int boxW = 310;
-        int boxX = this.width / 2 - boxW / 2;
-        int boxY = 34;
+    private void renderSettlementCard(GuiGraphicsExtractor ctx, MahjongClientView view) {
         List<GameResult.WinRecord> wins = view.getWinRecords();
-        String wBanner = view.getWageringStatusBanner();
-        boolean hasWagerBanner = wBanner != null && !wBanner.isEmpty();
-        int boxH = 78 + Math.max(1, wins.size()) * 24 + (hasWagerBanner ? 16 : 0);
-        drawFrame(ctx, boxX, boxY, boxW, boxH, 0xD80D1712, BORDER_GOLD);
-
-        String header = view.getPhase() == GamePhase.RYUKYOKU ? "荒牌流局" : "本局胡牌结算";
-        ctx.drawCenteredTextWithShadow(this.textRenderer, header, this.width / 2, boxY + 8, 0xFFFFEA84);
-
-        int y = boxY + 24;
+        String banner = view.getWageringStatusBanner();
+        String key = "hud.ballsports.mahjong.settlement.";
+        List<Component> rows = new ArrayList<>();
+        int desiredWidth = 310;
         if (wins.isEmpty()) {
-            ctx.drawCenteredTextWithShadow(this.textRenderer, view.getResultReason(), this.width / 2, y, 0xFFE0E6E2);
-        } else {
-            for (GameResult.WinRecord w : wins) {
-                MahjongTileAtlas.drawTile2D(ctx, MahjongTileAtlas.cellForTileId(w.getWinningTile()), boxX + 10, y - 2, 14, 19);
-                String wName = view.getSeatName(w.getWinnerSeat());
-                String yaku = w.getYakuNames().isEmpty() ? "" : " " + String.join("+", w.getYakuNames());
-                String line = wName + (w.isTsumo() ? " 自摸 " : " 荣和 ")
-                    + MahjongTile.fromId(w.getWinningTile()).getDisplayName()
-                    + " · " + w.getFan() + "番" + yaku;
-                ctx.drawTextWithShadow(this.textRenderer, line, boxX + 28, y + 3, 0xFF9AF0BE);
-                y += 22;
-            }
+            rows.add(Component.literal(view.getResultReason()));
         }
+        for (GameResult.WinRecord win : wins) {
+            String yaku = win.getYakuNames().isEmpty() ? "" : " " + String.join("+", win.getYakuNames());
+            Component row = Component.translatable(key + (win.isTsumo() ? "tsumo" : "ron"),
+                view.getSeatName(win.getWinnerSeat()), MahjongText.tile(MahjongTile.fromId(win.getWinningTile())),
+                win.getFan(), yaku);
+            rows.add(row);
+            desiredWidth = Math.max(desiredWidth, font.width(row) + 40);
+        }
+
         int[] deltas = view.getScoreDeltas();
-        StringBuilder sb = new StringBuilder();
-        for (int s = 0; s < 4; s++) {
-            if (s > 0) sb.append("  ");
-            sb.append(view.getSeatName(s)).append(deltas[s] >= 0 ? "+" : "").append(deltas[s]);
+        StringBuilder scores = new StringBuilder();
+        for (int seat = 0; seat < 4; seat++) {
+            if (seat > 0) scores.append("  ");
+            scores.append(view.getSeatName(seat)).append(deltas[seat] >= 0 ? "+" : "").append(deltas[seat]);
         }
-        int scoresY = boxY + boxH - (hasWagerBanner ? 34 : 18);
-        ctx.drawCenteredTextWithShadow(this.textRenderer, sb.toString(), this.width / 2, scoresY, 0xFFEFE6C8);
-        if (hasWagerBanner) {
-            ctx.drawCenteredTextWithShadow(this.textRenderer, wBanner, this.width / 2, boxY + boxH - 16, 0xFFFFD868);
+
+        // A long list of scoring patterns or a custom name can wrap to several lines.
+        int boxW = Math.min(Math.min(width - 12, 456), Math.max(desiredWidth, font.width(scores.toString()) + 20));
+        int lineHeight = font.lineHeight + 2;
+        int boxH = 24;
+        List<List<FormattedCharSequence>> lines = new ArrayList<>();
+        for (Component row : rows) {
+            List<FormattedCharSequence> detail = font.split(row, boxW - (wins.isEmpty() ? 20 : 40));
+            lines.add(detail);
+            boxH += Math.max(22, detail.size() * lineHeight + 5);
         }
+        List<FormattedCharSequence> scoreLines = font.split(Component.literal(scores.toString()), boxW - 20);
+        List<FormattedCharSequence> wagerLines = banner == null || banner.isEmpty()
+            ? java.util.Collections.emptyList() : font.split(Component.literal(banner), boxW - 20);
+        boxH += 14 + (scoreLines.size() + wagerLines.size()) * lineHeight + (wagerLines.isEmpty() ? 0 : 5);
+        float scale = Math.min(1F, (height - 70F) / boxH);
+        int center = boxW / 2;
+        ctx.pose().pushMatrix();
+        ctx.pose().translate((width - boxW * scale) / 2F, 34);
+        ctx.pose().scale(scale, scale);
+        drawFrame(ctx, 0, 0, boxW, boxH, 0xD80D1712, BORDER_GOLD);
+        Component title = Component.translatable(key + (view.getPhase() == GamePhase.RYUKYOKU ? "draw" : "win"));
+        ctx.centeredText(font, title, center, 8, 0xFFFFEA84);
+        int y = 24;
+        for (int i = 0; i < lines.size(); i++) {
+            if (!wins.isEmpty()) {
+                MahjongTileAtlas.drawTile2D(ctx, MahjongTileAtlas.cellForTileId(wins.get(i).getWinningTile()), 10, y - 2, 14, 19);
+            }
+            int rowY = y + 3;
+            for (FormattedCharSequence line : lines.get(i)) {
+                if (wins.isEmpty()) ctx.centeredText(font, line, center, rowY, 0xFFE0E6E2);
+                else ctx.text(font, line, 28, rowY, 0xFF9AF0BE);
+                rowY += lineHeight;
+            }
+            y = Math.max(y + 22, rowY + 2);
+        }
+        y += 6;
+        for (FormattedCharSequence line : scoreLines) {
+            ctx.centeredText(font, line, center, y, 0xFFEFE6C8);
+            y += lineHeight;
+        }
+        y += 5;
+        for (FormattedCharSequence line : wagerLines) {
+            ctx.centeredText(font, line, center, y, 0xFFFFD868);
+            y += lineHeight;
+        }
+        ctx.pose().popMatrix();
     }
 
     private static void playClickSound() {
-        MinecraftClient mc = MinecraftClient.getInstance();
+        Minecraft mc = Minecraft.getInstance();
         if (mc != null && mc.getSoundManager() != null) {
-            mc.getSoundManager().play(PositionedSoundInstance.master(SoundEvents.UI_BUTTON_CLICK, 1.0F));
+            mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
         }
     }
 
     @Override
-    public boolean mouseDragged(double x, double y, int button, double dx, double dy) {
-        if (button == 0 && TableTopDownCamera.drag(client, dx, dy)) return true;
-        return super.mouseDragged(x, y, button, dx, dy);
+    public boolean mouseDragged(net.minecraft.client.input.MouseButtonEvent event, double dx, double dy) {
+        double x = event.x(), y = event.y();
+        int button = event.button();
+        if (button == 0 && TableTopDownCamera.drag(minecraft, dx, dy)) return true;
+        return super.mouseDragged(event, dx, dy);
     }
 
     @Override
-    public boolean mouseReleased(double x, double y, int button) {
+    public boolean mouseReleased(net.minecraft.client.input.MouseButtonEvent event) {
+        double x = event.x(), y = event.y();
+        int button = event.button();
         if (button == 0) TableTopDownCamera.releaseDrag();
-        return super.mouseReleased(x, y, button);
+        return super.mouseReleased(new net.minecraft.client.input.MouseButtonEvent(x, y, event.buttonInfo()));
     }
 
     @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+    public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event, boolean doubleClick) {
+        double mouseX = event.x(), mouseY = event.y();
+        int button = event.button();
         if (button == 0) {
             for (ActionCard c : cards) {
                 if (c.contains(mouseX, mouseY) && c.onClick != null) {
@@ -901,33 +956,40 @@ public class MahjongActionPopupScreen extends Screen {
                 }
             }
         }
-        if (super.mouseClicked(mouseX, mouseY, button)) return true;
-        if (button != 0 || hoveredElement(mouseX, mouseY).isPresent()) return false;
+        if (super.mouseClicked(new net.minecraft.client.input.MouseButtonEvent(mouseX, mouseY, event.buttonInfo()), doubleClick)) return true;
+        if (button != 0 || getChildAt(mouseX, mouseY).isPresent()) return false;
         for (ActionCard c : cards) if (c.contains(mouseX, mouseY)) return false;
         MahjongClientView view = MahjongNetwork.getClientView(tablePos);
         if (view == null || view.getViewerSeat() < 0) return false;
         int seat = view.getViewerSeat();
         int count = view.getClosedTiles(seat).size();
         boolean drawn = view.hasDrawnTile(seat);
-        net.minecraft.util.math.Vec3d eye = client.gameRenderer.getCamera().getPos();
-        net.minecraft.util.math.Vec3d ray = TableTopDownCamera.cursorRay(client, mouseX, mouseY);
+        net.minecraft.world.phys.Vec3 eye = minecraft.gameRenderer.mainCamera().position();
+        net.minecraft.world.phys.Vec3 ray = TableTopDownCamera.cursorRay(minecraft, mouseX, mouseY);
         float shift = MahjongTableLayout.computeHandShiftX(count, drawn, view.getMeldLayout(seat));
         boolean hit = MahjongTableLayout.raycastTableTarget(tablePos.getX()+0.5, tablePos.getY(), tablePos.getZ()+0.5,
-                seat, eye.x, eye.y, eye.z, ray.x, ray.y, ray.z, count, drawn, shift, true).isHit();
-        return TableTopDownCamera.beginDrag(client, tablePos, TableTopDownCamera.KIND_MAHJONG, !hit);
+                seat, eye.x, eye.y, eye.z, ray.x, ray.y, ray.z, count, drawn, shift, true,
+                TableTopDownCamera.mahjongHandTilt(tablePos)).isHit();
+        return TableTopDownCamera.beginDrag(minecraft, tablePos, TableTopDownCamera.KIND_MAHJONG, !hit);
     }
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
-        if (TableTopDownCamera.onMahjongPopupScroll(this.client, this.tablePos, verticalAmount)) {
+        if (TableTopDownCamera.onMahjongPopupScroll(this.minecraft, this.tablePos, verticalAmount)) {
             return true;
         }
         return super.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount);
     }
 
     @Override
-    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (TableTopDownCamera.viewKey(client, keyCode, scanCode)) return true;
+    public boolean keyPressed(net.minecraft.client.input.KeyEvent event) {
+        int keyCode = event.key(), scanCode = event.scancode(), modifiers = event.modifiers();
+        if (TableTopDownCamera.viewKey(minecraft, keyCode, scanCode)) return true;
+        if (TableTopDownCamera.isMenuKey(event)) {
+            minecraft.gui.setScreen(new MahjongConfigScreen(tablePos));
+            return true;
+        }
+        if (GameHudFocus.openTableChat(minecraft, event)) return true;
         if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
             playClickSound();
             if (passCard != null && passCard.onClick != null) {
@@ -949,29 +1011,29 @@ public class MahjongActionPopupScreen extends Screen {
             }
         }
         if (TableTopDownCamera.matchesToggleKey(keyCode, scanCode)) {
-            TableTopDownCamera.toggle(this.client);
+            TableTopDownCamera.toggle(this.minecraft);
             return true;
         }
         if (MahjongCrosshairController.keyMahjongAutoDiscard != null
-            && MahjongCrosshairController.keyMahjongAutoDiscard.matchesKey(keyCode, scanCode)) {
+            && MahjongCrosshairController.keyMahjongAutoDiscard.matches(event)) {
             MahjongClientView view = MahjongNetwork.getClientView(tablePos);
             if (MahjongCrosshairController.isAutoDiscardControlAvailable(view)) {
                 playClickSound();
                 MahjongNetwork.sendToServer(C2SMahjongActionPacket.toggleAutoDiscard(tablePos));
-                close();
+                onClose();
                 return true;
             }
         }
-        return super.keyPressed(keyCode, scanCode, modifiers);
+        return super.keyPressed(event);
     }
 
     private void dismissAndClose() {
         MahjongCrosshairController.setUiHoveredDiscardTile(-1);
         MahjongCrosshairController.markPromptDismissed(lastBuiltKey, currentTenpaiSig);
-        close();
+        onClose();
     }
 
-    private static void drawFrame(DrawContext ctx, int x, int y, int w, int h, int bg, int border) {
+    private static void drawFrame(GuiGraphicsExtractor ctx, int x, int y, int w, int h, int bg, int border) {
         ctx.fill(x, y, x + w, y + h, bg);
         ctx.fill(x, y, x + w, y + 1, border);
         ctx.fill(x, y + h - 1, x + w, y + h, border);

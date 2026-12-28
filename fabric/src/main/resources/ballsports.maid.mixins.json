@@ -1,0 +1,31 @@
+{
+	"required": false,
+	"minVersion": "0.8",
+	"package": "io.github.hiroaaaa.ballsports.compat.maid.mixin",
+	"compatibilityLevel": "JAVA_25",
+	"plugin": "io.github.hiroaaaa.ballsports.compat.maid.MaidMixinPlugin",
+	"mixins": [
+		"MaidFollowOwnerMixin",
+		"MaidTeleportMixin",
+		"MaidDistractionMixin",
+		"MaidSchedulePosMixin",
+		"MaidSeatedLookMixin",
+		"MaidVoiceMixin"
+	],
+	"client": [
+		"MaidRenderStateMixin",
+		"BedrockMaidModelMixin",
+		"BedrockMaidBatMixin",
+		"GeckoMaidBatMixin",
+		"GeckoMaidRendererMixin",
+		"ShowcaseModelMixin",
+		"ShowcaseBoneMixin",
+		"ShowcaseMaidRendererMixin",
+		"MaidSoundInstanceMixin",
+		"MaidStreamingSoundMixin",
+		"MaidVoiceEntityAccessor"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}

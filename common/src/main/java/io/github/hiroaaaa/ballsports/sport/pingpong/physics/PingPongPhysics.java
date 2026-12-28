@@ -1,7 +1,7 @@
 package io.github.hiroaaaa.ballsports.sport.pingpong.physics;
 
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.util.Mth;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * 乒乓球物理模型（纯数学，不碰世界，方便单独调参 + 单元测试）。
@@ -173,74 +173,74 @@ public final class PingPongPhysics {
 	 * 下旋球 → a 向上 → 球「飘」；
 	 * 侧旋球（自旋轴朝行进方向倾斜）→ 横向加速 → 香蕉球。
 	 */
-	public static Vec3d magnusAcceleration(Vec3d velocity, Vec3d spin) {
+	public static Vec3 magnusAcceleration(Vec3 velocity, Vec3 spin) {
 		return magnusAcceleration(velocity, spin, PhysicsScale.STANDARD);
 	}
 
-	public static Vec3d magnusAcceleration(Vec3d velocity, Vec3d spin, PhysicsScale scale) {
+	public static Vec3 magnusAcceleration(Vec3 velocity, Vec3 spin, PhysicsScale scale) {
 		PhysicsScale s = scale != null ? scale : PhysicsScale.STANDARD;
-		return spin.crossProduct(velocity).multiply(s.magnusCoefficient());
+		return spin.cross(velocity).scale(s.magnusCoefficient());
 	}
 
 	/** 空气阻力：线性 + 二次项，二次项让高速球掉得更快（更接近真实乒乓）。 */
-	public static Vec3d applyAirDrag(Vec3d velocity) {
+	public static Vec3 applyAirDrag(Vec3 velocity) {
 		return applyAirDrag(velocity, PhysicsScale.STANDARD);
 	}
 
-	public static Vec3d applyAirDrag(Vec3d velocity, PhysicsScale scale) {
+	public static Vec3 applyAirDrag(Vec3 velocity, PhysicsScale scale) {
 		PhysicsScale s = scale != null ? scale : PhysicsScale.STANDARD;
 		double speed = velocity.length();
 		double factor = 1.0 - (s.dragLinear() + s.dragQuadratic() * speed);
 		// 下限保护：即使数值极端也不允许反向
-		return velocity.multiply(MathHelper.clamp(factor, 0.75, 1.0));
+		return velocity.scale(Mth.clamp(factor, 0.75, 1.0));
 	}
 
 	/** 自旋衰减 + 夹紧。 */
-	public static Vec3d decaySpin(Vec3d spin) {
+	public static Vec3 decaySpin(Vec3 spin) {
 		return decaySpin(spin, PhysicsScale.STANDARD);
 	}
 
-	public static Vec3d decaySpin(Vec3d spin, PhysicsScale scale) {
+	public static Vec3 decaySpin(Vec3 spin, PhysicsScale scale) {
 		PhysicsScale s = scale != null ? scale : PhysicsScale.STANDARD;
-		return clampSpin(spin.multiply(s.spinDecay()));
+		return clampSpin(spin.scale(s.spinDecay()));
 	}
 
 	/** 必杀飞行阶段自旋衰减：允许保留更高下扎上旋（弹台后会自动夹紧回 {@link #MAX_SPIN}）。 */
-	public static Vec3d decaySmashSpin(Vec3d spin, PhysicsScale scale) {
+	public static Vec3 decaySmashSpin(Vec3 spin, PhysicsScale scale) {
 		PhysicsScale s = scale != null ? scale : PhysicsScale.STANDARD;
-		return clampSmashSpin(spin.multiply(s.spinDecay()));
+		return clampSmashSpin(spin.scale(s.spinDecay()));
 	}
 
 	/** 必杀飞行阶段的自旋上限保护（允许超高速必杀所需的高马格努斯下压自旋）。 */
-	public static Vec3d clampSmashSpin(Vec3d spin) {
+	public static Vec3 clampSmashSpin(Vec3 spin) {
 		double[] clamped = PingPongBallistics.clampSmashSpin(spin.x, spin.y, spin.z);
-		return new Vec3d(clamped[0], clamped[1], clamped[2]);
+		return new Vec3(clamped[0], clamped[1], clamped[2]);
 	}
 
 	/** 把自旋长度限制在 MAX_SPIN 内（方向不变）。 */
-	public static Vec3d clampSpin(Vec3d spin) {
+	public static Vec3 clampSpin(Vec3 spin) {
 		double length = spin.length();
 		if (length > MAX_SPIN) {
-			return spin.multiply(MAX_SPIN / length);
+			return spin.scale(MAX_SPIN / length);
 		}
 		return spin;
 	}
 
 	/** 弹跳结果：新的速度与新的自旋。（Java 8 兼容：普通不可变类） */
 	public static final class BounceResult {
-		private final Vec3d velocity;
-		private final Vec3d spin;
+		private final Vec3 velocity;
+		private final Vec3 spin;
 
-		public BounceResult(Vec3d velocity, Vec3d spin) {
+		public BounceResult(Vec3 velocity, Vec3 spin) {
 			this.velocity = velocity;
 			this.spin = spin;
 		}
 
-		public Vec3d velocity() {
+		public Vec3 velocity() {
 			return this.velocity;
 		}
 
-		public Vec3d spin() {
+		public Vec3 spin() {
 			return this.spin;
 		}
 	}
@@ -260,16 +260,16 @@ public final class PingPongPhysics {
 	 *
 	 * @param surface 碰撞面材质，决定 e 与 μ。球台 e=0.90 弹得高，草地 e=0.75 一般，球网 e=0.22 吃球。
 	 */
-	public static BounceResult bounce(Vec3d velocity, Vec3d spin, Vec3d surfaceNormal, Surface surface) {
+	public static BounceResult bounce(Vec3 velocity, Vec3 spin, Vec3 surfaceNormal, Surface surface) {
 		return bounce(velocity, spin, surfaceNormal, surface, PhysicsScale.STANDARD);
 	}
 
-	public static BounceResult bounce(Vec3d velocity, Vec3d spin, Vec3d surfaceNormal, Surface surface, PhysicsScale scale) {
+	public static BounceResult bounce(Vec3 velocity, Vec3 spin, Vec3 surfaceNormal, Surface surface, PhysicsScale scale) {
 		PhysicsScale sc = scale != null ? scale : PhysicsScale.STANDARD;
 		double r = sc.ballRadius();
 		double inertia = sc.inertia();
-		Vec3d n = surfaceNormal.normalize();
-		double normalSpeed = velocity.dotProduct(n);
+		Vec3 n = surfaceNormal.normalize();
+		double normalSpeed = velocity.dot(n);
 		if (normalSpeed > 0.0) {
 			// 已经在离开表面，不做处理（防止抖动）
 			return new BounceResult(velocity, spin);
@@ -277,29 +277,29 @@ public final class PingPongPhysics {
 
 		// --- 1. 法向冲量 ---
 		double normalImpulse = -(1.0 + surface.restitution()) * normalSpeed * MASS;
-		Vec3d newVelocity = velocity.add(n.multiply(normalImpulse / MASS));
+		Vec3 newVelocity = velocity.add(n.scale(normalImpulse / MASS));
 
 		// --- 2. 接触点速度（球心速度 + 自旋带来的线速度） ---
-		Vec3d contactOffset = n.multiply(-r);              // r：球心 → 接触点
-		Vec3d contactVelocity = velocity.add(spin.crossProduct(contactOffset));
-		Vec3d contactTangent = contactVelocity.subtract(n.multiply(contactVelocity.dotProduct(n)));
+		Vec3 contactOffset = n.scale(-r);              // r：球心 → 接触点
+		Vec3 contactVelocity = velocity.add(spin.cross(contactOffset));
+		Vec3 contactTangent = contactVelocity.subtract(n.scale(contactVelocity.dot(n)));
 		double slipSpeed = contactTangent.length();
 
-		Vec3d newSpin = spin;
+		Vec3 newSpin = spin;
 		if (slipSpeed > 1.0e-6) {
 			// --- 3. 切向摩擦冲量 ---
-			Vec3d tangentDir = contactTangent.multiply(-1.0 / slipSpeed); // 摩擦方向：反向于滑动
+			Vec3 tangentDir = contactTangent.scale(-1.0 / slipSpeed); // 摩擦方向：反向于滑动
 			// 恰好让接触点停止滑动所需冲量：|u_t| / (1/m + r²/I)
 			double stoppingImpulse = slipSpeed / (1.0 / MASS + (r * r) / inertia);
 			double tangentImpulse = Math.min(surface.friction() * Math.abs(normalImpulse), stoppingImpulse);
-			Vec3d impulse = tangentDir.multiply(tangentImpulse);
+			Vec3 impulse = tangentDir.scale(tangentImpulse);
 
 			// --- 4. 冲量作用于线速度与角速度 ---
-			newVelocity = newVelocity.add(impulse.multiply(1.0 / MASS));
-			newSpin = spin.add(contactOffset.crossProduct(impulse).multiply(1.0 / inertia));
+			newVelocity = newVelocity.add(impulse.scale(1.0 / MASS));
+			newSpin = spin.add(contactOffset.cross(impulse).scale(1.0 / inertia));
 		}
 
-		newSpin = clampSpin(newSpin.multiply(surface.spinRetain()));
+		newSpin = clampSpin(newSpin.scale(surface.spinRetain()));
 		return new BounceResult(newVelocity, newSpin);
 	}
 
@@ -315,12 +315,12 @@ public final class PingPongPhysics {
 
 	/** 闭环 3D 必定上台高速必杀求解（同时返回精确速度与高速自补偿下扎自旋）。 */
 	public static PingPongBallistics.SmashSolveResult solveClosedLoopSmash(
-			Vec3d preOrigin, Vec3d tableCenter,
+			Vec3 preOrigin, Vec3 tableCenter,
 			double halfAlong, double halfAcross, double netHeight,
 			PhysicsScale scale, boolean isGiant,
-			Vec3d oppDir, Vec3d oppRight,
+			Vec3 oppDir, Vec3 oppRight,
 			double targetU, double targetW,
-			Vec3d baseSpin, double desiredSpeed, double minSmashSpeed, double maxSpeedCap,
+			Vec3 baseSpin, double desiredSpeed, double minSmashSpeed, double maxSpeedCap,
 			double hitNudge, double hitLift) {
 		if (tableCenter == null || oppDir == null || oppRight == null) {
 			return null;
@@ -342,10 +342,10 @@ public final class PingPongPhysics {
 
 	/** 闭环两跳发球反解桥接（完整模拟第一跳侧拐/下旋急刹与飞行马格努斯，零二次改动）。 */
 	public static PingPongBallistics.ServeSolveResult solveClosedLoopServe(
-			Vec3d preOrigin, Vec3d tableCenter,
+			Vec3 preOrigin, Vec3 tableCenter,
 			double halfAlong, double halfAcross, double netHeight,
 			PhysicsScale scale, boolean isGiant,
-			Vec3d oppDir, Vec3d oppRight,
+			Vec3 oppDir, Vec3 oppRight,
 			double targetU, double targetW,
 			float desiredTopSpin, float desiredSideSpin, float wobbleAmp, float sinkBias,
 			double desiredSpeed, boolean doublesMatch,
@@ -368,30 +368,30 @@ public final class PingPongPhysics {
 	}
 
 	/** 指定目标局部坐标 (targetU, targetW) 的 3D 必定上台高速必杀求解（纯数学物理引擎，零实体状态依赖）。 */
-	public static Vec3d solveGuaranteed3DSmash(Vec3d preOrigin, Vec3d tableCenter,
+	public static Vec3 solveGuaranteed3DSmash(Vec3 preOrigin, Vec3 tableCenter,
 											   double halfAlong, double halfAcross, double netHeight,
 											   PhysicsScale scale, boolean isGiant,
-											   Vec3d oppDir, Vec3d oppRight,
+											   Vec3 oppDir, Vec3 oppRight,
 											   double targetU, double targetW,
-											   Vec3d spin, double maxSpeedCap, double minSmashSpeed,
+											   Vec3 spin, double maxSpeedCap, double minSmashSpeed,
 											   double hitNudge, double hitLift) {
 		PingPongBallistics.SmashSolveResult closed = solveClosedLoopSmash(
 				preOrigin, tableCenter, halfAlong, halfAcross, netHeight, scale, isGiant,
 				oppDir, oppRight, targetU, targetW, spin, maxSpeedCap, minSmashSpeed, maxSpeedCap,
 				hitNudge, hitLift);
 		if (closed != null) {
-			return new Vec3d(closed.vx, closed.vy, closed.vz);
+			return new Vec3(closed.vx, closed.vy, closed.vz);
 		}
 		return null;
 	}
 
 	@SuppressWarnings("unused")
-	private static Vec3d legacySolveGuaranteed3DSmash(Vec3d preOrigin, Vec3d tableCenter,
+	private static Vec3 legacySolveGuaranteed3DSmash(Vec3 preOrigin, Vec3 tableCenter,
 											   double halfAlong, double halfAcross, double netHeight,
 											   PhysicsScale scale, boolean isGiant,
-											   Vec3d oppDir, Vec3d oppRight,
+											   Vec3 oppDir, Vec3 oppRight,
 											   double targetU, double targetW,
-											   Vec3d spin, double maxSpeedCap, double minSmashSpeed,
+											   Vec3 spin, double maxSpeedCap, double minSmashSpeed,
 											   double hitNudge, double hitLift) {
 		if (tableCenter == null || oppDir == null || oppRight == null) {
 			return null;
@@ -400,9 +400,9 @@ public final class PingPongPhysics {
 		double tableTopY = tableCenter.y;
 		double netTopY = tableTopY + netHeight;
 
-		Vec3d targetPoint = tableCenter.add(oppDir.multiply(targetU)).add(oppRight.multiply(targetW));
-		Vec3d toTarget = new Vec3d(targetPoint.x - preOrigin.x, 0.0, targetPoint.z - preOrigin.z);
-		double baseYawRad = toTarget.lengthSquared() > 1.0e-6
+		Vec3 targetPoint = tableCenter.add(oppDir.scale(targetU)).add(oppRight.scale(targetW));
+		Vec3 toTarget = new Vec3(targetPoint.x - preOrigin.x, 0.0, targetPoint.z - preOrigin.z);
+		double baseYawRad = toTarget.lengthSqr() > 1.0e-6
 				? Math.atan2(toTarget.z, toTarget.x)
 				: Math.atan2(oppDir.z, oppDir.x);
 
@@ -421,7 +421,7 @@ public final class PingPongPhysics {
 				if (pass == 0 && ti > 0 && Math.abs(spd - Math.min(tiers[ti - 1], maxSpd)) < 1.0e-4) {
 					continue;
 				}
-				Vec3d bestVel = null;
+				Vec3 bestVel = null;
 				double bestScore = Double.MAX_VALUE;
 				for (double yawOffDeg : SMASH_YAW_OFFSETS_DEG) {
 					double yawRad = baseYawRad + Math.toRadians(yawOffDeg);
@@ -430,9 +430,9 @@ public final class PingPongPhysics {
 					for (double deg = -24.0; deg <= maxDeg; deg += degStep) {
 						double rad = Math.toRadians(deg);
 						double cosE = Math.cos(rad);
-						Vec3d candDir = new Vec3d(hx * cosE, Math.sin(rad), hz * cosE);
-						Vec3d candVel = candDir.multiply(spd);
-						Vec3d land = simulate3DSmashLanding(preOrigin, candVel, spin, tableCenter, oppDir, oppRight,
+						Vec3 candDir = new Vec3(hx * cosE, Math.sin(rad), hz * cosE);
+						Vec3 candVel = candDir.scale(spd);
+						Vec3 land = simulate3DSmashLanding(preOrigin, candVel, spin, tableCenter, oppDir, oppRight,
 								tableTopY, netTopY, smashMaxApexY, halfAlong, halfAcross, sc, isGiant, minNetClear, hitNudge, hitLift);
 						if (land == null) {
 							continue;
@@ -458,25 +458,25 @@ public final class PingPongPhysics {
 		return null;
 	}
 
-	public static Vec3d simulate3DSmashLanding(Vec3d preOrigin, Vec3d initVel, Vec3d initSpin,
-											   Vec3d tableCenter, Vec3d oppDir, Vec3d oppRight,
+	public static Vec3 simulate3DSmashLanding(Vec3 preOrigin, Vec3 initVel, Vec3 initSpin,
+											   Vec3 tableCenter, Vec3 oppDir, Vec3 oppRight,
 											   double tableTopY, double netTopY, double maxApexY,
 											   double halfAlong, double halfAcross,
 											   PhysicsScale scale, boolean isGiant,
 											   double minNetClear, double hitNudge, double hitLift) {
-		Vec3d dir = initVel.normalize();
-		Vec3d p = preOrigin.add(dir.multiply(hitNudge)).add(0.0, hitLift, 0.0);
-		Vec3d v = initVel;
-		Vec3d s = initSpin;
+		Vec3 dir = initVel.normalize();
+		Vec3 p = preOrigin.add(dir.scale(hitNudge)).add(0.0, hitLift, 0.0);
+		Vec3 v = initVel;
+		Vec3 s = initSpin;
 		double peakY = p.y;
 		double netSweepHalfU = isGiant ? 0.38 : 0.16;
-		boolean crossedNet = p.subtract(tableCenter).dotProduct(oppDir) > netSweepHalfU + 0.02;
+		boolean crossedNet = p.subtract(tableCenter).dot(oppDir) > netSweepHalfU + 0.02;
 		double maxNetClear = isGiant ? 3.2 : 0.95;
 		for (int t = 0; t < 180; t++) {
-			Vec3d prev = p;
+			Vec3 prev = p;
 			s = decaySpin(s, scale);
-			Vec3d acc = new Vec3d(0.0, -scale.gravity(), 0.0)
-					.add(magnusAcceleration(v, s, scale).multiply(SMASH_MAGNUS_BOOST));
+			Vec3 acc = new Vec3(0.0, -scale.gravity(), 0.0)
+					.add(magnusAcceleration(v, s, scale).scale(SMASH_MAGNUS_BOOST));
 			v = applyAirDrag(v.add(acc), scale);
 			p = p.add(v);
 			peakY = Math.max(peakY, p.y);
@@ -484,8 +484,8 @@ public final class PingPongPhysics {
 				return null;
 			}
 
-			double prevU = prev.subtract(tableCenter).dotProduct(oppDir);
-			double curU = p.subtract(tableCenter).dotProduct(oppDir);
+			double prevU = prev.subtract(tableCenter).dot(oppDir);
+			double curU = p.subtract(tableCenter).dot(oppDir);
 			double ownClear = isGiant ? 0.12 : 0.03;
 			if (curU < -netSweepHalfU && p.y <= tableTopY + ownClear) {
 				return null;
@@ -498,10 +498,10 @@ public final class PingPongPhysics {
 					if (su < Math.min(prevU, curU) - 1.0e-6 || su > Math.max(prevU, curU) + 1.0e-6) {
 						continue;
 					}
-					double frac = Math.abs(denom) > 1.0e-6 ? MathHelper.clamp((su - prevU) / denom, 0.0, 1.0) : 1.0;
-					Vec3d posAtU = prev.lerp(p, frac);
+					double frac = Math.abs(denom) > 1.0e-6 ? Mth.clamp((su - prevU) / denom, 0.0, 1.0) : 1.0;
+					Vec3 posAtU = prev.lerp(p, frac);
 					double yAtU = posAtU.y;
-					double wAtU = posAtU.subtract(tableCenter).dotProduct(oppRight);
+					double wAtU = posAtU.subtract(tableCenter).dot(oppRight);
 					if (yAtU <= netTopY + minNetClear || yAtU > netTopY + maxNetClear
 							|| Math.abs(wAtU) > halfAcross - (isGiant ? 0.40 : 0.10)) {
 						return null;
@@ -513,16 +513,16 @@ public final class PingPongPhysics {
 			}
 			if (crossedNet && p.y <= tableTopY && v.y < 0.0) {
 				double denomY = prev.y - p.y;
-				double frac = Math.abs(denomY) > 1.0e-6 ? MathHelper.clamp((prev.y - tableTopY) / denomY, 0.0, 1.0) : 1.0;
-				Vec3d hitPos = prev.lerp(p, frac);
-				double landU = hitPos.subtract(tableCenter).dotProduct(oppDir);
-				double landW = hitPos.subtract(tableCenter).dotProduct(oppRight);
+				double frac = Math.abs(denomY) > 1.0e-6 ? Mth.clamp((prev.y - tableTopY) / denomY, 0.0, 1.0) : 1.0;
+				Vec3 hitPos = prev.lerp(p, frac);
+				double landU = hitPos.subtract(tableCenter).dot(oppDir);
+				double landW = hitPos.subtract(tableCenter).dot(oppRight);
 				double minLandU = isGiant ? 1.35 : 0.32;
 				double endPad = isGiant ? 0.90 : 0.24;
 				double sidePad = isGiant ? 0.65 : 0.18;
 				if (landU >= minLandU && landU <= halfAlong - endPad
 						&& Math.abs(landW) <= halfAcross - sidePad) {
-					return new Vec3d(landU, landW, peakY);
+					return new Vec3(landU, landW, peakY);
 				}
 				return null;
 			}
@@ -533,7 +533,7 @@ public final class PingPongPhysics {
 		return null;
 	}
 
-	public static boolean isNearlyStill(Vec3d velocity) {
-		return velocity.lengthSquared() < 9.0e-4;
+	public static boolean isNearlyStill(Vec3 velocity) {
+		return velocity.lengthSqr() < 9.0e-4;
 	}
 }
