@@ -13,8 +13,8 @@ import io.github.hiroaaaa.ballsports.mahjong.network.S2CMahjongTableSyncPacket;
 import io.github.hiroaaaa.ballsports.mahjong.world.TableAnimState;
 import io.netty.buffer.Unpooled;
 import io.github.hiroaaaa.ballsports.mahjong.core.skill.MahjongSkill;
-import net.minecraft.network.PacketByteBuf;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.core.BlockPos;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -40,10 +40,10 @@ class MahjongNetworkPrivacyTest {
             g.startRound(529L);
             g.applyAction(PlayerAction.draw(0));
             for (int viewer = -1; viewer < 4; viewer++) {
-                PacketByteBuf buf = new PacketByteBuf(Unpooled.buffer());
+                FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
                 try {
                     boolean[] occupied = {true, true, true, true};
-                    S2CMahjongTableSyncPacket.createForSeat(BlockPos.ORIGIN, g, viewer, 3, "NORMAL",
+                    S2CMahjongTableSyncPacket.createForSeat(BlockPos.ZERO, g, viewer, 3, "NORMAL",
                         occupied, occupied, new String[]{"A","B","C","D"}, false).write(buf);
                     MahjongClientView view = S2CMahjongTableSyncPacket.read(buf).getView();
                     assertEquals(skill, view.skill(0));
@@ -85,7 +85,7 @@ class MahjongNetworkPrivacyTest {
         // 为座位 0 构建并经 PacketByteBuf 往返编解码
         S2CMahjongTableSyncPacket pktFor0 = S2CMahjongTableSyncPacket.createForSeat(
             new BlockPos(10, 64, 10), game, 0, 3, "NORMAL", occ, human, names, true);
-        PacketByteBuf buf0 = new PacketByteBuf(Unpooled.buffer());
+        FriendlyByteBuf buf0 = new FriendlyByteBuf(Unpooled.buffer());
         pktFor0.write(buf0);
         S2CMahjongTableSyncPacket decodedFor0 = S2CMahjongTableSyncPacket.read(buf0);
         buf0.release();
@@ -110,7 +110,7 @@ class MahjongNetworkPrivacyTest {
         // 默认 hideHandsFromSpectators = false：已入座玩家仍然绝对无法看到他家暗牌；未入座观战者默认可看到四家真实手牌
         S2CMahjongTableSyncPacket pktSpecOpen = S2CMahjongTableSyncPacket.createForSeat(
             new BlockPos(10, 64, 10), game, -1, 3, "NORMAL", occ, human, names, false);
-        PacketByteBuf bufSpecOpen = new PacketByteBuf(Unpooled.buffer());
+        FriendlyByteBuf bufSpecOpen = new FriendlyByteBuf(Unpooled.buffer());
         pktSpecOpen.write(bufSpecOpen);
         MahjongClientView vSpecOpen = S2CMahjongTableSyncPacket.read(bufSpecOpen).getView();
         bufSpecOpen.release();
@@ -129,7 +129,7 @@ class MahjongNetworkPrivacyTest {
         game.setRuleSettings(game.getRuleSettings().withHideHandsFromSpectators(true));
         S2CMahjongTableSyncPacket pktFor0Hidden = S2CMahjongTableSyncPacket.createForSeat(
             new BlockPos(10, 64, 10), game, 0, 3, "NORMAL", occ, human, names, false);
-        PacketByteBuf buf0Hidden = new PacketByteBuf(Unpooled.buffer());
+        FriendlyByteBuf buf0Hidden = new FriendlyByteBuf(Unpooled.buffer());
         pktFor0Hidden.write(buf0Hidden);
         MahjongClientView v0Hidden = S2CMahjongTableSyncPacket.read(buf0Hidden).getView();
         buf0Hidden.release();
@@ -142,7 +142,7 @@ class MahjongNetworkPrivacyTest {
 
         S2CMahjongTableSyncPacket pktSpectator = S2CMahjongTableSyncPacket.createForSeat(
             new BlockPos(10, 64, 10), game, -1, 3, "NORMAL", occ, human, names, false);
-        PacketByteBuf bufSpec = new PacketByteBuf(Unpooled.buffer());
+        FriendlyByteBuf bufSpec = new FriendlyByteBuf(Unpooled.buffer());
         pktSpectator.write(bufSpec);
         MahjongClientView vSpec = S2CMahjongTableSyncPacket.read(bufSpec).getView();
         bufSpec.release();
@@ -167,8 +167,8 @@ class MahjongNetworkPrivacyTest {
         MahjongGame game = new MahjongGame(new SichuanRule());
         game.startRound(2026L);
         game.getHand(1).addMeld(new Meld(MeldType.AN_GANG, Arrays.asList(7, 7, 7, 7), 1));
-        PacketByteBuf buf = new PacketByteBuf(Unpooled.buffer());
-        S2CMahjongTableSyncPacket.createForSeat(BlockPos.ORIGIN, game, 0, 3, "NORMAL",
+        FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+        S2CMahjongTableSyncPacket.createForSeat(BlockPos.ZERO, game, 0, 3, "NORMAL",
             new boolean[4], new boolean[4], new String[]{"A","B","C","D"}, false).write(buf);
         MahjongClientView.MeldView kong = S2CMahjongTableSyncPacket.read(buf).getView().getMelds(1).get(0);
         buf.release();
@@ -212,7 +212,7 @@ class MahjongNetworkPrivacyTest {
         boolean[] occ = {true, true, true, true};
         boolean[] human = {true, true, false, false};
         String[] names = {"P0", "P1", "AI-2", "AI-3"};
-        PacketByteBuf buf1 = new PacketByteBuf(Unpooled.buffer());
+        FriendlyByteBuf buf1 = new FriendlyByteBuf(Unpooled.buffer());
         S2CMahjongTableSyncPacket.createForSeat(
             new BlockPos(0, 64, 0), game, 1, 3, "NORMAL", occ, human, names, false).write(buf1);
         MahjongClientView view1 = S2CMahjongTableSyncPacket.read(buf1).getView();
@@ -241,9 +241,9 @@ class MahjongNetworkPrivacyTest {
         assertEquals(1, h1.getClosedCount(5));
         assertEquals(1, h1.getMeldCount());
         assertEquals(Arrays.asList(2, 3, 4), h1.getMelds().get(0).getTiles());
-        PacketByteBuf afterChi = new PacketByteBuf(Unpooled.buffer());
+        FriendlyByteBuf afterChi = new FriendlyByteBuf(Unpooled.buffer());
         S2CMahjongTableSyncPacket.createForSeat(
-            BlockPos.ORIGIN, game, 0, 3, "NORMAL", occ, human, names, false).write(afterChi);
+            BlockPos.ZERO, game, 0, 3, "NORMAL", occ, human, names, false).write(afterChi);
         MahjongClientView snapshot = S2CMahjongTableSyncPacket.read(afterChi).getView();
         afterChi.release();
         assertEquals(3, snapshot.getMelds(1).get(0).getCalledTile());
@@ -266,7 +266,7 @@ class MahjongNetworkPrivacyTest {
             new BlockPos(5, 70, 5), game, 1, 3, "NORMAL", occ, human, names,
             riichiIndices, hoveredSlots, TableAnimState.PLAYING, 0, 0, 2, 5, 0, 11, 0, false);
 
-        PacketByteBuf buf = new PacketByteBuf(Unpooled.buffer());
+        FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
         pktFor1.write(buf);
         MahjongClientView decodedFor1 = S2CMahjongTableSyncPacket.read(buf).getView();
         buf.release();
@@ -313,7 +313,7 @@ class MahjongNetworkPrivacyTest {
             TableAnimState.PLAYING, 0, 0, 1, 1, 0, 5, 0,
             0, MahjongClientView.NOTICE_NONE, -1,
             0, MahjongClientView.NOTICE_NONE, false);
-        PacketByteBuf rBuf = new PacketByteBuf(Unpooled.buffer());
+        FriendlyByteBuf rBuf = new FriendlyByteBuf(Unpooled.buffer());
         riichiFor1.write(rBuf);
         MahjongClientView rView1 = S2CMahjongTableSyncPacket.read(rBuf).getView();
         rBuf.release();
@@ -330,7 +330,7 @@ class MahjongNetworkPrivacyTest {
         sc.startRound(1202L);
         boolean[] scTenpai = {true, false, false, false};
 
-        PacketByteBuf sBufOpp = new PacketByteBuf(Unpooled.buffer());
+        FriendlyByteBuf sBufOpp = new FriendlyByteBuf(Unpooled.buffer());
         S2CMahjongTableSyncPacket.createForSeat(
             new BlockPos(0, 64, 0), sc, 1, 3, "NORMAL", occ, human, names,
             zeroArr, zeroArr, scTenpai,
@@ -349,7 +349,7 @@ class MahjongNetworkPrivacyTest {
         assertEquals(-1, scViewOpp.getDrawnTile(0));
         assertEquals(-1, scViewOpp.getLegalHuTile());
 
-        PacketByteBuf sBufSelf = new PacketByteBuf(Unpooled.buffer());
+        FriendlyByteBuf sBufSelf = new FriendlyByteBuf(Unpooled.buffer());
         S2CMahjongTableSyncPacket.createForSeat(
             new BlockPos(0, 64, 0), sc, 0, 3, "NORMAL", occ, human, names,
             zeroArr, zeroArr, scTenpai,
@@ -388,7 +388,7 @@ class MahjongNetworkPrivacyTest {
         boolean[] tenpai = {false, false, false, false};
 
         // 默认 hideHandsFromSpectators == false 时，未入座旁观者可完整读取公开状态与四家手牌
-        PacketByteBuf specOpenBuf = new PacketByteBuf(Unpooled.buffer());
+        FriendlyByteBuf specOpenBuf = new FriendlyByteBuf(Unpooled.buffer());
         S2CMahjongTableSyncPacket.createForSeat(
             new BlockPos(12, 65, 12), game, -1, 3, "NORMAL", occ, human, names,
             zeroArr, zeroArr, tenpai,
@@ -411,7 +411,7 @@ class MahjongNetworkPrivacyTest {
         }
 
         // 但同桌已入座玩家 1 绝对看不到座位 0/2/3 的暗牌（即使 hideHandsFromSpectators == false）
-        PacketByteBuf p1Buf = new PacketByteBuf(Unpooled.buffer());
+        FriendlyByteBuf p1Buf = new FriendlyByteBuf(Unpooled.buffer());
         S2CMahjongTableSyncPacket.createForSeat(
             new BlockPos(12, 65, 12), game, 1, 3, "NORMAL", occ, human, names,
             zeroArr, zeroArr, tenpai,
@@ -426,7 +426,7 @@ class MahjongNetworkPrivacyTest {
 
         // 开启 hideHandsFromSpectators = true：旁观者依然拿到公开牌河/牌墙/副露/骰子，但四家暗牌严格掩码为 -1
         game.setRuleSettings(game.getRuleSettings().withHideHandsFromSpectators(true));
-        PacketByteBuf specBuf = new PacketByteBuf(Unpooled.buffer());
+        FriendlyByteBuf specBuf = new FriendlyByteBuf(Unpooled.buffer());
         S2CMahjongTableSyncPacket.createForSeat(
             new BlockPos(12, 65, 12), game, -1, 3, "NORMAL", occ, human, names,
             zeroArr, zeroArr, tenpai,
@@ -472,25 +472,25 @@ class MahjongNetworkPrivacyTest {
         boolean[] human = {true, true, false, false};
         String[] names = {"P0", "P1", "AI-W", "AI-N"};
 
-        PacketByteBuf selfBuf = new PacketByteBuf(Unpooled.buffer());
+        FriendlyByteBuf selfBuf = new FriendlyByteBuf(Unpooled.buffer());
         S2CMahjongTableSyncPacket.createForSeat(
-            BlockPos.ORIGIN, game, 0, 3, "NORMAL", occ, human, names, false).write(selfBuf);
+            BlockPos.ZERO, game, 0, 3, "NORMAL", occ, human, names, false).write(selfBuf);
         MahjongClientView selfView = S2CMahjongTableSyncPacket.read(selfBuf).getView();
         selfBuf.release();
         assertTrue(selfView.isViewerAutoDiscard());
         assertTrue(selfView.isViewerAutoDiscardEligible());
 
-        PacketByteBuf oppBuf = new PacketByteBuf(Unpooled.buffer());
+        FriendlyByteBuf oppBuf = new FriendlyByteBuf(Unpooled.buffer());
         S2CMahjongTableSyncPacket.createForSeat(
-            BlockPos.ORIGIN, game, 1, 3, "NORMAL", occ, human, names, false).write(oppBuf);
+            BlockPos.ZERO, game, 1, 3, "NORMAL", occ, human, names, false).write(oppBuf);
         MahjongClientView oppView = S2CMahjongTableSyncPacket.read(oppBuf).getView();
         oppBuf.release();
         assertFalse(oppView.isViewerAutoDiscard(), "Auto-discard flag must never leak to opponents");
         assertFalse(oppView.isViewerAutoDiscardEligible(), "Opponent tenpai eligibility must never leak");
 
-        PacketByteBuf specBuf = new PacketByteBuf(Unpooled.buffer());
+        FriendlyByteBuf specBuf = new FriendlyByteBuf(Unpooled.buffer());
         S2CMahjongTableSyncPacket.createForSeat(
-            BlockPos.ORIGIN, game, -1, 3, "NORMAL", occ, human, names, false).write(specBuf);
+            BlockPos.ZERO, game, -1, 3, "NORMAL", occ, human, names, false).write(specBuf);
         MahjongClientView specView = S2CMahjongTableSyncPacket.read(specBuf).getView();
         specBuf.release();
         assertFalse(specView.isViewerAutoDiscard());

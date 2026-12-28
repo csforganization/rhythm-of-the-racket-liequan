@@ -3,8 +3,8 @@ package io.github.hiroaaaa.ballsports.card;
 import io.github.hiroaaaa.ballsports.aeroplane.AirGame;
 import java.util.Random;
 import java.util.concurrent.atomic.AtomicReferenceArray;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.shape.VoxelShapes;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.shapes.Shapes;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import java.net.URL;
@@ -23,7 +23,7 @@ class CardColdStartTest {
             }
         }) {
             // Vanilla shape classes are already initialized during block registration in game.
-            VoxelShapes.empty();
+            Shapes.empty();
             Direction front = Direction.NORTH;
             long start = System.nanoTime();
             Class<?> shapes = Class.forName(name, true, loader);

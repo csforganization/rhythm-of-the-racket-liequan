@@ -1,29 +1,34 @@
 package io.github.hiroaaaa.ballsports.sport.baseball;
 
+import io.github.hiroaaaa.ballsports.core.config.BallSportsServerConfig;
+import io.github.hiroaaaa.ballsports.core.util.GameData;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
 import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import io.github.hiroaaaa.ballsports.sport.baseball.core.BaseballPhysics.V;
 import io.github.hiroaaaa.ballsports.sport.baseball.core.BaseballPitchType;
+import io.github.hiroaaaa.ballsports.sport.baseball.core.Batting;
 import io.github.hiroaaaa.ballsports.sport.baseball.core.Practice;
 import io.github.hiroaaaa.ballsports.sport.baseball.entity.BaseballEntity;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.entity.BlockEntity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.registry.RegistryWrapper;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.sound.SoundCategory;
-import net.minecraft.sound.SoundEvents;
-import net.minecraft.state.property.Properties;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.World;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.level.Level;
 
 import java.util.Collections;
 import java.util.Set;
@@ -38,7 +43,7 @@ public final class BaseballPitchingMachineBlockEntity extends BlockEntity {
 	private Practice.Round round;
 	private int light;
 	private LivingEntity batter;
-	private ServerPlayerEntity viewer;
+	private ServerPlayer viewer;
 	private BaseballEntity launched;
 
 	public BaseballPitchingMachineBlockEntity(BlockPos pos, BlockState state) {
@@ -48,19 +53,19 @@ public final class BaseballPitchingMachineBlockEntity extends BlockEntity {
 	public static void register() {
 		BallSportsServices.PLATFORM.registerC2S(CONFIG, (server, player, buf) -> {
 			BlockPos pos = buf.readBlockPos();
-			int[] options = buf.readIntArray(4);
+			int[] options = buf.readVarIntArray(4);
 			boolean run = buf.readBoolean();
-			if (!valid(options)) return;
-			server.execute(() -> {
-				if (player.isSpectator() || !player.canModifyBlocks() || player.squaredDistanceTo(Vec3d.ofCenter(pos)) > 36
-						|| !player.getWorld().isChunkLoaded(pos) || !player.getWorld().canPlayerModifyAt(player, pos)) return;
-				BlockEntity be = player.getWorld().getBlockEntity(pos);
-				if (be instanceof BaseballPitchingMachineBlockEntity) {
+			if (!valid(options)) return null;
+			return () -> {
+				if (player.isSpectator() || !player.mayBuild() || player.distanceToSqr(Vec3.atCenterOf(pos)) > 36
+						|| !player.level().hasChunkAt(pos) || !player.level().mayInteract(player, pos)) return;
+				BlockEntity be = player.level().getBlockEntity(pos);
+				if (be instanceof BaseballPitchingMachineBlockEntity && BallSportsServerConfig.isBlockEnabled(be.getBlockState())) {
 					BaseballPitchingMachineBlockEntity machine = (BaseballPitchingMachineBlockEntity) be;
 					machine.settings = options;
 					machine.arm(run);
 				}
-			});
+			};
 		});
 	}
 
@@ -70,10 +75,10 @@ public final class BaseballPitchingMachineBlockEntity extends BlockEntity {
 		return true;
 	}
 
-	void open(ServerPlayerEntity player) {
+	void open(ServerPlayer player) {
 		BallSportsServices.PLATFORM.sendToPlayer(player, OPEN, buf -> {
-			buf.writeBlockPos(pos);
-			buf.writeIntArray(settings);
+			buf.writeBlockPos(worldPosition);
+			buf.writeVarIntArray(settings);
 			buf.writeBoolean(round != null);
 		});
 	}
@@ -82,7 +87,7 @@ public final class BaseballPitchingMachineBlockEntity extends BlockEntity {
 		if (round != null) round.cancel();
 		if (viewer != null && !viewer.isRemoved()) {
 			BallSportsServices.PLATFORM.sendToPlayer(viewer, PREVIEW, buf -> {
-				buf.writeBlockPos(pos);
+				buf.writeBlockPos(worldPosition);
 				buf.writeVarInt(0);
 			});
 		}
@@ -91,9 +96,9 @@ public final class BaseballPitchingMachineBlockEntity extends BlockEntity {
 	}
 
 	@Override
-	public void markRemoved() {
+	public void setRemoved() {
 		clearPreview();
-		super.markRemoved();
+		super.setRemoved();
 	}
 
 	public void arm(boolean run) {
@@ -101,12 +106,13 @@ public final class BaseballPitchingMachineBlockEntity extends BlockEntity {
 		round = run ? new Practice.Round() : null;
 		batter = null;
 		light = 0;
-		markDirty();
+		setChanged();
 	}
 
 	@Override
-	protected void writeNbt(NbtCompound nbt, RegistryWrapper.WrapperLookup lookup) {
-		super.writeNbt(nbt, lookup);
+	protected void saveAdditional(ValueOutput output) {
+		super.saveAdditional(output);
+		CompoundTag nbt = new CompoundTag();
 		nbt.putIntArray("Settings", settings);
 		nbt.putBoolean("Armed", round != null);
 		if (round != null) {
@@ -114,37 +120,49 @@ public final class BaseballPitchingMachineBlockEntity extends BlockEntity {
 			nbt.putInt("Hits", round.hits);
 			nbt.putInt("Homers", round.homers);
 		}
+		GameData.write(output, nbt);
 	}
 
 	@Override
-	public void readNbt(NbtCompound nbt, RegistryWrapper.WrapperLookup lookup) {
-		super.readNbt(nbt, lookup);
+	public void loadAdditional(ValueInput input) {
+		super.loadAdditional(input);
+		CompoundTag nbt = GameData.read(input);
 		clearPreview();
 		batter = null;
-		int[] options = nbt.getIntArray("Settings");
+		int[] options = nbt.getIntArray("Settings").orElseGet(() -> new int[0]);
 		if (valid(options)) settings = options;
-		round = nbt.getBoolean("Armed") ? new Practice.Round() : null;
+		round = nbt.getBooleanOr("Armed", false) ? new Practice.Round() : null;
 		if (round != null) {
-			round.pitches = nbt.getInt("Pitches");
-			round.hits = nbt.getInt("Hits");
-			round.homers = nbt.getInt("Homers");
+			round.pitches = nbt.getIntOr("Pitches", 0);
+			round.hits = nbt.getIntOr("Hits", 0);
+			round.homers = nbt.getIntOr("Homers", 0);
 		}
 	}
 
-	public int batterId() { return batter instanceof PlayerEntity ? batter.getId() : -1; }
+	public int batterId() { return batter == null ? -1 : batter.getId(); }
+	public boolean isArmed() { return round != null; }
 
-	public Direction facing() { return getCachedState().get(Properties.HORIZONTAL_FACING); }
+	public Direction facing() { return getBlockState().getValue(BlockStateProperties.HORIZONTAL_FACING); }
 
-	public Vec3d plate() {
-		return Vec3d.ofBottomCenter(pos.offset(facing(), Practice.MACHINE));
+	public Vec3 plate() {
+		return Vec3.atBottomCenterOf(worldPosition.relative(facing(), Practice.MACHINE));
 	}
 
-	public static BaseballPitchingMachineBlockEntity nearest(World world, Vec3d feet) {
+	void hint(ServerPlayer player, Vec3 forward) {
+		if (round == null || player.distanceToSqr(plate()) >= 4) return;
+		if (forward.dot(facing().getUnitVec3()) > -0.5) {
+			player.sendOverlayMessage(Component.translatable("baseball.ballsports.face_machine"));
+		} else if (batter != null && batter != player) {
+			player.sendOverlayMessage(Component.translatable("baseball.ballsports.wait_turn"));
+		}
+	}
+
+	public static BaseballPitchingMachineBlockEntity nearest(Level world, Vec3 feet) {
 		BaseballPitchingMachineBlockEntity best = null;
 		double range = 12*12;
 		for (BaseballPitchingMachineBlockEntity m : LOADED) {
-			if (m.isRemoved() || m.world != world || !world.isChunkLoaded(m.pos)) continue;
-			double distance = m.plate().squaredDistanceTo(feet);
+			if (m.isRemoved() || m.level != world || !world.hasChunkAt(m.worldPosition)) continue;
+			double distance = m.plate().distanceToSqr(feet);
 			if (distance < range) {
 				range = distance;
 				best = m;
@@ -153,33 +171,37 @@ public final class BaseballPitchingMachineBlockEntity extends BlockEntity {
 		return best;
 	}
 
-	static void tick(World world, BlockPos pos, BlockState state, BaseballPitchingMachineBlockEntity machine) {
-		if (!world.isChunkLoaded(pos)) return;
+	static void tick(Level world, BlockPos pos, BlockState state, BaseballPitchingMachineBlockEntity machine) {
+		if (!world.hasChunkAt(pos)) return;
 		LOADED.add(machine);
-		if (machine.round != null) machine.advance((ServerWorld) world);
+		if (machine.round != null) {
+			if (BallSportsServerConfig.isBlockEnabled(state) && BallSportsServerConfig.isItemEnabled(Baseball.BALL))
+				machine.advance((ServerLevel) world);
+			else machine.arm(false);
+		}
 		boolean lit = machine.light > 0;
 		if (lit) machine.light--;
-		if (state.get(Properties.LIT) != lit) world.setBlockState(pos, state.with(Properties.LIT, lit), Block.NOTIFY_LISTENERS);
+		if (state.getValue(BlockStateProperties.LIT) != lit) world.setBlock(pos, state.setValue(BlockStateProperties.LIT, lit), Block.UPDATE_CLIENTS);
 	}
 
-	private static V vector(Vec3d p) { return new V(p.x,p.y,p.z); }
+	private static V vector(Vec3 p) { return new V(p.x,p.y,p.z); }
 
-	private void prepare(ServerWorld server, Vec3d out) {
+	private void prepare(ServerLevel server, Vec3 out) {
 		int tier = settings[0];
-		V spread = Practice.scatter(server.random.nextDouble()*2-1, server.random.nextDouble()*2-1, tier);
-		Vec3d start = Vec3d.ofBottomCenter(pos).add(out.multiply(0.68)).add(0,0.72,0);
-		Vec3d forward = PracticeActors.forward(batter);
-		Vec3d across = forward.crossProduct(new Vec3d(0,1,0));
-		Vec3d goal = PracticeActors.zone(batter).add(across.multiply(spread.x)).add(0,spread.y,0);
-		int type = settings[1] == 4 ? server.random.nextInt(4) : settings[1];
-		Vec3d origin = start.subtract(batter.getPos());
+		V spread = Practice.scatter(server.getRandom().nextDouble()*2-1, server.getRandom().nextDouble()*2-1, tier);
+		Vec3 start = Vec3.atBottomCenterOf(worldPosition).add(out.scale(0.68)).add(0,0.72,0);
+		Vec3 forward = PracticeActors.forward(batter);
+		Vec3 across = forward.cross(new Vec3(0,1,0));
+		Vec3 goal = PracticeActors.zone(batter).add(across.scale(spread.x)).add(0,spread.y,0);
+		int type = settings[1] == 4 ? server.getRandom().nextInt(4) : settings[1];
+		Vec3 origin = start.subtract(batter.position());
 		Practice.Pitch plan = round.prepare(vector(start),vector(goal),BaseballPitchType.values()[type],
-				tier,vector(forward).scale(-1),origin.dotProduct(forward)-0.54);
-		if (plan == null || plan.samples.isEmpty() || !(batter instanceof ServerPlayerEntity)) return;
-		viewer = (ServerPlayerEntity) batter;
+				tier,vector(forward).scale(-1),origin.dot(forward)-Batting.PLATE);
+		if (plan == null || !(batter instanceof ServerPlayer)) return;
+		viewer = (ServerPlayer) batter;
 		// Preserve double precision and the exact plate-plane intersection through release.
 		BallSportsServices.PLATFORM.sendToPlayer(viewer, PREVIEW, buf -> {
-			buf.writeBlockPos(pos);
+			buf.writeBlockPos(worldPosition);
 			buf.writeVarInt(plan.samples.size());
 			for (V point : plan.samples) {
 				buf.writeDouble(origin.x+point.x);
@@ -189,14 +211,14 @@ public final class BaseballPitchingMachineBlockEntity extends BlockEntity {
 		});
 	}
 
-	private void advance(ServerWorld server) {
-		Vec3d plate = plate();
-		Vec3d out = Vec3d.of(facing().getVector());
-		LivingEntity ready = PracticeActors.ready(server, plate);
+	private void advance(ServerLevel server) {
+		Vec3 plate = plate();
+		Vec3 out = facing().getUnitVec3();
+		LivingEntity ready = PracticeActors.ready(server, plate, out, batter);
 		if (ready != null && batter == null) batter = ready;
 		boolean present = ready != null && ready == batter;
 		if (!present || launched != null && (!launched.isAlive() || launched.guideId() < 0
-				|| launched.getPos().subtract(batter.getPos()).dotProduct(PracticeActors.forward(batter)) <= 0.54)) {
+				|| launched.position().subtract(batter.position()).dot(PracticeActors.forward(batter)) <= Batting.PLATE)) {
 			clearPreview();
 		}
 		int limit = Practice.LIMITS[settings[2]];
@@ -205,17 +227,20 @@ public final class BaseballPitchingMachineBlockEntity extends BlockEntity {
 		if (event == Practice.Round.Event.BEEP) {
 			if (!round.prepared()) prepare(server,out);
 			light = 5;
-			server.playSound(null, pos, SoundEvents.BLOCK_NOTE_BLOCK_PLING.value(), SoundCategory.BLOCKS, 1.6F, 1.55F);
+			server.playSound(null, worldPosition, SoundEvents.NOTE_BLOCK_PLING.value(), SoundSource.BLOCKS, 1.6F, 1.55F);
 		} else if (event == Practice.Round.Event.FIRE) {
 			Practice.Pitch plan = round.take();
 			if (plan != null) launched = BaseballEntity.firePrepared(server,plan,this,round);
-			if (launched == null) clearPreview();
+			if (launched == null) {
+				round.pitches--;
+				clearPreview();
+			}
 			light = 3;
-			markDirty();
+			setChanged();
 		} else if (event == Practice.Round.Event.END) {
-			for (PlayerEntity p : server.getPlayers()) {
-				if (p.squaredDistanceTo(plate) < 900) p.sendMessage(Text.translatable("baseball.ballsports.round",
-						round.pitches, round.hits, round.homers), false);
+			for (Player p : server.players()) {
+				if (p.distanceToSqr(plate) < 900) p.sendSystemMessage(Component.translatable("baseball.ballsports.round",
+						round.pitches, round.hits, round.homers));
 			}
 			arm(false);
 		}
@@ -225,6 +250,6 @@ public final class BaseballPitchingMachineBlockEntity extends BlockEntity {
 		if (session == null || session != round || isRemoved()) return;
 		if (homer) round.homers++;
 		else round.hits++;
-		markDirty();
+		setChanged();
 	}
 }

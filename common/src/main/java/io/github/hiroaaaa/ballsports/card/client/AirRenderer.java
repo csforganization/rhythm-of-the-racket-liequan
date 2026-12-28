@@ -3,10 +3,10 @@ package io.github.hiroaaaa.ballsports.card.client;
 import io.github.hiroaaaa.ballsports.aeroplane.AirGame;
 import io.github.hiroaaaa.ballsports.card.CardTableBlockEntity;
 import io.github.hiroaaaa.ballsports.card.client.CardTableRenderer.Mesh;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.particle.ParticleTypes;
-import net.minecraft.util.math.RotationAxis;
-import net.minecraft.util.math.Vec3d;
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.core.particles.ParticleTypes;
+import com.mojang.math.Axis;
+import net.minecraft.world.phys.Vec3;
 import static io.github.hiroaaaa.ballsports.aeroplane.AirBoard.*;
 import static java.lang.Math.*;
 
@@ -15,8 +15,8 @@ final class AirRenderer {
     private AirRenderer() {}
 
     static void render(CardTableBlockEntity table,Mesh m,float delta,AirGame a) {
-        MatrixStack mat=m.matrices;
-        double time=table.getWorld().getTime()+delta, age=max(0,(time-a.since)*(table.quick(a.turn)?1.5:1));
+        PoseStack mat=m.matrices;
+        double time=AirClient.boardTime(table,delta), age=max(0,(time-a.since)*(table.quick(a.turn)?1.5:1));
         m.texture("air");
         m.top(0,TOP,0,2,2,0xffffff);
         m.texture("grain");
@@ -45,35 +45,35 @@ final class AirRenderer {
     }
 
     private static void ring(Mesh m,double x,double z,double radius,int color) {
-        m.matrices.push();
+        m.matrices.pushPose();
         m.matrices.translate(x,.026,z);
         for (int j=0;j<24;j++) m.arc(j*PI/12,(j+1)*PI/12,radius,radius+.009,0,color);
-        m.matrices.pop();
+        m.matrices.popPose();
     }
 
     private static void die(Mesh m,AirGame a,double age) {
-        MatrixStack mat=m.matrices;
+        PoseStack mat=m.matrices;
         int face=max(1,a.die);
         double t=a.phase==AirGame.DICE && a.mask!=0?min(1,age/24):1;
         dice(m,face,t,a.turn*PI/2);
     }
 
     static void dice(Mesh m,int face,double t,double angle) {
-        MatrixStack mat=m.matrices;
+        PoseStack mat=m.matrices;
         double u=1-smooth(t);
-        mat.push();
+        mat.pushPose();
         mat.translate(.32+u*(sin(angle)*.89-.32),1.062+bounce(t)+.19*u,.32+u*(-cos(angle)*.89-.32));
-        mat.multiply(RotationAxis.POSITIVE_X.rotationDegrees((float)(DIE_X[face]+1080*u)));
-        mat.multiply(RotationAxis.POSITIVE_Z.rotationDegrees((float)(DIE_Z[face]+720*u)));
+        mat.mulPose(Axis.XP.rotationDegrees((float)(DIE_X[face]+1080*u)));
+        mat.mulPose(Axis.ZP.rotationDegrees((float)(DIE_Z[face]+720*u)));
         for (int f=1;f<=6;f++) {
-            mat.push();
-            mat.multiply(RotationAxis.POSITIVE_Z.rotationDegrees((float)-DIE_Z[f]));
-            mat.multiply(RotationAxis.POSITIVE_X.rotationDegrees((float)-DIE_X[f]));
+            mat.pushPose();
+            mat.mulPose(Axis.ZP.rotationDegrees((float)-DIE_Z[f]));
+            mat.mulPose(Axis.XP.rotationDegrees((float)-DIE_X[f]));
             m.texture("die"+f);
             m.top(0,.065,0,.13,.13,0xffffff);
-            mat.pop();
+            mat.popPose();
         }
-        mat.pop();
+        mat.popPose();
     }
 
     private static void piece(CardTableBlockEntity table,AirGame a,Mesh m,int i,int hover,double age,double time,AirGame.Route path) {
@@ -133,16 +133,16 @@ final class AirRenderer {
             yaw+=4*PI*u;
             trail=u>0 && u<.5;
         }
-        if (trail && table.getWorld().random.nextFloat()<.24f) {
-            Vec3d v=new Vec3d(x,y,z).rotateY((float)-AirClient.rotation(table)).add(Vec3d.ofBottomCenter(table.getPos()));
-            table.getWorld().addParticle(ParticleTypes.CLOUD,v.x,v.y,v.z,0,.006,0);
+        if (trail && table.getLevel().getRandom().nextFloat()<.24f) {
+            Vec3 v=new Vec3(x,y,z).yRot((float)-AirClient.rotation(table)).add(Vec3.atBottomCenterOf(table.getBlockPos()));
+            table.getLevel().addParticle(ParticleTypes.CLOUD,v.x,v.y,v.z,0,.006,0);
         }
-        m.matrices.push();
+        m.matrices.pushPose();
         m.matrices.translate(x,y+.016,z);
-        m.matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float)yaw));
-        m.matrices.multiply(RotationAxis.POSITIVE_X.rotation((float)pitch));
+        m.matrices.mulPose(Axis.YP.rotation((float)yaw));
+        m.matrices.mulPose(Axis.XP.rotation((float)pitch));
         plane(m,COLORS[i/4]);
-        m.matrices.pop();
+        m.matrices.popPose();
     }
 
     private static void plane(Mesh m,int color) {

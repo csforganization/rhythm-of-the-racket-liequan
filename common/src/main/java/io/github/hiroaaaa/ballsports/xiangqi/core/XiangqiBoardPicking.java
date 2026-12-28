@@ -1,7 +1,7 @@
 package io.github.hiroaaaa.ballsports.xiangqi.core;
 
 import io.github.hiroaaaa.ballsports.core.util.TableTopDownMath;
-import net.minecraft.util.math.Direction;
+import net.minecraft.core.Direction;
 
 /**
  * Pure camera-ray to 9x10 chessboard plane intersection math supporting both
@@ -9,7 +9,7 @@ import net.minecraft.util.math.Direction;
  */
 public final class XiangqiBoardPicking {
 
-    public static final double PICK_PLANE_Y_OFFSET = XiangqiVfx.BOARD_TOP_Y + 0.016D;
+    public static final double PICK_PLANE_Y_OFFSET = XiangqiVfx.BOARD_TOP_Y + XiangqiVfx.PIECE_HEIGHT * .5;
     public static final double PICK_MARGIN_CELLS = 0.48D;
 
     private XiangqiBoardPicking() {
@@ -82,8 +82,14 @@ public final class XiangqiBoardPicking {
                                         int tableY,
                                         int tableZ,
                                         Direction tableFacing) {
+        return pickCellFromRay(null, originX, originY, originZ, dirX, dirY, dirZ, tableX, tableY, tableZ, tableFacing);
+    }
+
+    public static int[] pickCellFromRay(XiangqiBoard board, double originX, double originY, double originZ,
+                                        double dirX, double dirY, double dirZ, int tableX, int tableY, int tableZ,
+                                        Direction tableFacing) {
         double len = Math.sqrt(dirX * dirX + dirY * dirY + dirZ * dirZ);
-        if (len < 1.0E-6D) {
+        if (!Double.isFinite(len) || len < 1.0E-6D) {
             return null;
         }
         double dx = dirX / len;
@@ -92,7 +98,19 @@ public final class XiangqiBoardPicking {
         if (dy >= -1.0E-4D) {
             return null;
         }
-        double planeY = tableY + PICK_PLANE_Y_OFFSET;
+        // At a shallow viewing angle a piece face can project into a different grid cell.
+        if (board != null) {
+            double top = (tableY + XiangqiVfx.BOARD_TOP_Y + XiangqiVfx.PIECE_HEIGHT - originY) / dy;
+            if (top > 0 && top <= 16) {
+                double x = originX + dx * top, z = originZ + dz * top;
+                int[] cell = worldHitToCell(x, z, tableX, tableZ, tableFacing);
+                if (cell != null && !XiangqiPiece.isEmpty(board.pieceAt(cell[0], cell[1]))) {
+                    double[] center = XiangqiVfx.boardCellWorldPos(tableX, tableY, tableZ, tableFacing, cell[0], cell[1]);
+                    if (Math.hypot(x - center[0], z - center[2]) <= XiangqiVfx.PIECE_RADIUS) return cell;
+                }
+            }
+        }
+        double planeY = tableY + (board == null ? PICK_PLANE_Y_OFFSET : XiangqiVfx.BOARD_GRID_Y);
         double t = (planeY - originY) / dy;
         if (t <= 0.0D || t > 16.0D) {
             return null;
@@ -107,12 +125,13 @@ public final class XiangqiBoardPicking {
                                        int tableX,
                                        int tableZ,
                                        Direction tableFacing) {
+        if (!Double.isFinite(hitX) || !Double.isFinite(hitZ)) return null;
         Direction front = tableFacing == null ? Direction.SOUTH : tableFacing;
         double ox = hitX - (tableX + 0.5D);
         double oz = hitZ - (tableZ + 0.5D);
 
-        double cosTheta = -front.getOffsetZ();
-        double sinTheta = -front.getOffsetX();
+        double cosTheta = -front.getStepZ();
+        double sinTheta = -front.getStepX();
         double lx = ox * cosTheta - oz * sinTheta;
         double lz = ox * sinTheta + oz * cosTheta;
 

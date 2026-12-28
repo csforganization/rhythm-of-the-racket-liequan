@@ -1,6 +1,6 @@
 package io.github.hiroaaaa.ballsports.card;
 
-import net.minecraft.nbt.NbtCompound;
+import net.minecraft.nbt.CompoundTag;
 import org.junit.jupiter.api.Test;
 
 import java.util.*;
@@ -38,7 +38,7 @@ public class UnoHouseRulesTest {
         assertEquals(0, r.value(DRAW_PLAY));
         assertEquals(0, r.value(BLUFF_FOUR));
 
-        NbtCompound tag = new NbtCompound();
+        CompoundTag tag = new CompoundTag();
         r.write(tag);
         CardRules loaded = new CardRules();
         loaded.read(tag);
@@ -48,7 +48,7 @@ public class UnoHouseRulesTest {
         assertEquals(0, loaded.value(BLUFF_FOUR));
 
         // Legacy NBT with shorter UNO array keeps new rules defaulted ON (1).
-        NbtCompound legacy = new NbtCompound();
+        CompoundTag legacy = new CompoundTag();
         legacy.putInt("game", UNO.ordinal());
         legacy.putInt("seats", 4);
         legacy.putIntArray("rule" + UNO.ordinal(), new int[]{0, 0});

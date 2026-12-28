@@ -7,15 +7,9 @@
 		"W  "
 	],
 	"key": {
-		"B": {
-			"item": "minecraft:light_blue_dye"
-		},
-		"S": {
-			"item": "minecraft:stick"
-		},
-		"W": {
-			"item": "minecraft:dark_oak_planks"
-		}
+		"B": "minecraft:light_blue_dye",
+		"S": "minecraft:stick",
+		"W": "minecraft:dark_oak_planks"
 	},
 	"result": {
 		"id": "ballsports:billiards_cue",

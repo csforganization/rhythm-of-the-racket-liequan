@@ -5,7 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static io.github.hiroaaaa.ballsports.card.Monopoly.*;
 
 import java.util.Random;
-import net.minecraft.nbt.NbtCompound;
+import net.minecraft.nbt.CompoundTag;
 
 class MonopolyRuleTest {
     final Monopoly g=new Monopoly();
@@ -39,6 +39,55 @@ class MonopolyRuleTest {
         assertEquals(24,g.rent(10,6));
         g.owner[22]=0;
         assertEquals(60,g.rent(22,6));
+    }
+
+    @Test void entertainmentBuildingUsesOnlyOwnedStreetAndAvailableCash() {
+        g.entertainmentMode=true;
+        g.owner[1]=0;
+        g.cash[0]=49;
+        assertFalse(g.legal(BUILD+1));
+        g.cash[0]=500;
+        assertTrue(g.legal(BUILD+1));
+        assertTrue(g.act(BUILD+1,r,1));
+        assertEquals(1,g.houses[1]);
+        assertEquals(BUILD+1,g.choose(3,new Random(1)));
+
+        g.owner[3]=1;
+        assertFalse(g.legal(BUILD+3));
+        assertTrue(g.legal(BUILD+1));
+        g.houses[1]=5;
+        assertFalse(g.legal(BUILD+1));
+
+        g.owner[4]=0;
+        assertFalse(g.legal(BUILD+4));
+        g.owner[1]=-1;
+        assertFalse(g.legal(BUILD+1));
+    }
+
+    @Test void entertainmentSellingAndMortgageRemainConsistent() {
+        g.entertainmentMode=true;
+        g.owner[1]=g.owner[3]=0;
+        g.houses[1]=1;
+        g.houses[3]=3;
+        assertTrue(g.legal(SELL+1));
+        assertTrue(g.act(SELL+1,r,1));
+        assertEquals(0,g.houses[1]);
+        assertFalse(g.legal(LOAN+1));
+        g.houses[3]=0;
+        assertTrue(g.legal(LOAN+1));
+
+        g.owner[1]=0;
+        g.owner[3]=1;
+        g.houses[3]=2;
+        assertTrue(g.legal(LOAN+1));
+    }
+
+    @Test void standardBuildingRulesRemainUnchanged() {
+        g.owner[1]=g.owner[3]=0;
+        assertTrue(g.legal(BUILD+1));
+        g.houses[1]=1;
+        assertFalse(g.legal(BUILD+1));
+        assertTrue(g.legal(BUILD+3));
     }
 
     @Test void debtAndElimination() {
@@ -133,7 +182,7 @@ class MonopolyRuleTest {
     }
 
     @Test void oldSaveAndSeatLimits() {
-        NbtCompound tag=new NbtCompound();
+        CompoundTag tag=new CompoundTag();
         tag.putString("game","UNO"); tag.putInt("toSeatCount",8);
         CardRules rules=new CardRules();
         rules.read(tag);

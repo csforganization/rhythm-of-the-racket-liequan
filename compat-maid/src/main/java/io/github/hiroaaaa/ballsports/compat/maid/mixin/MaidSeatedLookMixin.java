@@ -8,12 +8,12 @@ import io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiVfx;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiSeatEntity;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiTableBlockEntity;
-import net.minecraft.block.entity.BlockEntity;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.ai.brain.MemoryModuleType;
-import net.minecraft.state.property.Properties;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -29,17 +29,17 @@ public abstract class MaidSeatedLookMixin {
     @Inject(method = "tick", at = @At("HEAD"))
     private void ballsports$clearCompetingTableLookBeforeTick(CallbackInfo ci) {
         EntityMaid maid = (EntityMaid) (Object) this;
-        if (maid.getWorld().isClient || !isSeatedAtGameTable(maid)) {
+        if (maid.level().isClientSide() || !isSeatedAtGameTable(maid)) {
             return;
         }
-        maid.getBrain().forget(MemoryModuleType.LOOK_TARGET);
-        maid.getBrain().forget(MemoryModuleType.WALK_TARGET);
+        maid.getBrain().eraseMemory(MemoryModuleType.LOOK_TARGET);
+        maid.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
     }
 
     @Inject(method = "tick", at = @At("TAIL"))
     private void ballsports$stabilizeSeatedTableGaze(CallbackInfo ci) {
         EntityMaid maid = (EntityMaid) (Object) this;
-        if (maid.getWorld().isClient) {
+        if (maid.level().isClientSide()) {
             return;
         }
         Entity vehicle = maid.getVehicle();
@@ -58,12 +58,12 @@ public abstract class MaidSeatedLookMixin {
     }
 
     private static void applyXiangqiGaze(EntityMaid maid, XiangqiSeatEntity seat) {
-        maid.getBrain().forget(MemoryModuleType.LOOK_TARGET);
+        maid.getBrain().eraseMemory(MemoryModuleType.LOOK_TARGET);
         BlockPos pos = seat.getTablePos();
         Direction facing = Direction.SOUTH;
-        BlockEntity be = pos != null && maid.getWorld().isChunkLoaded(pos) ? maid.getWorld().getBlockEntity(pos) : null;
-        if (be != null && be.getCachedState().contains(Properties.HORIZONTAL_FACING)) {
-            facing = be.getCachedState().get(Properties.HORIZONTAL_FACING);
+        BlockEntity be = pos != null && maid.level().hasChunkAt(pos) ? maid.level().getBlockEntity(pos) : null;
+        if (be != null && be.getBlockState().hasProperty(BlockStateProperties.HORIZONTAL_FACING)) {
+            facing = be.getBlockState().getValue(BlockStateProperties.HORIZONTAL_FACING);
         }
         int seatIdx = seat.getSeatIndex();
         float seatYaw = XiangqiSeatEntity.seatFacingYaw(facing, seatIdx);
@@ -90,12 +90,12 @@ public abstract class MaidSeatedLookMixin {
     }
 
     private static void applyCardGaze(EntityMaid maid, CardSeatEntity seat) {
-        maid.getBrain().forget(MemoryModuleType.LOOK_TARGET);
-        float seatYaw = seat.getYaw();
+        maid.getBrain().eraseMemory(MemoryModuleType.LOOK_TARGET);
+        float seatYaw = seat.getYRot();
         float targetPitch = TableMaidLook.DEFAULT_TABLE_PITCH_DEG;
         CardTableBlockEntity table = seat.table();
         if (table != null && table.playing()) {
-            int idx = table.seatOf(maid.getUuid());
+            int idx = table.seatOf(maid.getUUID());
             if (idx >= 0 && table.thinking(idx, 0) > 0) {
                 targetPitch = TableMaidLook.ACTIVE_TABLE_PITCH_DEG;
             }
@@ -104,17 +104,17 @@ public abstract class MaidSeatedLookMixin {
     }
 
     private static void applyMahjongGaze(EntityMaid maid, MahjongSeatEntity seat) {
-        maid.getBrain().forget(MemoryModuleType.LOOK_TARGET);
+        maid.getBrain().eraseMemory(MemoryModuleType.LOOK_TARGET);
         float seatYaw = MahjongSeatEntity.seatFacingYaw(seat.getSeatIndex());
         applySmoothGaze(maid, seatYaw, seatYaw, TableMaidLook.DEFAULT_TABLE_PITCH_DEG);
     }
 
     private static void applySmoothGaze(EntityMaid maid, float seatYaw, float targetYaw, float targetPitch) {
-        float nextYaw = TableMaidLook.stepYaw(maid.getHeadYaw(), targetYaw);
-        float nextPitch = TableMaidLook.stepPitch(maid.getPitch(), targetPitch);
-        maid.setYaw(seatYaw);
-        maid.bodyYaw = seatYaw;
-        maid.setHeadYaw(nextYaw);
-        maid.setPitch(nextPitch);
+        float nextYaw = TableMaidLook.stepYaw(maid.getYHeadRot(), targetYaw);
+        float nextPitch = TableMaidLook.stepPitch(maid.getXRot(), targetPitch);
+        maid.setYRot(seatYaw);
+        maid.yBodyRot = seatYaw;
+        maid.setYHeadRot(nextYaw);
+        maid.setXRot(nextPitch);
     }
 }

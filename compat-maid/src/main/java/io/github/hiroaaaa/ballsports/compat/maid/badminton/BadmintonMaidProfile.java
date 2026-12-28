@@ -2,7 +2,7 @@ package io.github.hiroaaaa.ballsports.compat.maid.badminton;
 
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongDifficulty;
 import io.github.hiroaaaa.ballsports.compat.maid.core.MotionProfile;
-import net.minecraft.util.math.random.Random;
+import net.minecraft.util.RandomSource;
 
 /**
  * 羽毛球女仆专属难度数值与移动策略表（100% 保持既有羽毛球参数与手感不变）。
@@ -39,7 +39,7 @@ public final class BadmintonMaidProfile {
 	}
 
 	/** 羽毛球对方击球瞬间掷出的起跑反应延迟（tick）：EASY 9~12，NORMAL 6~8，HARD 3~5，LUNATIC 1~2，GODLIKE 严格 0。 */
-	public static int rollReactionTicks(MaidPingPongDifficulty diff, Random rng) {
+	public static int rollReactionTicks(MaidPingPongDifficulty diff, RandomSource rng) {
 		switch (diff) {
 			case EASY:
 				return 9 + (rng != null ? rng.nextInt(4) : 1);

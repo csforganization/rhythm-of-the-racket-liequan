@@ -1,0 +1,32 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_court_floors": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "#ballsports:court_floors"
+          }
+        ]
+      }
+    },
+    "has_the_recipe": {
+      "trigger": "minecraft:recipe_unlocked",
+      "conditions": {
+        "recipe": "ballsports:green_court_floor_dye"
+      }
+    }
+  },
+  "requirements": [
+    [
+      "has_the_recipe",
+      "has_court_floors"
+    ]
+  ],
+  "rewards": {
+    "recipes": [
+      "ballsports:green_court_floor_dye"
+    ]
+  }
+}

@@ -6,51 +6,50 @@ import io.github.hiroaaaa.ballsports.card.CardLayout;
 import io.github.hiroaaaa.ballsports.card.CardRules;
 import io.github.hiroaaaa.ballsports.card.CardRound;
 import io.github.hiroaaaa.ballsports.card.CardTableBlockEntity;
-import net.minecraft.client.render.OverlayTexture;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.render.block.entity.BlockEntityRenderer;
-import net.minecraft.client.render.block.entity.BlockEntityRendererFactory;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.state.property.Properties;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.RotationAxis;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import io.github.hiroaaaa.ballsports.core.client.render.SportsGeometry;
+import io.github.hiroaaaa.ballsports.core.client.render.SportsBlockRenderer;
+import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.core.Direction;
+import com.mojang.math.Axis;
 import static io.github.hiroaaaa.ballsports.card.CardLayout.*;
 import static io.github.hiroaaaa.ballsports.card.CardDisplay.*;
 
-public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEntity> {
+public class CardTableRenderer extends SportsBlockRenderer.Table<CardTableBlockEntity> {
     private static final int WALNUT = 0x87452d, BRASS = 0xe9b964, LEATHER = 0x492324;
-    public CardTableRenderer(BlockEntityRendererFactory.Context context) {}
-    @Override public boolean rendersOutsideBoundingBox(CardTableBlockEntity table) { return false; }
+    public CardTableRenderer(BlockEntityRendererProvider.Context context) {}
 
-    private static void fly(Mesh m,MatrixStack matrices,CardRules.Game game,int card,double angle,
+    private static void fly(Mesh m,PoseStack matrices,CardRules.Game game,int card,double angle,
                             double radius,double hand,double x,double z,double y,double yaw,double scale,boolean maid) {
         double localX=x*Math.cos(angle)+z*Math.sin(angle);
         double localZ=-x*Math.sin(angle)+z*Math.cos(angle);
-        matrices.push();
+        matrices.pushPose();
         matrices.translate(mix(localX,.21,hand),mix(y,maid?1.14:1.29,hand)+.24*Math.sin(Math.PI*hand),
                 mix(localZ,-radius-.105,hand));
-        matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float)mixAngle(yaw+angle,0.0D,hand)));
-        matrices.multiply(RotationAxis.POSITIVE_X.rotation((float)(hand*FAN_PITCH)));
+        matrices.mulPose(Axis.YP.rotation((float)mixAngle(yaw+angle,0.0D,hand)));
+        matrices.mulPose(Axis.XP.rotation((float)(hand*FAN_PITCH)));
         float size=(float)mix(scale,.65,hand);
         matrices.scale(size,1,size);
         m.card(game,card,0,0,0);
-        matrices.pop();
+        matrices.popPose();
     }
 
-    @Override public void render(CardTableBlockEntity table, float delta, MatrixStack matrices,
-                                 VertexConsumerProvider buffers, int light, int overlay) {
-        matrices.push();
-        matrices.translate(.5, 0, .5);
-        Direction front = table.getCachedState().get(Properties.HORIZONTAL_FACING);
-        matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float) -Math.atan2(front.getOffsetX(), -front.getOffsetZ())));
-        Mesh m = new Mesh(matrices, buffers, light);
-        CardLayout from = table.fromPreset(), to = table.rules.layout();
-        int before = table.fromSeatCount(), after = table.rules.seats();
-        double t = table.progress(delta);
-        int felt = blend(from.felt, to.felt, t);
-        int trim = blend(from == OVAL ? 0xc4e7ef : BRASS, to == OVAL ? 0xc4e7ef : BRASS, t);
+    private final java.util.Map<CardLayout, SportsGeometry> bodies = new java.util.EnumMap<>(CardLayout.class);
+
+    private final java.util.Map<CardLayout, SportsGeometry> chairs = new java.util.EnumMap<>(CardLayout.class);
+
+    private static void buildChair(Mesh m, int felt, int trim) {
+        CardLayout.chair((x,y,z,w,h,depth,material)->{
+            m.texture(material==2?"damask":"walnut");
+            m.box(x,y,z,w,h,depth,material==2?felt:material==1?trim:WALNUT);
+        });
+    }
+
+    private static void buildBody(Mesh m, CardLayout from, CardLayout to, double t, int felt, int trim, double shoe) {
         m.texture("walnut");
         m.box(0,0,0,.84,.13,.84,LEATHER);
         m.box(0,.13,0,.76,.04,.76,trim);
@@ -76,32 +75,65 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
             m.band(a,b,mix(from.radius(a),to.radius(a),t),mix(from.radius(b),to.radius(b),t),.201,1,.96,.96,felt);
         }
         m.texture("walnut");
-        double shoe = mix(from == DEALER ? 1 : 0, to == DEALER ? 1 : 0, t);
         if (shoe > .01) {
             m.box(.52,.961,-.22,.29,.17*shoe,.36,LEATHER);
             m.box(.52,.961+.17*shoe,-.22,.21,.02*shoe,.28,BRASS);
             for (int side=-1;side<=1;side+=2)
                 m.box(.52+side*.13,.961+.17*shoe,-.22,.026,.02*shoe,.36,WALNUT);
         }
+    }
+
+    @Override public void render(CardTableBlockEntity table, float delta, PoseStack matrices,
+                                 SportsGeometry buffers, int light, int overlay) {
+        matrices.pushPose();
+        matrices.translate(.5, 0, .5);
+        Direction front = table.getBlockState().getValue(BlockStateProperties.HORIZONTAL_FACING);
+        matrices.mulPose(Axis.YP.rotation((float) -Math.atan2(front.getStepX(), -front.getStepZ())));
+        Mesh m = new Mesh(matrices, buffers, light);
+        double animationTime=AirClient.boardTime(table,delta);
+        CardLayout from = table.fromPreset(), to = table.rules.layout();
+        int before = table.fromSeatCount(), after = table.rules.seats();
+        double t = table.progress(delta);
+        int felt = blend(from.felt, to.felt, t);
+        int trim = blend(from == OVAL ? 0xc4e7ef : BRASS, to == OVAL ? 0xc4e7ef : BRASS, t);
+        double shoe = mix(from == DEALER ? 1 : 0, to == DEALER ? 1 : 0, t);
+        SportsGeometry chair = null;
+        if (t == 1.0 || from == to) {
+            chair = chairs.get(to);
+            if (chair == null) {
+                chair = new SportsGeometry();
+                buildChair(new Mesh(new PoseStack(), chair, 0), felt, trim);
+                chairs.put(to, chair);
+            }
+            SportsGeometry body = bodies.get(to);
+            if (body == null) {
+                body = new SportsGeometry();
+                buildBody(new Mesh(new PoseStack(), body, 0), to, to, 1.0, felt, trim, shoe);
+                bodies.put(to, body);
+            }
+            buffers.model(matrices, body, light);
+        } else {
+            buildBody(m, from, to, t, felt, trim, shoe);
+        }
         CardRound.View view=table.display();
-        net.minecraft.client.MinecraftClient mc=net.minecraft.client.MinecraftClient.getInstance();
-        CardRound.View watch=mc.player==null?null:table.spectatorView(mc.player.getUuid());
+        net.minecraft.client.Minecraft mc=net.minecraft.client.Minecraft.getInstance();
+        CardRound.View watch=mc.player==null?null:table.spectatorView(mc.player.getUUID());
         CardRules.Game game=table.rules.game();
-        int localSeat=mc.player==null?-1:table.seat(mc.player.getUuid());
+        int localSeat=mc.player==null?-1:table.seat(mc.player.getUUID());
         double viewerAngle;
         if (io.github.hiroaaaa.ballsports.core.client.TableTopDownCamera.isTopDownOrBlending()) {
-            viewerAngle=Math.toRadians(mc.gameRenderer.getCamera().getYaw())
-                    -Math.atan2(front.getOffsetX(),-front.getOffsetZ());
+            viewerAngle=Math.toRadians(mc.gameRenderer.mainCamera().yRot())
+                    -Math.atan2(front.getStepX(),-front.getStepZ());
         } else if (localSeat>=0) {
             viewerAngle=from.seatAngle(to,localSeat,before,after,t);
         } else {
-            net.minecraft.util.math.Vec3d camPos=mc.gameRenderer!=null && mc.gameRenderer.getCamera()!=null
-                    ?mc.gameRenderer.getCamera().getPos()
-                    :(mc.player!=null?mc.player.getCameraPosVec(delta):null);
+            net.minecraft.world.phys.Vec3 camPos=mc.gameRenderer!=null && mc.gameRenderer.mainCamera()!=null
+                    ?mc.gameRenderer.mainCamera().position()
+                    :(mc.player!=null?mc.player.getEyePosition(delta):null);
             if (camPos!=null) {
-                double dx=camPos.x-(table.getPos().getX()+0.5D);
-                double dz=camPos.z-(table.getPos().getZ()+0.5D);
-                double facingRad=Math.atan2(front.getOffsetX(),-front.getOffsetZ());
+                double dx=camPos.x-(table.getBlockPos().getX()+0.5D);
+                double dz=camPos.z-(table.getBlockPos().getZ()+0.5D);
+                double facingRad=Math.atan2(front.getStepX(),-front.getStepZ());
                 viewerAngle=viewerAngleFromCameraOffset(dx,dz,0.0D)-facingRad;
             } else {
                 viewerAngle=Math.PI;
@@ -122,8 +154,8 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
             if (scale <= .001) continue;
             double angle = from.seatAngle(to,i,before,after,t);
             double radius = mix(from.radius(angle),to.radius(angle),t);
-            matrices.push();
-            matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float)-angle));
+            matrices.pushPose();
+            matrices.mulPose(Axis.YP.rotation((float)-angle));
             m.texture("grain");
             double tray = (i < before && from == OVAL ? smooth(1-t*4) : 0)
                     + (i < after && to == OVAL ? smooth((t-.75)*4) : 0);
@@ -140,7 +172,7 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
             if (view!=null && i<view.hands.length && t==1) {
                 double z=-radius+(to==DEALER && i==0?.18:.32);
                 if (i==view.turn) {
-                    double pulse=.5+.5*Math.sin((table.getWorld().getTime()+delta)*.2);
+                    double pulse=.5+.5*Math.sin(animationTime*.2);
                     m.box(0,.964,z,.51,.002,.275,blend(BRASS,0xfff4b8,pulse));
                     m.box(0,.967,z,.49,.001,.255,felt);
                 }
@@ -151,27 +183,27 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
                     m.chip(chipX(to,i),.966+j*.016,chipZ(to,i,radius),j%3==2?BRASS:i%2==0?0xb73b40:0x4f9ac9);
                 }
                 int[] hand=watch==null?view.hands[i]:watch.hands[i];
-                boolean owner=mc.player!=null && mc.player.getUuid().equals(table.occupant(i));
-                boolean local=owner && mc.options.getPerspective().isFirstPerson();
+                boolean owner=mc.player!=null && mc.player.getUUID().equals(table.occupant(i));
+                boolean local=owner && mc.options.getCameraType().isFirstPerson();
                 if (!local && table.hasSeatParticipant(i)) {
                     int count=Math.min(20,hand.length);
                     double swing=table.gesture(i,delta,false)*.028;
                     for (int j=0;j<count;j++) {
                         double f=(j-(count-1)*.5)/Math.max(4,count-1);
-                        matrices.push();
+                        matrices.pushPose();
                         matrices.translate(.21+f*.32,(table.aiSeat(i)?1.14:1.29)-f*f*.11
-                                +.008*Math.sin((table.getWorld().getTime()+delta)*.11)+swing+lift(table.thinking(i,delta),j,count),
+                                +.008*Math.sin(animationTime*.11)+swing+lift(table.thinking(i,delta),j,count),
                                 -radius-.105+j*.002);
-                        matrices.multiply(RotationAxis.POSITIVE_X.rotation(FAN_PITCH));
-                        matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float)(-f*.65)));
+                        matrices.mulPose(Axis.XP.rotation(FAN_PITCH));
+                        matrices.mulPose(Axis.YP.rotation((float)(-f*.65)));
                         int own=owner && !table.waitingForHand() && table.hand().hands[i].length==hand.length
                                 ?table.hand().hands[i][j]:CardRound.BACK;
                         m.texture(CardFaces.path(game,fanSide(hand[j],own,true)));
                         m.top(0,.0004,0,HAND_W,HAND_H,0xffffff);
-                        matrices.multiply(RotationAxis.POSITIVE_Z.rotation((float)Math.PI));
+                        matrices.mulPose(Axis.ZP.rotation((float)Math.PI));
                         m.texture(CardFaces.path(game,fanSide(hand[j],own,false)));
                         m.top(0,.0004,0,HAND_W,HAND_H,0xffffff);
-                        matrices.pop();
+                        matrices.popPose();
                     }
                 }
                 double flight=table.flight(i,delta);
@@ -213,19 +245,17 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
             }
             matrices.translate(0,0,-from.seatRadius(to,angle,t));
             matrices.scale((float)scale,(float)scale,(float)scale);
-            CardLayout.chair((x,y,z,w,h,depth,material)->{
-                m.texture(material==2?"damask":"walnut");
-                m.box(x,y,z,w,h,depth,material==2?felt:material==1?trim:WALNUT);
-            });
-            matrices.pop();
+            if (chair != null) buffers.model(matrices, chair, light);
+            else buildChair(m, felt, trim);
+            matrices.popPose();
         }
         if (table.board() || table.swapping && t<1) {
             boolean old=table.swapping && t<.5;
             double size=table.swapping?BoardMotion.ease(Math.abs(2*t-1)*1.55):1;
-            matrices.push();
+            matrices.pushPose();
             double lift=BoardMotion.arc(size);
             matrices.translate((old?-1:1)*.32*lift,BoardMotion.SURFACE+.13*lift,0);
-            matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float)((old?-1:1)*lift*.24)));
+            matrices.mulPose(Axis.YP.rotation((float)((old?-1:1)*lift*.24)));
             matrices.scale((float)size,(float)size,(float)size);
             matrices.translate(0,-.985,0);
             if (size>.001) {
@@ -244,8 +274,8 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
                     m.box(0,.986,0,STACK_W,.07,STACK_D,0xffefd6);
                 }
             }
-            matrices.pop();
-            matrices.pop();
+            matrices.popPose();
+            matrices.popPose();
             return;
         }
         if (view!=null && t==1) {
@@ -257,12 +287,12 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
                         for (int j=0;j<group.cards.size();j++) {
                             CardSlot slot=group.cards.get(j);
                             int cardId=hand[hand.length-1-j];
-                            matrices.push();
+                            matrices.pushPose();
                             matrices.translate(slot.x,.975+slot.yOffset,slot.z);
-                            matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float)slot.yawRad));
+                            matrices.mulPose(Axis.YP.rotation((float)slot.yawRad));
                             matrices.scale((float)slot.scale,1f,(float)slot.scale);
                             m.card(game,cardId,0,0,0);
-                            matrices.pop();
+                            matrices.popPose();
                         }
                     }
                 } else {
@@ -274,12 +304,12 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
                         SeatCardGroup handGroup=layoutSeatCards(to,i,after,viewerAngle,centerLayout,hand.length,false);
                         for (int j=0;j<handGroup.cards.size();j++) {
                             CardSlot slot=handGroup.cards.get(j);
-                            matrices.push();
+                            matrices.pushPose();
                             matrices.translate(slot.x,.978+slot.yOffset,slot.z);
-                            matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float)slot.yawRad));
+                            matrices.mulPose(Axis.YP.rotation((float)slot.yawRad));
                             matrices.scale((float)slot.scale,1f,(float)slot.scale);
                             m.card(game,hand[j],0,0,0);
-                            matrices.pop();
+                            matrices.popPose();
                         }
                     }
                 }
@@ -289,13 +319,13 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
         if (centerLayout.hasDeck) {
             double h=.005+Math.min(.18,remaining*.0013),y=to==DEALER?.961+.19*shoe+.004:.964;
             double dw=to==DEALER?.20:STACK_W,dd=to==DEALER?.27:STACK_D;
-            matrices.push();
+            matrices.pushPose();
             matrices.translate(centerLayout.deckX,y,centerLayout.deckZ);
-            matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float)centerLayout.deckYawRad));
+            matrices.mulPose(Axis.YP.rotation((float)centerLayout.deckYawRad));
             m.box(0,0,0,dw,h,dd,0xffefd6);
             m.texture(CardFaces.path(game,-1));
             m.top(0,h+.002,0,dw,dd,0xffffff);
-            matrices.pop();
+            matrices.popPose();
         }
         if (view!=null) {
             boolean texas=game==CardRules.Game.TEXAS_HOLDEM;
@@ -303,37 +333,37 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
             if (texas) {
                 m.texture("grain");
                 for (CardSlot slot:centerLayout.boardSlots) {
-                    matrices.push();
+                    matrices.pushPose();
                     matrices.translate(slot.x,.963,slot.z);
-                    matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float)slot.yawRad));
+                    matrices.mulPose(Axis.YP.rotation((float)slot.yawRad));
                     matrices.scale((float)slot.scale,1f,(float)slot.scale);
                     m.top(0,0,0,WIDTH*1.04,DEPTH*1.04,BRASS);
                     m.top(0,.002,0,WIDTH,DEPTH,felt);
-                    matrices.pop();
+                    matrices.popPose();
                 }
             }
             if (!flyingBoard && (game==CardRules.Game.UNO || texas || landlord)) {
                 for (int j=0;j<Math.min(row.length,centerLayout.boardSlots.size());j++) {
                     CardSlot slot=centerLayout.boardSlots.get(j);
-                    matrices.push();
+                    matrices.pushPose();
                     matrices.translate(slot.x,.975+slot.yOffset,slot.z);
-                    matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float)slot.yawRad));
+                    matrices.mulPose(Axis.YP.rotation((float)slot.yawRad));
                     matrices.scale((float)slot.scale,1f,(float)slot.scale);
                     m.card(game,row[j],0,0,0);
-                    matrices.pop();
+                    matrices.popPose();
                 }
             }
             for (int j=0;(auction || age<14) && j<centerLayout.bottomSlots.size();j++) {
                 CardSlot slot=centerLayout.bottomSlots.get(j);
-                matrices.push();
+                matrices.pushPose();
                 matrices.translate(slot.x,.97+slot.yOffset,slot.z);
-                matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float)slot.yawRad));
+                matrices.mulPose(Axis.YP.rotation((float)slot.yawRad));
                 m.texture(CardFaces.path(game,auction?-1:view.bottom[j]));
                 m.top(0,0,0,STACK_W,STACK_D,0xffffff);
-                matrices.pop();
+                matrices.popPose();
             }
         }
-        matrices.pop();
+        matrices.popPose();
     }
 
     private static double mixAngle(double a,double b,double t) {
@@ -350,33 +380,33 @@ public class CardTableRenderer implements BlockEntityRenderer<CardTableBlockEnti
     }
 
     static final class Mesh {
-        final MatrixStack matrices;
-        final VertexConsumerProvider buffers;
+        final PoseStack matrices;
+        final SportsGeometry buffers;
         final int light;
         VertexConsumer out;
 
-        Mesh(MatrixStack matrices, VertexConsumerProvider buffers, int light) {
+        Mesh(PoseStack matrices, SportsGeometry buffers, int light) {
             this.matrices=matrices;
             this.buffers=buffers;
             this.light=light;
         }
 
-        private static final java.util.Map<String, net.minecraft.util.Identifier> TEXTURES = new java.util.HashMap<>();
+        private static final java.util.Map<String, net.minecraft.resources.Identifier> TEXTURES = new java.util.HashMap<>();
         String current;
         void texture(String path) {
             if (path.equals(current)) return;
             current=path;
-            net.minecraft.util.Identifier id=TEXTURES.computeIfAbsent(path, key -> BallSportsMod.id("textures/card/"+key+".png"));
-            out=buffers.getBuffer(path.equals("estate/lien")?RenderLayer.getEntityTranslucent(id):path.startsWith("poker/") || path.startsWith("uno/")
-                    ?RenderLayer.getEntityCutout(id):RenderLayer.getEntityCutoutNoCull(id));
+            net.minecraft.resources.Identifier id=TEXTURES.computeIfAbsent(path, key -> BallSportsMod.id("textures/card/"+key+".png"));
+            out=buffers.getBuffer(path.equals("estate/lien")?RenderTypes.entityTranslucent(id):path.startsWith("poker/") || path.startsWith("uno/")
+                    ?RenderTypes.entityCutoutCull(id):RenderTypes.entityCutout(id));
         }
 
         void point(double x,double y,double z,int c,float u,float v,float nx,float ny,float nz) {
-            MatrixStack.Entry entry=matrices.peek();
+            PoseStack.Pose entry=matrices.last();
             // Sampled light of the table position only: a packed full-bright value washes the
             // faces out under Iris/Oculus and hides day-night and torch lighting.
-            out.vertex(entry.getPositionMatrix(),(float)x,(float)y,(float)z).color(c>>16&255,c>>8&255,c&255,255)
-                    .texture(u,v).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry,nx,ny,nz);
+            out.addVertex(entry.pose(),(float)x,(float)y,(float)z).setColor(c>>16&255,c>>8&255,c&255,255)
+                    .setUv(u,v).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(entry,nx,ny,nz);
         }
 
         void band(double a,double b,double r,double s,double inner,double outer,double y,double h,int c) {

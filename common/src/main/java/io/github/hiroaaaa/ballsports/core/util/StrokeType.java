@@ -1,7 +1,7 @@
 package io.github.hiroaaaa.ballsports.core.util;
 
 import io.github.hiroaaaa.ballsports.sport.pingpong.physics.PingPongContact;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * 击球类型枚举。
@@ -200,15 +200,15 @@ public enum StrokeType {
 	// ------------------------------------------------------------------
 
 	/** 局部坐标下的拍面法线：法线朝球来的那一侧，所以前倾(负角)时它指向下前方。 */
-	public Vec3d localNormal() {
+	public Vec3 localNormal() {
 		double rad = Math.toRadians(normalTiltDegrees);
 		// 拍面法线在 x-y 平面内：后仰(正角) → 法线朝上前方；前倾(负角) → 法线朝下前方
-		return new Vec3d(Math.cos(rad), Math.sin(rad), 0.0).normalize();
+		return new Vec3(Math.cos(rad), Math.sin(rad), 0.0).normalize();
 	}
 
 	/** 局部坐标下的挥拍方向（单位向量）。 */
-	public Vec3d localSwing() {
-		return new Vec3d(swingX, swingY, 0.0).normalize();
+	public Vec3 localSwing() {
+		return new Vec3(swingX, swingY, 0.0).normalize();
 	}
 
 	// ------------------------------------------------------------------
@@ -225,43 +225,43 @@ public enum StrokeType {
 	 * 【Java 8 兼容】普通不可变类（原来是 record）。
 	 */
 	public static final class Basis {
-		private final Vec3d forward;
-		private final Vec3d up;
-		private final Vec3d right;
+		private final Vec3 forward;
+		private final Vec3 up;
+		private final Vec3 right;
 
-		public Basis(Vec3d forward, Vec3d up, Vec3d right) {
+		public Basis(Vec3 forward, Vec3 up, Vec3 right) {
 			this.forward = forward;
 			this.up = up;
 			this.right = right;
 		}
 
 		/** 水平前进方向 */
-		public Vec3d forward() {
+		public Vec3 forward() {
 			return this.forward;
 		}
 
 		/** 世界上方 */
-		public Vec3d up() {
+		public Vec3 up() {
 			return this.up;
 		}
 
 		/** 击球者右手侧 */
-		public Vec3d right() {
+		public Vec3 right() {
 			return this.right;
 		}
 
 		/** 由水平前进方向构造（会重新归一化） */
-		public static Basis of(Vec3d forwardHorizontal) {
-			Vec3d f = new Vec3d(forwardHorizontal.x, 0.0, forwardHorizontal.z);
-			f = f.lengthSquared() < 1.0e-8 ? new Vec3d(1.0, 0.0, 0.0) : f.normalize();
-			Vec3d up = new Vec3d(0.0, 1.0, 0.0);
-			Vec3d right = f.crossProduct(up).normalize();   // 前 × 上 = 右手侧
+		public static Basis of(Vec3 forwardHorizontal) {
+			Vec3 f = new Vec3(forwardHorizontal.x, 0.0, forwardHorizontal.z);
+			f = f.lengthSqr() < 1.0e-8 ? new Vec3(1.0, 0.0, 0.0) : f.normalize();
+			Vec3 up = new Vec3(0.0, 1.0, 0.0);
+			Vec3 right = f.cross(up).normalize();   // 前 × 上 = 右手侧
 			return new Basis(f, up, right);
 		}
 
 		/** 把局部方向 (x, y, z) 转到世界坐标 */
-		public Vec3d localToWorld(double x, double y, double z) {
-			return this.forward.multiply(x).add(this.up.multiply(y)).add(this.right.multiply(z));
+		public Vec3 localToWorld(double x, double y, double z) {
+			return this.forward.scale(x).add(this.up.scale(y)).add(this.right.scale(z));
 		}
 	}
 
@@ -270,20 +270,20 @@ public enum StrokeType {
 	 *
 	 * @param tiltOffsetDegrees 玩家用滚轮额外调整的角度（正 = 更后仰），叠加在本类型的基准角上
 	 */
-	public Vec3d worldNormal(Basis basis, double tiltOffsetDegrees) {
+	public Vec3 worldNormal(Basis basis, double tiltOffsetDegrees) {
 		double rad = Math.toRadians(normalTiltDegrees + tiltOffsetDegrees);
-		Vec3d local = new Vec3d(Math.cos(rad), Math.sin(rad), 0.0).normalize();
+		Vec3 local = new Vec3(Math.cos(rad), Math.sin(rad), 0.0).normalize();
 		return basis.localToWorld(local.x, local.y, local.z);
 	}
 
 	/** 世界坐标下的挥拍方向（把力量偏到某一侧时再加侧向分量）。 */
-	public Vec3d worldSwing(Basis basis, double sideDegrees) {
-		Vec3d local = localSwing();
+	public Vec3 worldSwing(Basis basis, double sideDegrees) {
+		Vec3 local = localSwing();
 		if (Math.abs(sideDegrees) > 1.0e-4) {
 			double rad = Math.toRadians(sideDegrees);
 			double nx = local.x * Math.cos(rad) - local.z * Math.sin(rad);
 			double nz = local.x * Math.sin(rad) + local.z * Math.cos(rad);
-			local = new Vec3d(nx, local.y, nz).normalize();
+			local = new Vec3(nx, local.y, nz).normalize();
 		}
 		return basis.localToWorld(local.x, local.y, local.z);
 	}

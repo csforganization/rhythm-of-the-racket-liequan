@@ -2,8 +2,8 @@ package io.github.hiroaaaa.ballsports.core.client;
 
 import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.text.Text;
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
 
 /**
  * 游戏内客户端诊断命令 `/ballsports diag` 与 `/ballsports bend <度数>`（跨加载器通用）。
@@ -30,15 +30,15 @@ public final class BallSportsDiagCommand {
 	}
 
 	private static void show(String message) {
-		MinecraftClient client = MinecraftClient.getInstance();
+		Minecraft client = Minecraft.getInstance();
 		if (client.player != null) {
-			client.player.sendMessage(Text.literal(message), false);
+			client.player.sendSystemMessage(Component.literal(message));
 		}
 		BallSportsMod.LOGGER.info("[ballsports] {}", message);
 	}
 
 	private static int run(String note) {
-		MinecraftClient client = MinecraftClient.getInstance();
+		Minecraft client = Minecraft.getInstance();
 		StringBuilder sb = new StringBuilder();
 		sb.append("=== ballsports 诊断 ===");
 		if (note != null && !note.isEmpty()) {
@@ -49,10 +49,10 @@ public final class BallSportsDiagCommand {
 
 		if (client.player != null) {
 			boolean paddle = io.github.hiroaaaa.ballsports.core.registry.ModItems
-					.isPingPongPaddle(client.player.getMainHandStack());
+					.isPingPongPaddle(client.player.getMainHandItem());
 			sb.append('\n').append("主手是球拍: ").append(paddle ? "是" : "否");
-			sb.append(" / 视角: ").append(client.options.getPerspective().name());
-			sb.append(" / 进程内玩家数: ").append(client.world == null ? 0 : client.world.getPlayers().size());
+			sb.append(" / 视角: ").append(client.options.getCameraType().name());
+			sb.append(" / 进程内玩家数: ").append(client.level == null ? 0 : client.level.players().size());
 		} else {
 			sb.append('\n').append("不在世界内");
 		}
@@ -62,7 +62,7 @@ public final class BallSportsDiagCommand {
 		String full = sb.toString();
 		if (client.player != null) {
 			for (String line : full.split("\n")) {
-				client.player.sendMessage(Text.literal(line), false);
+				client.player.sendSystemMessage(Component.literal(line));
 			}
 		}
 		for (String line : full.split("\n")) {

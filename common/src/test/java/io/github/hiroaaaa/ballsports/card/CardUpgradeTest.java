@@ -2,8 +2,8 @@ package io.github.hiroaaaa.ballsports.card;
 
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongDifficulty;
 import java.util.*;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.core.BlockPos;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -25,7 +25,7 @@ class CardUpgradeTest {
             boolean changed = r.selectMaidDifficulty(d);
             assertEquals(d != MaidPingPongDifficulty.NORMAL || r.maidDifficulty() == d, true);
             assertFalse(r.selectMaidDifficulty(d));
-            NbtCompound tag = new NbtCompound();
+            CompoundTag tag = new CompoundTag();
             r.write(tag);
             CardRules loaded = new CardRules();
             loaded.read(tag);
@@ -34,13 +34,13 @@ class CardUpgradeTest {
             assertTrue(changed || d == MaidPingPongDifficulty.NORMAL);
         }
 
-        NbtCompound bad = new NbtCompound();
+        CompoundTag bad = new CompoundTag();
         bad.putString("maidDifficulty", "NON_EXISTENT");
         r.read(bad);
         assertEquals(MaidPingPongDifficulty.NORMAL, r.maidDifficulty());
 
         r.selectMaidDifficulty(MaidPingPongDifficulty.GODLIKE);
-        r.read(new NbtCompound());
+        r.read(new CompoundTag());
         assertEquals(MaidPingPongDifficulty.NORMAL, r.maidDifficulty());
     }
 
@@ -367,8 +367,8 @@ class CardUpgradeTest {
 
         // Persistent bindings, ready bitmask, and vault integrity across swaps.
         CardBindings bindings = new CardBindings();
-        assertTrue(bindings.bind(BlockPos.ORIGIN, 2, maidA, keeper));
-        assertTrue(bindings.bind(BlockPos.ORIGIN, 3, maidB, keeper));
+        assertTrue(bindings.bind(BlockPos.ZERO, 2, maidA, keeper));
+        assertTrue(bindings.bind(BlockPos.ZERO, 3, maidB, keeper));
         CardVault vault = new CardVault();
         assertTrue(vault.deposit(host, 8, 6));
         assertTrue(vault.deposit(guest, 8, 6));
@@ -377,7 +377,7 @@ class CardUpgradeTest {
         CardSeats.swap(owners, 0, 2);
         CardSeats.swap(maids, 0, 2);
         ready = CardSeats.swapBits(ready, 0, 2);
-        bindings.swapSeats(BlockPos.ORIGIN, 0, 2);
+        bindings.swapSeats(BlockPos.ZERO, 0, 2);
 
         assertEquals(maidA, maids[0]);
         assertEquals(host, owners[2]);
@@ -387,9 +387,9 @@ class CardUpgradeTest {
         assertEquals(8, vault.amount(host));
         assertEquals(8, vault.amount(guest));
 
-        CardBindings reloaded = CardBindings.read(bindings.writeNbt(new NbtCompound(), null), null);
+        CardBindings reloaded = CardBindings.read(bindings.save());
         UUID[] mirror = new UUID[8];
-        reloaded.refresh(BlockPos.ORIGIN, mirror, 6);
+        reloaded.refresh(BlockPos.ZERO, mirror, 6);
         assertEquals(maidA, mirror[0]);
         assertEquals(maidB, mirror[3]);
         assertNull(mirror[2]);
@@ -474,11 +474,11 @@ class CardUpgradeTest {
 
         // Maid unbind removes maid from CardBindings persistently.
         CardBindings bindings = new CardBindings();
-        assertTrue(bindings.bind(BlockPos.ORIGIN, 2, maid, keeper));
-        bindings.remove(BlockPos.ORIGIN, maid);
-        CardBindings reloadedBindings = CardBindings.read(bindings.writeNbt(new NbtCompound(), null), null);
+        assertTrue(bindings.bind(BlockPos.ZERO, 2, maid, keeper));
+        bindings.remove(BlockPos.ZERO, maid);
+        CardBindings reloadedBindings = CardBindings.read(bindings.save());
         UUID[] mirrorAfter = new UUID[8];
-        reloadedBindings.refresh(BlockPos.ORIGIN, mirrorAfter, 4);
+        reloadedBindings.refresh(BlockPos.ZERO, mirrorAfter, 4);
         assertNull(mirrorAfter[2]);
     }
 }

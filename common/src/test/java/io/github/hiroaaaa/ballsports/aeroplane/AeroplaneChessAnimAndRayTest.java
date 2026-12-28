@@ -30,13 +30,30 @@ class AeroplaneChessAnimAndRayTest {
         assertEquals(3,pick(a.planes,15,p,new double[]{-.5,-1,0}));
     }
 
+    @Test void seatedPlayersCanAimAtBothHangarRows() {
+        AirGame a=new AirGame();
+        for (int side : new int[]{-1,1}) for (int id=0;id<16;id++) {
+            double[] center=slot(a.planes,id);
+            double[] eye={0,TOP+.57,side*1.62};
+            double[] aim={center[0],center[1]+.016-eye[1],center[2]-eye[2]};
+            assertEquals(id,pick(a.planes,65535,eye,aim));
+            assertNotEquals(id,pick(a.planes,65535^(1<<id),eye,aim));
+        }
+    }
+
     @Test void resetCamera() {
         View v=new View();
         TableTopDownMath.ZoomState zoom=new TableTopDownMath.ZoomState();
         v.cycle(); v.step(.5);
         assertTrue(v.raised>.95 && v.vertical==0);
+        v.scroll(9); v.step(1);
+        assertTrue(v.zoom>3);
+        v.rotate(0); v.step(1);
+        assertEquals(1,v.zoom,.001);
+        v.scroll(6); v.step(1);
         v.cycle(); v.step(.5);
         assertTrue(v.vertical>.95);
+        assertEquals(1,v.zoom,.01);
         zoom.adjustByScroll(1); zoom.step(.1);
         assertTrue(zoom.isZoomed());
         v.reset(); zoom.reset();

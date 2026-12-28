@@ -1,17 +1,21 @@
 package io.github.hiroaaaa.ballsports.whacamole.item;
 
-import net.minecraft.block.BlockState;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.tooltip.TooltipType;
-import net.minecraft.text.Text;
-import net.minecraft.util.ActionResult;
-import net.minecraft.util.Formatting;
-import net.minecraft.util.Hand;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.World;
+import io.github.hiroaaaa.ballsports.whacamole.WhacAMoleMachineBlockEntity;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.item.component.TooltipDisplay;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.ChatFormatting;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.Level;
 
 import java.util.List;
 
@@ -22,7 +26,7 @@ import java.util.List;
 public class ToyHammerItem extends Item {
     private final boolean golden;
 
-    public ToyHammerItem(boolean golden, Settings settings) {
+    public ToyHammerItem(boolean golden, Properties settings) {
         super(settings);
         this.golden = golden;
     }
@@ -42,25 +46,32 @@ public class ToyHammerItem extends Item {
     }
 
     @Override
-    public boolean canMine(BlockState state, World world, BlockPos pos, PlayerEntity miner) {
+    public boolean canDestroyBlock(ItemStack stack, BlockState state, Level world, BlockPos pos, LivingEntity miner) {
         return false;
     }
 
+    // Sneaking with an item bypasses the block interaction in vanilla.
     @Override
-    public boolean postHit(ItemStack stack, LivingEntity target, LivingEntity attacker) {
-        return false;
+    public InteractionResult useOn(UseOnContext context) {
+        Player player = context.getPlayer();
+        if (player == null || !player.isSecondaryUseActive()) return InteractionResult.PASS;
+        net.minecraft.world.level.block.entity.BlockEntity block =
+                context.getLevel().getBlockEntity(context.getClickedPos());
+        if (!(block instanceof WhacAMoleMachineBlockEntity)) return InteractionResult.PASS;
+        if (player instanceof ServerPlayer) ((WhacAMoleMachineBlockEntity) block).cycleMode((ServerPlayer) player);
+        return InteractionResult.SUCCESS;
     }
 
     @Override
-    public ActionResult useOnEntity(ItemStack stack, PlayerEntity user, LivingEntity entity, Hand hand) {
-        return ActionResult.PASS;
+    public InteractionResult interactLivingEntity(ItemStack stack, Player user, LivingEntity entity, InteractionHand hand) {
+        return InteractionResult.PASS;
     }
 
     @Override
-    public void appendTooltip(ItemStack stack, TooltipContext context, List<Text> tooltip, TooltipType type) {
-        tooltip.add(Text.translatable(golden ? "item.ballsports.toy_hammer_gold.tip1" : "item.ballsports.toy_hammer_red.tip1")
-                .formatted(golden ? Formatting.GOLD : Formatting.RED));
-        tooltip.add(Text.translatable("item.ballsports.toy_hammer.tip_zero_dmg").formatted(Formatting.GRAY));
-        tooltip.add(Text.translatable("item.ballsports.toy_hammer.tip_controls").formatted(Formatting.AQUA));
+    public void appendHoverText(ItemStack stack, TooltipContext context, TooltipDisplay display, java.util.function.Consumer<Component> tooltip, TooltipFlag type) {
+        tooltip.accept(Component.translatable(golden ? "item.ballsports.toy_hammer_gold.tip1" : "item.ballsports.toy_hammer_red.tip1")
+                .withStyle(golden ? ChatFormatting.GOLD : ChatFormatting.RED));
+        tooltip.accept(Component.translatable("item.ballsports.toy_hammer.tip_zero_dmg").withStyle(ChatFormatting.GRAY));
+        tooltip.accept(Component.translatable("item.ballsports.toy_hammer.tip_controls").withStyle(ChatFormatting.AQUA));
     }
 }

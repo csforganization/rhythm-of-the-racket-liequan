@@ -1,17 +1,21 @@
 package io.github.hiroaaaa.ballsports.card;
 
+import io.github.hiroaaaa.ballsports.BallSportsMod;
+import net.minecraft.world.level.saveddata.SavedDataType;
+import net.minecraft.core.UUIDUtil;
 import java.util.*;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.nbt.NbtList;
-import net.minecraft.nbt.NbtElement;
-import net.minecraft.registry.RegistryWrapper;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.PersistentState;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.saveddata.SavedData;
 
 /** Dimension-owned seat records outlive the table chunk, maid brain and individual rounds. */
-public final class CardBindings extends PersistentState {
-    private static final Type<CardBindings> TYPE=new Type<>(CardBindings::new,CardBindings::read,null);
+public final class CardBindings extends SavedData {
+    private static final SavedDataType<CardBindings> TYPE = new SavedDataType<>(
+            BallSportsMod.id("card_seats"), CardBindings::new,
+            CompoundTag.CODEC.xmap(CardBindings::read, CardBindings::save), null);
     private final Map<BlockPos,UUID[]> tables=new HashMap<>();
     private final Map<UUID,BlockPos> index=new HashMap<>();
     private final Map<UUID,UUID> keepers=new HashMap<>();
@@ -29,28 +33,28 @@ public final class CardBindings extends PersistentState {
         int paid=Math.min(wanted,64-(int)window[1]);
         window[1]+=paid;
         window[2]=now+1200;
-        markDirty();
+        setDirty();
         return paid;
     }
 
     void interrupt(UUID id,long now) {
         long[] window=limits.computeIfAbsent(id,k->new long[]{now,0,0});
         window[2]=Math.max(window[2],now+1200);
-        markDirty();
+        setDirty();
     }
 
-    static CardBindings get(ServerWorld world) {
-        return world.getPersistentStateManager().getOrCreate(TYPE,"ballsports_card_seats");
+    static CardBindings get(ServerLevel world) {
+        return world.getDataStorage().computeIfAbsent(TYPE);
     }
 
-    public static CardTableBlockEntity find(ServerWorld world,UUID id) {
+    public static CardTableBlockEntity find(ServerLevel world,UUID id) {
         BlockPos pos=get(world).index.get(id);
-        if (pos==null || !world.isChunkLoaded(pos)) return null;
+        if (pos==null || !world.hasChunkAt(pos)) return null;
         Object table=world.getBlockEntity(pos);
         return table instanceof CardTableBlockEntity?(CardTableBlockEntity)table:null;
     }
 
-    public static void died(ServerWorld world,UUID id) {
+    public static void died(ServerLevel world,UUID id) {
         CardBindings state=get(world);
         BlockPos pos=state.index.get(id);
         if (pos!=null) state.remove(pos,id);
@@ -66,7 +70,7 @@ public final class CardBindings extends PersistentState {
         }
         Arrays.fill(owners,next,owners.length,null);
         if (seated!=null) Arrays.fill(seated,next,seated.length,null);
-        markDirty();
+        setDirty();
     }
 
     boolean mayRelease(UUID id,UUID player) { return player.equals(keepers.get(id)); }
@@ -80,7 +84,7 @@ public final class CardBindings extends PersistentState {
         seats[seat]=id;
         index.put(id,pos);
         keepers.put(id,keeper);
-        markDirty();
+        setDirty();
         return true;
     }
 
@@ -91,7 +95,7 @@ public final class CardBindings extends PersistentState {
             if (Arrays.stream(seats).allMatch(Objects::isNull)) tables.remove(pos);
         }
         if (index.remove(id,pos)) keepers.remove(id);
-        markDirty();
+        setDirty();
     }
 
     void swapSeats(BlockPos pos,int a,int b) {
@@ -101,7 +105,7 @@ public final class CardBindings extends PersistentState {
         UUID tmp=seats[a];
         seats[a]=seats[b];
         seats[b]=tmp;
-        markDirty();
+        setDirty();
     }
 
     boolean refresh(BlockPos pos,UUID[] mirror,int count) {
@@ -119,42 +123,43 @@ public final class CardBindings extends PersistentState {
         return changed;
     }
 
-    static CardBindings read(NbtCompound tag,RegistryWrapper.WrapperLookup lookup) {
+    static CardBindings read(CompoundTag tag) {
         CardBindings state=new CardBindings();
-        NbtList list=tag.getList("seats",NbtElement.COMPOUND_TYPE);
+        ListTag list=tag.getListOrEmpty("seats");
         for (int i=0;i<list.size();i++) {
-            NbtCompound e=list.getCompound(i);
-            int seat=e.getInt("seat");
-            if (seat>=0 && seat<8 && e.containsUuid("maid") && e.containsUuid("keeper"))
-                state.bind(BlockPos.fromLong(e.getLong("table")),seat,e.getUuid("maid"),e.getUuid("keeper"));
+            CompoundTag e=list.getCompoundOrEmpty(i);
+            int seat=e.getIntOr("seat", 0);
+            if (seat>=0 && seat<8 && e.read("maid", UUIDUtil.CODEC).isPresent() && e.read("keeper", UUIDUtil.CODEC).isPresent())
+                state.bind(BlockPos.of(e.getLongOr("table", 0L)),seat,e.read("maid", UUIDUtil.CODEC).orElse(null),e.read("keeper", UUIDUtil.CODEC).orElse(null));
         }
-        NbtList limits=tag.getList("limits",NbtElement.COMPOUND_TYPE);
+        ListTag limits=tag.getListOrEmpty("limits");
         for (int i=0;i<limits.size();i++) {
-            NbtCompound entry=limits.getCompound(i);
-            long[] data=entry.getLongArray("window");
-            if (entry.containsUuid("player") && data.length==3 && data[1]>=0 && data[1]<=64)
-                state.limits.put(entry.getUuid("player"),data);
+            CompoundTag entry=limits.getCompoundOrEmpty(i);
+            long[] data=entry.getLongArray("window").orElseGet(() -> new long[0]);
+            if (entry.read("player", UUIDUtil.CODEC).isPresent() && data.length==3 && data[1]>=0 && data[1]<=64)
+                state.limits.put(entry.read("player", UUIDUtil.CODEC).orElse(null),data);
         }
         return state;
     }
 
-    @Override public NbtCompound writeNbt(NbtCompound tag,RegistryWrapper.WrapperLookup lookup) {
-        NbtList list=new NbtList();
+    CompoundTag save() {
+        CompoundTag tag = new CompoundTag();
+        ListTag list=new ListTag();
         tables.forEach((pos,seats)->{
             for (int i=0;i<8;i++) if (seats[i]!=null) {
-                NbtCompound entry=new NbtCompound();
+                CompoundTag entry=new CompoundTag();
                 entry.putLong("table",pos.asLong());
                 entry.putInt("seat",i);
-                entry.putUuid("maid",seats[i]);
-                entry.putUuid("keeper",keepers.get(seats[i]));
+                entry.store("maid", UUIDUtil.CODEC, seats[i]);
+                entry.store("keeper", UUIDUtil.CODEC, keepers.get(seats[i]));
                 list.add(entry);
             }
         });
         tag.put("seats",list);
-        NbtList windows=new NbtList();
+        ListTag windows=new ListTag();
         limits.forEach((id,data)->{
-            NbtCompound entry=new NbtCompound();
-            entry.putUuid("player",id);
+            CompoundTag entry=new CompoundTag();
+            entry.store("player", UUIDUtil.CODEC, id);
             entry.putLongArray("window",data);
             windows.add(entry);
         });

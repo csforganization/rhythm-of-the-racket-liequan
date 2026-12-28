@@ -23,8 +23,8 @@ class BadmintonNetCrossingTest {
     @Test void serveAndRallyUseTheSameNetGate() {
         for (boolean x : new boolean[]{false, true}) for (int h : new int[]{-1, 1}) {
             BadmintonCourtGeometry.CourtSpec court = new BadmintonCourtGeometry.CourtSpec(
-                    null, net.minecraft.util.math.Vec3d.ZERO, x);
-            net.minecraft.util.math.Vec3d drop = court.uAxis().multiply(-6 * h);
+                    null, net.minecraft.world.phys.Vec3.ZERO, x);
+            net.minecraft.world.phys.Vec3 drop = court.uAxis().scale(-6 * h);
             for (boolean doubles : new boolean[]{false, true}) {
                 boolean serve = BadmintonCourtGeometry.judgeServeLanding(court, drop, h, true, doubles, 0).inBounds;
                 boolean rally = court.isInBounds(drop, doubles, 0) && court.sideSignOf(drop) == -h;

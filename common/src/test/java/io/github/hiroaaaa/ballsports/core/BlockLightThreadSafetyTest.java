@@ -25,23 +25,20 @@ import io.github.hiroaaaa.ballsports.core.registry.CourtFinish;
 import io.github.hiroaaaa.ballsports.sport.badminton.block.BadmintonCourtBlock;
 import io.github.hiroaaaa.ballsports.sport.badminton.block.BadmintonCoreBlock;
 import io.github.hiroaaaa.ballsports.sport.badminton.item.BadmintonHallBuilderItem;
-import net.minecraft.block.MapColor;
-import net.minecraft.sound.BlockSoundGroup;
-import java.lang.reflect.Field;
+import net.minecraft.world.level.material.MapColor;
+import net.minecraft.world.level.block.SoundType;
 import java.util.Arrays;
 import java.util.List;
-import net.minecraft.Bootstrap;
-import net.minecraft.SharedConstants;
-import net.minecraft.block.AbstractBlock;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.ShapeContext;
-import net.minecraft.block.entity.BlockEntity;
-import net.minecraft.fluid.FluidState;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.world.BlockView;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.level.BlockGetter;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -56,22 +53,11 @@ import org.junit.jupiter.api.Test;
 class BlockLightThreadSafetyTest {
 
     private static final BlockPos ORIGIN = new BlockPos(8, 64, 8);
-    private static final ShapeContext CONTEXT;
+    private static final CollisionContext CONTEXT;
 
     static {
-        // Block states and ShapeContext pull in vanilla registry-backed statics. The full
-        // Bootstrap.initialize() cannot run on the yarn-remapped common test classpath (vanilla
-        // MobEntity fails verification after the package split), so only the bootstrap flag is
-        // raised and the handful of registries these queries touch initialise on demand.
-        try {
-            SharedConstants.createGameVersion();
-            Field initialized = Bootstrap.class.getDeclaredField("initialized");
-            initialized.setAccessible(true);
-            initialized.setBoolean(null, true);
-        } catch (ReflectiveOperationException failure) {
-            throw new ExceptionInInitializerError(failure);
-        }
-        CONTEXT = ShapeContext.absent();
+        TestRegistries.prepare();
+        CONTEXT = CollisionContext.empty();
     }
 
     @Test
@@ -100,7 +86,7 @@ class BlockLightThreadSafetyTest {
 
         int probed = 0;
         for (Block block : blocks) {
-            for (BlockState state : block.getStateManager().getStates()) {
+            for (BlockState state : block.getStateDefinition().getPossibleStates()) {
                 probe(state);
                 probed++;
             }
@@ -111,12 +97,12 @@ class BlockLightThreadSafetyTest {
     @Test
     void tabletopNeverReadsEvenItsOwnPosition() {
         int count=0;
-        BlockView poison=poisonedWorld(null);
+        BlockGetter poison=poisonedWorld(null);
         for (Block block:Arrays.asList(new CardTableBlock(settings()),new CardTablePartBlock(settings()))) {
-            for (BlockState state:block.getStateManager().getStates()) {
+            for (BlockState state:block.getStateDefinition().getPossibleStates()) {
                 probe(state,poison);
                 VoxelShape fixed=state.getCollisionShape(poison,ORIGIN,CONTEXT);
-                org.junit.jupiter.api.Assertions.assertSame(fixed,state.getCollisionShape(poison,ORIGIN.up(),CONTEXT));
+                org.junit.jupiter.api.Assertions.assertSame(fixed,state.getCollisionShape(poison,ORIGIN.above(),CONTEXT));
                 count++;
             }
         }
@@ -125,30 +111,30 @@ class BlockLightThreadSafetyTest {
 
     @Test
     void volleyballFloorNetAndPostNeverReadEvenTheirOwnPosition() {
-        Block floor = new VolleySurface(VolleySurface.floorSettings().dynamicBounds());
+        Block floor = new VolleySurface(VolleySurface.floorSettings(settings()).dynamicShape());
         Block net = new VolleySurface.Net(settings());
         Block post = new VolleySurface.Post(settings());
         int probed = 0;
-        for (Block block : Arrays.asList(floor, net, post, new VolleySurface.Sand(VolleySurface.Sand.sandSettings().dynamicBounds()),
-                new VolleySurface(VolleySurface.baseSettings().dynamicBounds()))) {
-            for (BlockState state : block.getStateManager().getStates()) {
+        for (Block block : Arrays.asList(floor, net, post, new VolleySurface.Sand(VolleySurface.Sand.sandSettings(settings()).dynamicShape()),
+                new VolleySurface(VolleySurface.baseSettings(settings()).dynamicShape()))) {
+            for (BlockState state : block.getStateDefinition().getPossibleStates()) {
                 probe(state, poisonedWorld(null));
                 probed++;
             }
         }
         assertEquals(180, probed);
-        for (BlockState state : floor.getStateManager().getStates()) {
-            int part = state.get(VolleySurface.PART);
-            assertEquals(part == 7 || part >= 12 && part <= 15 ? 6 : 8, state.getLuminance());
+        for (BlockState state : floor.getStateDefinition().getPossibleStates()) {
+            int part = state.getValue(VolleySurface.PART);
+            assertEquals(part == 7 || part >= 12 && part <= 15 ? 6 : 8, state.getLightEmission());
         }
-        BlockState wood = new Block(CourtFinish.volleyWood().dynamicBounds()).getDefaultState();
+        BlockState wood = new Block(CourtFinish.volleyWood(settings()).dynamicShape()).defaultBlockState();
         probe(wood, poisonedWorld(null));
-        assertEquals(6,wood.getLuminance());
-        for (BlockState state : net.getStateManager().getStates()) {
+        assertEquals(6,wood.getLightEmission());
+        for (BlockState state : net.getStateDefinition().getPossibleStates()) {
             VoxelShape shape = state.getCollisionShape(poisonedWorld(null), ORIGIN);
-            boolean upper = VolleySurface.Net.upper(state.get(VolleySurface.PART));
-            assertEquals(upper ? 0 : .4, shape.getMin(Direction.Axis.Y), 1e-8);
-            assertEquals(upper ? .4 : 1, shape.getMax(Direction.Axis.Y), 1e-8);
+            boolean upper = VolleySurface.Net.upper(state.getValue(VolleySurface.PART));
+            assertEquals(upper ? 0 : .4, shape.min(Direction.Axis.Y), 1e-8);
+            assertEquals(upper ? .4 : 1, shape.max(Direction.Axis.Y), 1e-8);
         }
     }
 
@@ -156,18 +142,18 @@ class BlockLightThreadSafetyTest {
     void litFloorStatesAreIndependentOfWorld() {
         int count = 0;
         for (Block block : Arrays.asList(
-                new BadmintonCourtBlock(CourtFinish.floor(MapColor.GREEN, BlockSoundGroup.WOOL).dynamicBounds()),
-                new BadmintonCoreBlock(CourtFinish.floor(MapColor.GREEN, BlockSoundGroup.WOOL).dynamicBounds()),
-                new Block(CourtFinish.floor(MapColor.ORANGE, BlockSoundGroup.WOOD).dynamicBounds()),
-                new Block(CourtFinish.floor(MapColor.CYAN, BlockSoundGroup.WOOL).dynamicBounds()),
-                new Block(CourtFinish.floor(MapColor.BLUE, BlockSoundGroup.WOOL).dynamicBounds()),
-                new Block(CourtFinish.floor(MapColor.WHITE, BlockSoundGroup.WOOL).dynamicBounds()),
-                new Block(CourtFinish.floor(MapColor.GREEN, BlockSoundGroup.WOOL).dynamicBounds()),
-                new Block(CourtFinish.floor(MapColor.ORANGE, BlockSoundGroup.WOOL).dynamicBounds()),
-                new Block(CourtFinish.floor(MapColor.RED, BlockSoundGroup.WOOL).dynamicBounds()))) {
-            for (BlockState state : block.getStateManager().getStates()) {
+                new BadmintonCourtBlock(CourtFinish.floor(settings(), MapColor.COLOR_GREEN, SoundType.WOOL).dynamicShape()),
+                new BadmintonCoreBlock(CourtFinish.floor(settings(), MapColor.COLOR_GREEN, SoundType.WOOL).dynamicShape()),
+                new Block(CourtFinish.floor(settings(), MapColor.COLOR_ORANGE, SoundType.WOOD).dynamicShape()),
+                new Block(CourtFinish.floor(settings(), MapColor.COLOR_CYAN, SoundType.WOOL).dynamicShape()),
+                new Block(CourtFinish.floor(settings(), MapColor.COLOR_BLUE, SoundType.WOOL).dynamicShape()),
+                new Block(CourtFinish.floor(settings(), MapColor.SNOW, SoundType.WOOL).dynamicShape()),
+                new Block(CourtFinish.floor(settings(), MapColor.COLOR_GREEN, SoundType.WOOL).dynamicShape()),
+                new Block(CourtFinish.floor(settings(), MapColor.COLOR_ORANGE, SoundType.WOOL).dynamicShape()),
+                new Block(CourtFinish.floor(settings(), MapColor.COLOR_RED, SoundType.WOOL).dynamicShape()))) {
+            for (BlockState state : block.getStateDefinition().getPossibleStates()) {
                 probe(state, poisonedWorld(null));
-                assertEquals(15,state.getLuminance());
+                assertEquals(15,state.getLightEmission());
                 count++;
             }
         }
@@ -191,27 +177,27 @@ class BlockLightThreadSafetyTest {
         BilliardsTablePartBlock poolPart = new BilliardsTablePartBlock(settings());
         SnookerTableBlock snooker = new SnookerTableBlock(settings());
         SnookerTablePartBlock snookerPart = new SnookerTablePartBlock(settings());
-        for (Direction facing : Direction.Type.HORIZONTAL) {
-            BlockState poolCenter = pool.getDefaultState().with(BilliardsTableBlock.FACING, facing);
-            BlockState poolSlot = poolPart.getDefaultState().with(BilliardsTablePartBlock.FACING, facing);
+        for (Direction facing : Direction.Plane.HORIZONTAL) {
+            BlockState poolCenter = pool.defaultBlockState().setValue(BilliardsTableBlock.FACING, facing);
+            BlockState poolSlot = poolPart.defaultBlockState().setValue(BilliardsTablePartBlock.FACING, facing);
             assertEquals(shapeOf(poolCenter).isEmpty(), shapeOf(poolSlot).isEmpty());
-            assertEquals(shapeOf(poolCenter).getBoundingBox(), shapeOf(poolSlot).getBoundingBox());
+            assertEquals(shapeOf(poolCenter).bounds(), shapeOf(poolSlot).bounds());
 
-            BlockState snookerCenter = snooker.getDefaultState().with(BilliardsTableBlock.FACING, facing);
-            BlockState snookerSlot = snookerPart.getDefaultState().with(SnookerTablePartBlock.FACING, facing);
+            BlockState snookerCenter = snooker.defaultBlockState().setValue(BilliardsTableBlock.FACING, facing);
+            BlockState snookerSlot = snookerPart.defaultBlockState().setValue(SnookerTablePartBlock.FACING, facing);
             assertEquals(shapeOf(snookerCenter).isEmpty(), shapeOf(snookerSlot).isEmpty());
-            assertEquals(shapeOf(snookerCenter).getBoundingBox(), shapeOf(snookerSlot).getBoundingBox());
+            assertEquals(shapeOf(snookerCenter).bounds(), shapeOf(snookerSlot).bounds());
         }
     }
 
     @Test
     void unloadedBoundaryNeverFetchesState() {
         BlockPos edge = new BlockPos(15, 64, 15);
-        BlockState own = new BilliardsTablePartBlock(settings()).getDefaultState();
-        net.minecraft.world.WorldView world = (net.minecraft.world.WorldView) java.lang.reflect.Proxy.newProxyInstance(
-                getClass().getClassLoader(), new Class<?>[]{net.minecraft.world.WorldView.class},
+        BlockState own = new BilliardsTablePartBlock(settings()).defaultBlockState();
+        net.minecraft.world.level.LevelReader world = (net.minecraft.world.level.LevelReader) java.lang.reflect.Proxy.newProxyInstance(
+                getClass().getClassLoader(), new Class<?>[]{net.minecraft.world.level.LevelReader.class},
                 (proxy, method, args) -> {
-                    if ("isChunkLoaded".equals(method.getName())) return edge.equals(args[0]);
+                    if ("hasChunkAt".equals(method.getName())) return edge.equals(args[0]);
                     if ("getBlockState".equals(method.getName()) && edge.equals(args[0])) return own;
                     throw new AssertionError(method.getName());
                 });
@@ -221,37 +207,40 @@ class BlockLightThreadSafetyTest {
     }
 
     private static VoxelShape shapeOf(BlockState state) {
-        return state.getOutlineShape(poisonedWorld(state), ORIGIN, CONTEXT);
+        return state.getShape(poisonedWorld(state), ORIGIN, CONTEXT);
     }
 
-    private static AbstractBlock.Settings settings() {
-        return AbstractBlock.Settings.create().dynamicBounds().nonOpaque();
+    private static BlockBehaviour.Properties settings() {
+        return BlockBehaviour.Properties.of().setId(net.minecraft.resources.ResourceKey.create(
+                net.minecraft.core.registries.Registries.BLOCK, net.minecraft.resources.Identifier.parse("ballsports:probe")))
+                .dynamicShape().noOcclusion();
     }
 
     private static void probe(BlockState state) {
         probe(state, poisonedWorld(null));
     }
 
-    private static void probe(BlockState state, BlockView view) {
+    private static void probe(BlockState state, BlockGetter view) {
         try {
-            state.getOutlineShape(view, ORIGIN, CONTEXT);
+            state.initCache();
+            state.getShape(view, ORIGIN, CONTEXT);
             state.getCollisionShape(view, ORIGIN, CONTEXT);
             state.getCollisionShape(view, ORIGIN);
-            state.getCameraCollisionShape(view, ORIGIN, CONTEXT);
-            state.getRaycastShape(view, ORIGIN);
-            state.emitsRedstonePower();
-            state.getCullingShape(view, ORIGIN);
+            state.getVisualShape(view, ORIGIN, CONTEXT);
+            state.getInteractionShape(view, ORIGIN);
+            state.isSignalSource();
+            state.getOcclusionShape();
             for (Direction side : Direction.values()) {
-                state.getCullingFace(view, ORIGIN, side);
-                state.isSideInvisible(state, side);
+                state.getFaceOcclusionShape(side);
+                state.skipRendering(state, side);
             }
-            state.getOpacity(view, ORIGIN);
-            state.isOpaqueFullCube(view, ORIGIN);
-            state.isTransparent(view, ORIGIN);
-            state.getAmbientOcclusionLightLevel(view, ORIGIN);
-            state.getLuminance();
-            state.hasSidedTransparency();
-            state.isOpaque();
+            state.getLightDampening();
+            state.isSolidRender();
+            state.propagatesSkylightDown();
+            state.getShadeBrightness(view, ORIGIN);
+            state.getLightEmission();
+            state.useShapeForLightOcclusion();
+            state.canOcclude();
         } catch (AssertionError failure) {
             throw new AssertionError("shape/light query read the world for " + state, failure);
         }
@@ -261,8 +250,8 @@ class BlockLightThreadSafetyTest {
      * Answers only the queried position; every other block or block-entity request is a
      * main-thread dependency and fails immediately.
      */
-    private static BlockView poisonedWorld(final BlockState originState) {
-        return new BlockView() {
+    private static BlockGetter poisonedWorld(final BlockState originState) {
+        return new BlockGetter() {
             @Override
             public BlockEntity getBlockEntity(BlockPos pos) {
                 return fail("getBlockEntity", pos);
@@ -282,12 +271,7 @@ class BlockLightThreadSafetyTest {
             }
 
             @Override
-            public int getMaxLightLevel() {
-                return 15;
-            }
-
-            @Override
-            public int getLuminance(BlockPos pos) {
+            public int getLightEmission(BlockPos pos) {
                 return fail("getLuminance", pos);
             }
 
@@ -297,7 +281,7 @@ class BlockLightThreadSafetyTest {
             }
 
             @Override
-            public int getBottomY() {
+            public int getMinY() {
                 return -64;
             }
 

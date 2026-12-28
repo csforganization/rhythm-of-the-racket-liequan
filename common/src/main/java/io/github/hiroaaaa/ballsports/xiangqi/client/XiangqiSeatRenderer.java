@@ -1,17 +1,17 @@
 package io.github.hiroaaaa.ballsports.xiangqi.client;
 
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiSeatEntity;
-import net.minecraft.client.render.Frustum;
-import net.minecraft.client.render.entity.EntityRenderer;
-import net.minecraft.client.render.entity.EntityRendererFactory;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.renderer.culling.Frustum;
+import net.minecraft.client.renderer.entity.EntityRenderer;
+import net.minecraft.client.renderer.entity.EntityRendererProvider;
+import net.minecraft.client.renderer.entity.state.EntityRenderState;
 
 /**
  * Empty renderer for invisible Xiangqi seat entities.
  */
-public class XiangqiSeatRenderer extends EntityRenderer<XiangqiSeatEntity> {
+public class XiangqiSeatRenderer extends EntityRenderer<XiangqiSeatEntity, EntityRenderState> {
 
-    public XiangqiSeatRenderer(EntityRendererFactory.Context context) {
+    public XiangqiSeatRenderer(EntityRendererProvider.Context context) {
         super(context);
     }
 
@@ -21,7 +21,7 @@ public class XiangqiSeatRenderer extends EntityRenderer<XiangqiSeatEntity> {
     }
 
     @Override
-    public Identifier getTexture(XiangqiSeatEntity entity) {
-        return null;
+    public EntityRenderState createRenderState() {
+        return new EntityRenderState();
     }
 }

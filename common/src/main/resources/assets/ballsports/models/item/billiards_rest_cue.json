@@ -1,15 +1,10 @@
 {
-	"parent": "minecraft:block/block",
+	"parent": "minecraft:item/handheld",
 	"gui_light": "front",
-	"loader": "neoforge:obj",
-	"model": "ballsports:models/item/billiards_rest_cue.obj",
-	"automatic_culling": false,
-	"emissive_ambient": false,
 	"textures": {
-		"cue": "ballsports:item/billiards_cue_materials",
-		"particle": "ballsports:item/billiards_rest_cue"
+		"particle": "ballsports:item/billiards_cue_materials",
+		"layer0": "ballsports:item/billiards_rest_cue"
 	},
-	"mtl_override": "ballsports:models/item/billiards_cue.mtl",
 	"display": {
 		"thirdperson_righthand": {
 			"rotation": [12, 0, 0],

@@ -4,8 +4,8 @@ import io.github.hiroaaaa.ballsports.compat.maid.core.MaidTacticalMemory;
 import io.github.hiroaaaa.ballsports.compat.maid.core.MaidTacticsSupport;
 import io.github.hiroaaaa.ballsports.compat.maid.core.OppSnapshot;
 import io.github.hiroaaaa.ballsports.sport.pingpong.physics.TableGeometry;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.random.Random;
+import net.minecraft.util.Mth;
+import net.minecraft.util.RandomSource;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -20,18 +20,18 @@ public final class PingPongGodlikeTactics {
 
 	public static double[] choosePingPongAttack(TableGeometry.TableSpec table, List<OppSnapshot> opps,
 												boolean pushStroke, boolean allowSmash,
-												double lastTargetU, double lastTargetW, Random rng) {
+												double lastTargetU, double lastTargetW, RandomSource rng) {
 		return choosePingPongAttack(table, opps, pushStroke, allowSmash, lastTargetU, lastTargetW, null, rng);
 	}
 
 	public static double[] choosePingPongAttack(TableGeometry.TableSpec table, List<OppSnapshot> opps,
 												boolean pushStroke, boolean allowSmash,
 												double lastTargetU, double lastTargetW,
-												MaidTacticalMemory memory, Random rng) {
+												MaidTacticalMemory memory, RandomSource rng) {
 		double minU = table.isGiant ? Math.max(4.0, table.halfAlong * 0.26) : 0.46;
 		double maxU = table.isGiant ? (table.halfAlong - 0.90) : (table.halfAlong - 0.20);
 		double maxW = table.isGiant ? (table.halfAcross - 0.80) : (table.halfAcross - 0.15);
-		double midU = MathHelper.lerp(0.66, minU, maxU);
+		double midU = Mth.lerp(0.66, minU, maxU);
 		double zoneRadius = table.isGiant ? 2.6 : 0.62;
 		double bodyDistThresh = table.isGiant ? 2.5 : 0.72;
 
@@ -55,7 +55,7 @@ public final class PingPongGodlikeTactics {
 		if (!opps.isEmpty()) {
 			OppSnapshot o = opps.get(0);
 			candidates.add(new double[]{maxU - (0.14 + rng.nextDouble() * 0.22) * scale,
-					MathHelper.clamp(o.w + (rng.nextBoolean() ? 0.12 : -0.12) * scale, -maxW, maxW), allowSmash ? 1 : 3});
+					Mth.clamp(o.w + (rng.nextBoolean() ? 0.12 : -0.12) * scale, -maxW, maxW), allowSmash ? 1 : 3});
 		}
 
 		int tempoMode = memory != null ? memory.tempoMode() : 0;

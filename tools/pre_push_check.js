@@ -169,7 +169,7 @@ try {
 
 const libsDir = path.join(REPO, 'build', 'libs');
 if (fs.existsSync(libsDir)) {
-  const releaseJars = fs.readdirSync(libsDir).filter((f) => /^Rhythm-of-the-Racket-.*\.jar$/.test(f));
+  const releaseJars = fs.readdirSync(libsDir).filter((f) => /^Rhythm-of-the-Racket-liequan-.*\.jar$/.test(f));
   if (releaseJars.length > 0) {
     console.log(`📦 检测到本地发布产物：${releaseJars.join(', ')}`);
   }

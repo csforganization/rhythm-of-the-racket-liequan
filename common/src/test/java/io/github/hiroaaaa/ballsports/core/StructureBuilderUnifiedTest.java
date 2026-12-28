@@ -1,9 +1,11 @@
 package io.github.hiroaaaa.ballsports.core;
 
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import io.github.hiroaaaa.ballsports.core.util.BuilderPreviewState;
 import io.github.hiroaaaa.ballsports.core.util.StructureBuilderHelper;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
@@ -42,10 +44,10 @@ class StructureBuilderUnifiedTest {
         assertFalse(StructureBuilderHelper.shouldConsumeItem(true));
 
         BlockPos base = new BlockPos(10, 64, 20);
-        for (Direction f : Direction.Type.HORIZONTAL) {
-            Direction r = f.rotateYClockwise();
+        for (Direction f : Direction.Plane.HORIZONTAL) {
+            Direction r = f.getClockWise();
             BlockPos p = StructureBuilderHelper.offset(base, f, r, 5, 3, 2);
-            assertEquals(base.offset(f, 5).offset(r, 3).up(2), p);
+            assertEquals(base.relative(f, 5).relative(r, 3).above(2), p);
         }
     }
 
@@ -60,16 +62,59 @@ class StructureBuilderUnifiedTest {
                 "src/main/java/io/github/hiroaaaa/ballsports/sport/badminton/item/BadmintonCourtItem.java",
                 "src/main/java/io/github/hiroaaaa/ballsports/sport/billiards/item/BilliardsHallBuilderItem.java",
                 "src/main/java/io/github/hiroaaaa/ballsports/sport/volleyball/VolleyBuilder.java",
-                "src/main/java/io/github/hiroaaaa/ballsports/sport/baseball/item/BaseballCageBuilderItem.java"
+                "src/main/java/io/github/hiroaaaa/ballsports/sport/baseball/item/BaseballCageBuilderItem.java",
+                "src/main/java/io/github/hiroaaaa/ballsports/whacamole/item/WhacAMoleStallBuilderItem.java"
         };
         for (String rel : builders) {
             String src = new String(Files.readAllBytes(Paths.get(rel)), StandardCharsets.UTF_8);
             assertTrue(src.contains("StructureBuilderHelper.handleUse("), rel + " must use StructureBuilderHelper.handleUse");
+            assertFalse(src.contains("LoadedBlocks.set(") || src.contains(".setBlockAndUpdate(")
+                    || src.contains(".setBlock("), rel + " must honor protected terrain for every placement");
             assertFalse(src.contains("challenge_complete"), rel + " must not use forbidden toast sound");
         }
         String xiangqiParlor = new String(Files.readAllBytes(Paths.get(
                 "src/main/java/io/github/hiroaaaa/ballsports/xiangqi/world/XiangqiParlorBuilderItem.java")), StandardCharsets.UTF_8);
         assertTrue(xiangqiParlor.contains("extends MahjongParlorBuilderItem"));
+    }
+
+    @Test
+    void guideAndTooltipsDescribePreviewBeforeOverwrite() throws Exception {
+        String[] builders = {"pingpong_hall_builder", "giant_pingpong_hall_builder", "badminton_hall_builder",
+                "volleyball_hall", "billiards_hall_builder", "baseball_cage", "whac_stall_builder",
+                "badminton_court", "volleyball_court", "beach_volleyball_court",
+                "card_parlor", "xiangqi_parlor", "mahjong_parlor_builder"};
+        String[] chapters = {"volley.b1", "beach.b1", "baseball.b3", "ch4.hall_note",
+                "ch_mahjong.b1", "cards.b4", "whac.b3"};
+        for (String lang : new String[]{"zh_cn", "en_us"}) {
+            String path = "src/main/resources/assets/ballsports/lang/" + lang + ".json";
+            JsonObject messages = JsonParser.parseString(new String(Files.readAllBytes(Paths.get(path)),
+                    StandardCharsets.UTF_8)).getAsJsonObject();
+            for (String id : builders) {
+                String tip = messages.get("item.ballsports." + id + ".tip1").getAsString();
+                assertTrue(tip.matches(".*[0-9]+×[0-9]+×[0-9]+.*"), id + " needs a full 3D footprint");
+                assertPreviewThenBuild(tip, lang);
+            }
+            for (String chapter : chapters) {
+                assertPreviewThenBuild(messages.get("guide.ballsports." + chapter).getAsString(), lang);
+            }
+        }
+    }
+
+    private static void assertPreviewThenBuild(String message, String lang) {
+        String normalized = message.toLowerCase(java.util.Locale.ROOT);
+        int preview = normalized.indexOf("zh_cn".equals(lang) ? "预览" : "preview");
+        int confirm = normalized.indexOf("zh_cn".equals(lang) ? "潜行右键" : "shift+right-click");
+        assertTrue(preview >= 0 && confirm > preview, message);
+    }
+
+    @Test
+    void protectedCoreIsRequiredButNearbyTerrainCanBeSkipped() {
+        StructureBuilderHelper.BlockAllowedPredicate skip = StructureBuilderHelper.allowSkipExceptCore(44, 1);
+        assertFalse(skip.isAllowed(null, null, null, 44, 0, 1));
+        assertTrue(skip.isAllowed(null, null, null, 43, 0, 1));
+        assertTrue(skip.isAllowed(null, null, null, 44, 1, 1));
+        assertTrue(skip.isAllowed(null, null, null, 44, 0, 0));
+        assertTrue(skip.isAllowed(null, null, null, 44, 0, 2));
     }
 
     @Test
@@ -103,8 +148,8 @@ class StructureBuilderUnifiedTest {
         BlockPos base = new BlockPos(10, 64, 20);
         StructureBuilderHelper.Spec spec = new StructureBuilderHelper.Spec(
                 1, 15, 7, -1, 7, 8, 2, 1, 20, 1.0, 1.0, 1.0, 0.7F, 1.0F, 0.7F, 1.0F);
-        for (Direction f : Direction.Type.HORIZONTAL) {
-            BuilderPreviewState.Bounds b = BuilderPreviewState.computeBounds(base, f, f.rotateYClockwise(), spec);
+        for (Direction f : Direction.Plane.HORIZONTAL) {
+            BuilderPreviewState.Bounds b = BuilderPreviewState.computeBounds(base, f, f.getClockWise(), spec);
             assertEquals(9, b.sizeY());
             assertEquals(63, b.minY);
             assertEquals(71, b.maxY);

@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.mahjong.network;
 
+import io.github.hiroaaaa.ballsports.core.match.ParticipantNames;
 import io.github.hiroaaaa.ballsports.mahjong.core.skill.*;
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.GamePhase;
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.GameResult;
@@ -11,8 +12,8 @@ import io.github.hiroaaaa.ballsports.mahjong.core.vfx.MahjongVfxCatalog;
 import io.github.hiroaaaa.ballsports.mahjong.core.wagering.MahjongWageringSession;
 import io.github.hiroaaaa.ballsports.mahjong.core.wagering.WageringItemEntry;
 import io.github.hiroaaaa.ballsports.mahjong.world.TableAnimState;
-import net.minecraft.network.PacketByteBuf;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.core.BlockPos;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -195,12 +196,12 @@ public final class S2CMahjongTableSyncPacket {
         return openScreen;
     }
 
-    public void write(PacketByteBuf buf) {
+    public void write(FriendlyByteBuf buf) {
         buf.writeBoolean(openScreen);
         buf.writeBlockPos(view.getTablePos());
-        buf.writeString(view.getRuleId(), 32);
+        buf.writeUtf(view.getRuleId(), 32);
         buf.writeVarInt(view.getHkMinFan());
-        buf.writeString(view.getAiDifficulty(), 32);
+        buf.writeUtf(view.getAiDifficulty(), 32);
         buf.writeVarInt(view.getDealerRuleOrdinal());
         buf.writeBoolean(view.isAllowTenpaiChange());
         buf.writeBoolean(view.isSichuanExchangeTiles());
@@ -242,7 +243,7 @@ public final class S2CMahjongTableSyncPacket {
         for (int s = 0; s < 4; s++) {
             buf.writeBoolean(view.isSeatOccupied(s));
             buf.writeBoolean(view.isSeatHuman(s));
-            buf.writeString(view.getSeatName(s) != null ? view.getSeatName(s) : "", 64);
+            buf.writeUtf(ParticipantNames.bounded(view.getSeatName(s)), 64);
             buf.writeInt(view.getScore(s));
             buf.writeBoolean(view.isRiichi(s));
             buf.writeBoolean(view.isTenpaiLocked(s));
@@ -301,10 +302,10 @@ public final class S2CMahjongTableSyncPacket {
         List<String> huYaku = view.getLegalHuYaku();
         buf.writeVarInt(huYaku.size());
         for (String yn : huYaku) {
-            buf.writeString(yn, 64);
+            buf.writeUtf(yn, 64);
         }
 
-        buf.writeString(view.getResultReason(), 128);
+        buf.writeUtf(view.getResultReason(), 128);
         List<GameResult.WinRecord> wins = view.getWinRecords();
         buf.writeVarInt(wins.size());
         for (GameResult.WinRecord w : wins) {
@@ -317,7 +318,7 @@ public final class S2CMahjongTableSyncPacket {
             buf.writeVarInt(w.getBasePoints());
             buf.writeVarInt(w.getYakuNames().size());
             for (String yn : w.getYakuNames()) {
-                buf.writeString(yn, 64);
+                buf.writeUtf(yn, 64);
             }
         }
         int[] deltas = view.getScoreDeltas();
@@ -327,7 +328,7 @@ public final class S2CMahjongTableSyncPacket {
         List<String> logs = view.getSettlementLogs();
         buf.writeVarInt(logs.size());
         for (String line : logs) {
-            buf.writeString(line, 128);
+            buf.writeUtf(line, 128);
         }
 
         List<MahjongVfxCatalog.VfxEvent> vfxEvents = view.getRecentVfxEvents();
@@ -351,7 +352,7 @@ public final class S2CMahjongTableSyncPacket {
         buf.writeVarInt(view.getWageringTargetHands());
         buf.writeBoolean(view.isWageringWindowActive());
         buf.writeVarInt(view.getWageringCountdownTicks());
-        buf.writeString(view.getWageringBenchmarkItemId(), 128);
+        buf.writeUtf(view.getWageringBenchmarkItemId(), 128);
         buf.writeVarInt(view.getWageringBenchmarkCount());
         for (int s = 0; s < 4; s++) {
             buf.writeVarInt(view.getWageringSeatRoleOrdinal(s));
@@ -360,16 +361,16 @@ public final class S2CMahjongTableSyncPacket {
         List<WageringItemEntry> wPot = view.getWageringPotSummary();
         buf.writeVarInt(wPot.size());
         for (WageringItemEntry entry : wPot) {
-            buf.writeString(entry.getItemId(), 128);
+            buf.writeUtf(entry.getItemId(), 128);
             buf.writeVarInt(entry.getCount());
         }
-        buf.writeString(view.getWageringStatusBanner(), 256);
+        buf.writeUtf(view.getWageringStatusBanner(), 256);
         buf.writeVarInt(view.getScoreMultiplierPercent());
         buf.writeBoolean(view.isMcrEightFanMinimum());
         List<WageringItemEntry> loanDebts = view.getViewerLoanDebts();
         buf.writeVarInt(loanDebts.size());
         for (WageringItemEntry debt : loanDebts) {
-            buf.writeString(debt.getItemId(), 128);
+            buf.writeUtf(debt.getItemId(), 128);
             buf.writeVarInt(debt.getCount());
         }
         buf.writeBoolean(view.isViewerAutoDiscard());
@@ -406,12 +407,12 @@ public final class S2CMahjongTableSyncPacket {
         }
     }
 
-    public static S2CMahjongTableSyncPacket read(PacketByteBuf buf) {
+    public static S2CMahjongTableSyncPacket read(FriendlyByteBuf buf) {
         boolean openScreen = buf.readBoolean();
         BlockPos tablePos = buf.readBlockPos();
-        String ruleId = buf.readString(32);
+        String ruleId = buf.readUtf(32);
         int hkMinFan = buf.readVarInt();
-        String aiDiff = buf.readString(32);
+        String aiDiff = buf.readUtf(32);
         int dealerRuleOrdinal = buf.readVarInt();
         boolean allowTenpaiChange = buf.readBoolean();
         boolean sichuanExchangeTiles = buf.readBoolean();
@@ -472,7 +473,7 @@ public final class S2CMahjongTableSyncPacket {
         for (int s = 0; s < 4; s++) {
             seatOccupied[s] = buf.readBoolean();
             seatIsHuman[s] = buf.readBoolean();
-            seatNames[s] = buf.readString(64);
+            seatNames[s] = ParticipantNames.display(buf.readUtf(64));
             scores[s] = buf.readInt();
             riichiFlags[s] = buf.readBoolean();
             tenpaiLockedFlags[s] = buf.readBoolean();
@@ -538,10 +539,10 @@ public final class S2CMahjongTableSyncPacket {
         int huYakuLen = buf.readVarInt();
         List<String> huYaku = new ArrayList<String>(huYakuLen);
         for (int i = 0; i < huYakuLen; i++) {
-            huYaku.add(buf.readString(64));
+            huYaku.add(buf.readUtf(64));
         }
 
-        String resReason = buf.readString(128);
+        String resReason = buf.readUtf(128);
         int winsLen = buf.readVarInt();
         List<GameResult.WinRecord> wins = new ArrayList<GameResult.WinRecord>(winsLen);
         for (int i = 0; i < winsLen; i++) {
@@ -555,7 +556,7 @@ public final class S2CMahjongTableSyncPacket {
             int yLen = buf.readVarInt();
             List<String> yNames = new ArrayList<String>(yLen);
             for (int k = 0; k < yLen; k++) {
-                yNames.add(buf.readString(64));
+                yNames.add(buf.readUtf(64));
             }
             wins.add(new GameResult.WinRecord(ws, ls, tsumo, wt, fan, fu, bp, yNames));
         }
@@ -566,7 +567,7 @@ public final class S2CMahjongTableSyncPacket {
         int logLen = buf.readVarInt();
         List<String> logs = new ArrayList<String>(logLen);
         for (int i = 0; i < logLen; i++) {
-            logs.add(buf.readString(128));
+            logs.add(buf.readUtf(128));
         }
 
         int vfxLen = buf.readVarInt();
@@ -592,7 +593,7 @@ public final class S2CMahjongTableSyncPacket {
         int wTargetHands = buf.readVarInt();
         boolean wWindowActive = buf.readBoolean();
         int wTicks = buf.readVarInt();
-        String wBenchId = buf.readString(128);
+        String wBenchId = buf.readUtf(128);
         int wBenchCnt = buf.readVarInt();
         int[] wRoles = new int[4];
         boolean[] wConfirmed = new boolean[4];
@@ -603,13 +604,13 @@ public final class S2CMahjongTableSyncPacket {
         int wPotLen = buf.readVarInt();
         List<WageringItemEntry> wPot = new ArrayList<WageringItemEntry>(wPotLen);
         for (int i = 0; i < wPotLen; i++) {
-            String itemId = buf.readString(128);
+            String itemId = buf.readUtf(128);
             int cnt = buf.readVarInt();
             if (!itemId.isEmpty() && cnt > 0) {
                 wPot.add(new WageringItemEntry(itemId, cnt));
             }
         }
-        String wBanner = buf.readString(256);
+        String wBanner = buf.readUtf(256);
         int scoreMultPct = buf.isReadable()
             ? buf.readVarInt()
             : io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongRuleSettings.DEFAULT_SCORE_MULTIPLIER_PERCENT;
@@ -620,7 +621,7 @@ public final class S2CMahjongTableSyncPacket {
             if (debtLen > 0) {
                 loanDebts = new ArrayList<WageringItemEntry>(debtLen);
                 for (int i = 0; i < debtLen; i++) {
-                    String itemId = buf.readString(128);
+                    String itemId = buf.readUtf(128);
                     int cnt = buf.readVarInt();
                     if (!itemId.isEmpty() && cnt > 0) {
                         loanDebts.add(new WageringItemEntry(itemId, cnt));

@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.core.client;
 
+import io.github.hiroaaaa.ballsports.core.config.BallSportsServerConfig;
 import io.github.hiroaaaa.ballsports.core.match.BallSportsMatchConfig;
 import io.github.hiroaaaa.ballsports.core.match.MatchStamina;
 import io.github.hiroaaaa.ballsports.core.net.ModNetworking;
@@ -8,13 +9,15 @@ import io.github.hiroaaaa.ballsports.core.util.PlayerHand;
 import io.github.hiroaaaa.ballsports.core.util.StrokeType;
 import io.github.hiroaaaa.ballsports.mahjong.client.MahjongGlobalSettingsScreen;
 import io.github.hiroaaaa.ballsports.sport.badminton.entity.ShuttlecockEntity;
+import io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsSettingsScreen;
 import io.github.hiroaaaa.ballsports.sport.pingpong.entity.PingPongBallEntity;
 import io.netty.buffer.Unpooled;
-import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
 import io.github.hiroaaaa.ballsports.sport.volleyball.VolleyballEntity;
-import net.minecraft.entity.Entity;
-import net.minecraft.network.PacketByteBuf;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.world.phys.Vec3;
 
 import java.util.UUID;
 
@@ -29,9 +32,10 @@ public final class ModClientNetworking {
 
 	public static void register() {
 		ModNetworking.setClientHandSupplier(() -> BallSportsClientState.hand().ordinal());
+		WagerNotice.register();
 
 		BallSportsServices.client().registerS2C(ModNetworking.POSE_CHANNEL, buf -> {
-			UUID uuid = buf.readUuid();
+			UUID uuid = buf.readUUID();
 			float tilt = buf.readFloat();
 			float sideTilt = buf.readFloat();
 			byte handId = buf.readByte();
@@ -47,11 +51,12 @@ public final class ModClientNetworking {
 			float badmintonHoldCharge = buf.isReadable() ? buf.readFloat() : 0.0F;
 			int swingDurationTicks = buf.isReadable() ? buf.readVarInt() : ModNetworking.PINGPONG_SWING_TICKS;
 			int hiddenServeTicks = buf.isReadable() ? buf.readVarInt() : 0;
-			MinecraftClient.getInstance().execute(() ->
+			int charge = buf.isReadable() ? buf.readByte() : 0;
+			Minecraft.getInstance().execute(() ->
 					applyPose(uuid, tilt, sideTilt, PlayerHand.byId(handId), swingPower, autoHand,
 							StrokeType.byId(strokeId), smashMeter, smashActive, stamina, staminaActive,
 							badmintonHoldState, badmintonServeBackhand, badmintonHoldCharge, swingDurationTicks,
-							hiddenServeTicks));
+							hiddenServeTicks, charge));
 		});
 
 		BallSportsServices.client().registerS2C(ModNetworking.MOTION_CHANNEL, buf -> {
@@ -72,18 +77,18 @@ public final class ModClientNetworking {
 			float wobbleAmp = buf.isReadable() ? buf.readFloat() : 0.0F;
 			float sinkBias = buf.isReadable() ? buf.readFloat() : 0.0F;
 			int flightAge = buf.isReadable() ? buf.readVarInt() : 0;
-			MinecraftClient.getInstance().execute(() ->
+			Minecraft.getInstance().execute(() ->
 					applyMotion(entityId, px, py, pz, vx, vy, vz, sx, sy, sz, smashShot, revision,
 							topSpin, sideSpin, wobbleAmp, sinkBias, flightAge));
 		});
 
 		BallSportsServices.client().registerS2C(ModNetworking.VOLLEY_MOTION_CHANNEL, buf -> {
 			int id = buf.readVarInt();
-			Vec3d pos = buf.readVec3d(), velocity = buf.readVec3d();
+			Vec3 pos = Vec3.STREAM_CODEC.decode(buf), velocity = Vec3.STREAM_CODEC.decode(buf);
 			boolean hold = buf.readBoolean();
-			MinecraftClient mc = MinecraftClient.getInstance();
+			Minecraft mc = Minecraft.getInstance();
 			mc.execute(() -> {
-				Entity ball = mc.world == null ? null : mc.world.getEntityById(id);
+				Entity ball = mc.level == null ? null : mc.level.getEntity(id);
 				if (ball instanceof VolleyballEntity) ((VolleyballEntity)ball).acceptMotion(pos,velocity,hold);
 			});
 		});
@@ -98,7 +103,7 @@ public final class ModClientNetworking {
 			double vz = buf.readDouble();
 			boolean smashShot = buf.readBoolean();
 			int revision = buf.readVarInt();
-			MinecraftClient.getInstance().execute(() ->
+			Minecraft.getInstance().execute(() ->
 					applyShuttleMotion(entityId, px, py, pz, vx, vy, vz, smashShot, revision));
 		});
 
@@ -110,7 +115,7 @@ public final class ModClientNetworking {
 			float power = buf.readFloat();
 			int swingDurationTicks = buf.readVarInt();
 			int celebrationTicks = buf.readVarInt();
-			MinecraftClient.getInstance().execute(() ->
+			Minecraft.getInstance().execute(() ->
 					EntityAnimCache.applyPacket(
 							entityId, sportType, handId, strokeId, power, swingDurationTicks, celebrationTicks));
 		});
@@ -122,27 +127,73 @@ public final class ModClientNetworking {
 			byte vfxKind = buf.readByte();
 			float hitPower = buf.readFloat();
 			boolean hiddenServeCloud = buf.readBoolean();
-			MinecraftClient.getInstance().execute(() ->
+			Minecraft.getInstance().execute(() ->
 					applyPingPongHitParticles(px, py, pz, vfxKind, hitPower, hiddenServeCloud));
 		});
 
 		BallSportsServices.client().registerS2C(ModNetworking.MATCH_CONFIG_SYNC_CHANNEL, buf -> {
 			byte[] payload = new byte[buf.readableBytes()];
 			buf.readBytes(payload);
-			MinecraftClient mc = MinecraftClient.getInstance();
+			Minecraft mc = Minecraft.getInstance();
 			mc.execute(() -> {
-				PacketByteBuf copy = new PacketByteBuf(Unpooled.wrappedBuffer(payload));
+				if (!BallSportsServerConfig.canClientViewServerConfig()) return;
+				FriendlyByteBuf copy = new FriendlyByteBuf(Unpooled.wrappedBuffer(payload));
 				try {
 					BallSportsMatchConfig.readAllFromBuf(copy);
 				} finally {
 					copy.release();
 				}
-				if (mc.currentScreen instanceof SportSettingsScreen) {
-					((SportSettingsScreen) mc.currentScreen).refreshFromSync();
-				} else if (mc.currentScreen instanceof BallSportsSettingsScreen) {
-					((BallSportsSettingsScreen) mc.currentScreen).refreshFromSync();
-				} else if (mc.currentScreen instanceof MahjongGlobalSettingsScreen) {
-					((MahjongGlobalSettingsScreen) mc.currentScreen).refreshFromSync();
+				if (mc.gui.screen() instanceof ServerSettingsScreen) {
+					((ServerSettingsScreen) mc.gui.screen()).refreshFromSync();
+				} else if (mc.gui.screen() instanceof SportSettingsScreen) {
+					((SportSettingsScreen) mc.gui.screen()).refreshFromSync();
+				} else if (mc.gui.screen() instanceof BallSportsSettingsScreen) {
+					((BallSportsSettingsScreen) mc.gui.screen()).refreshFromSync();
+				} else if (mc.gui.screen() instanceof MahjongGlobalSettingsScreen) {
+					((MahjongGlobalSettingsScreen) mc.gui.screen()).refreshFromSync();
+				} else if (mc.gui.screen() instanceof BilliardsSettingsScreen) {
+					((BilliardsSettingsScreen) mc.gui.screen()).refreshGlobalDifficulty(BallSportsMatchConfig.getBilliardsMaidDifficulty());
+				}
+			});
+		});
+
+		BallSportsServices.client().registerS2C(ModNetworking.SERVER_CONFIG_SYNC_CHANNEL, buf -> {
+			byte[] payload = new byte[buf.readableBytes()];
+			buf.readBytes(payload);
+			Minecraft.getInstance().execute(() -> {
+				if (!BallSportsServerConfig.canClientViewServerConfig()) return;
+				FriendlyByteBuf copy = new FriendlyByteBuf(Unpooled.wrappedBuffer(payload));
+				try {
+					BallSportsServerConfig.readFromBuf(copy);
+					Screen screen = Minecraft.getInstance().gui.screen();
+					if (screen instanceof ServerSettingsScreen) ((ServerSettingsScreen) screen).refreshFromSync();
+				} finally {
+					copy.release();
+				}
+			});
+		});
+
+		BallSportsServices.client().registerS2C(ModNetworking.SERVER_CONFIG_ACCESS_CHANNEL, buf -> {
+			boolean allowed = buf.isReadable() && buf.readBoolean();
+			Minecraft mc = Minecraft.getInstance();
+			mc.execute(() -> {
+				boolean previous = BallSportsServerConfig.canClientViewServerConfig();
+				BallSportsServerConfig.setClientMayViewServerConfig(allowed);
+				if (!allowed && !mc.hasSingleplayerServer()) {
+					BallSportsServerConfig.clearPolicy();
+					if (previous) BallSportsMatchConfig.reloadFromDisk();
+				}
+				if (previous == allowed) return;
+				if (mc.gui.screen() instanceof ServerSettingsScreen) {
+					((ServerSettingsScreen) mc.gui.screen()).refreshFromSync();
+				} else if (mc.gui.screen() instanceof SportSettingsScreen) {
+					((SportSettingsScreen) mc.gui.screen()).refreshFromSync();
+				} else if (mc.gui.screen() instanceof BallSportsSettingsScreen) {
+					((BallSportsSettingsScreen) mc.gui.screen()).refreshFromSync();
+				} else if (mc.gui.screen() instanceof MahjongGlobalSettingsScreen) {
+					((MahjongGlobalSettingsScreen) mc.gui.screen()).refreshFromSync();
+				} else if (mc.gui.screen() instanceof BilliardsSettingsScreen) {
+					((BilliardsSettingsScreen) mc.gui.screen()).refreshConfigAccess(allowed);
 				}
 			});
 		});
@@ -154,14 +205,15 @@ public final class ModClientNetworking {
 								  float stamina, boolean staminaActive,
 								  byte badmintonHoldState, boolean badmintonServeBackhand,
 								  float badmintonHoldCharge, int swingDurationTicks,
-								  int hiddenServeTicks) {
+								  int hiddenServeTicks, int charge) {
 		PaddlePoseCache.update(
 				uuid, tilt, sideTilt, hand, swingPower, autoHand, stroke,
 				badmintonHoldState, badmintonServeBackhand, badmintonHoldCharge, swingDurationTicks,
 				hiddenServeTicks);
+		PaddlePoseCache.get(uuid).setCharge(charge);
 
-		MinecraftClient client = MinecraftClient.getInstance();
-		if (client.player != null && client.player.getUuid().equals(uuid)) {
+		Minecraft client = Minecraft.getInstance();
+		if (client.player != null && client.player.getUUID().equals(uuid)) {
 			if (autoHand && swingPower > 0.0F) {
 				BallSportsClientState.applyServerAutoHand(hand);
 			}
@@ -174,11 +226,11 @@ public final class ModClientNetworking {
 	private static void applyShuttleMotion(int entityId, double px, double py, double pz,
 										   double vx, double vy, double vz,
 										   boolean smashShot, int revision) {
-		MinecraftClient client = MinecraftClient.getInstance();
-		if (client.world == null) {
+		Minecraft client = Minecraft.getInstance();
+		if (client.level == null) {
 			return;
 		}
-		Entity entity = client.world.getEntityById(entityId);
+		Entity entity = client.level.getEntity(entityId);
 		if (entity instanceof ShuttlecockEntity) {
 			((ShuttlecockEntity) entity).applyAuthoritativeMotion(px, py, pz, vx, vy, vz, smashShot, revision);
 		}
@@ -190,14 +242,14 @@ public final class ModClientNetworking {
 									boolean smashShot, int revision,
 									float topSpin, float sideSpin, float wobbleAmp,
 									float sinkBias, int flightAge) {
-		MinecraftClient client = MinecraftClient.getInstance();
-		if (client.world == null) {
+		Minecraft client = Minecraft.getInstance();
+		if (client.level == null) {
 			return;
 		}
-		Entity entity = client.world.getEntityById(entityId);
+		Entity entity = client.level.getEntity(entityId);
 		if (entity instanceof PingPongBallEntity) {
 			PingPongBallEntity ball = (PingPongBallEntity) entity;
-			ball.applyAuthoritativeMotion(px, py, pz, vx, vy, vz, new Vec3d(sx, sy, sz), smashShot, revision,
+			ball.applyAuthoritativeMotion(px, py, pz, vx, vy, vz, new Vec3(sx, sy, sz), smashShot, revision,
 					topSpin, sideSpin, wobbleAmp, sinkBias, flightAge);
 		}
 	}
@@ -207,10 +259,10 @@ public final class ModClientNetworking {
 		if (!BallSportsClientSettings.isPingPongHitParticlesEnabled()) {
 			return;
 		}
-		MinecraftClient client = MinecraftClient.getInstance();
-		if (client.world == null) {
+		Minecraft client = Minecraft.getInstance();
+		if (client.level == null) {
 			return;
 		}
-		PingPongBallEntity.spawnClientHitParticles(client.world, px, py, pz, vfxKind, hitPower, hiddenServeCloud);
+		PingPongBallEntity.spawnClientHitParticles(client.level, px, py, pz, vfxKind, hitPower, hiddenServeCloud);
 	}
 }

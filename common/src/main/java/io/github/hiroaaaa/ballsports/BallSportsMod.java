@@ -15,12 +15,13 @@ import io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem;
 import io.github.hiroaaaa.ballsports.core.net.ModNetworking;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import io.github.hiroaaaa.ballsports.core.server.PaddlePoseTracker;
+import io.github.hiroaaaa.ballsports.core.util.BuilderPreviewState;
 import io.github.hiroaaaa.ballsports.core.util.PlayerHand;
-import net.minecraft.entity.attribute.EntityAttributeInstance;
-import net.minecraft.entity.attribute.EntityAttributeModifier;
-import net.minecraft.entity.attribute.EntityAttributes;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.util.Identifier;
+import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.resources.Identifier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -30,6 +31,7 @@ import java.util.UUID;
  * 乒乓球 Mod 跨加载器通用主入口（Fabric / Forge / NeoForge 共用）。
  */
 public final class BallSportsMod {
+	/** Stable namespace for registry keys, assets, saved games and network channels. */
 	public static final String MOD_ID = "ballsports";
 	public static final Logger LOGGER = LoggerFactory.getLogger("BallSports");
 
@@ -45,7 +47,7 @@ public final class BallSportsMod {
 
 	/** 统一构造 Identifier，避免到处写字符串。 */
 	public static Identifier id(String path) {
-		return Identifier.of(MOD_ID, path);
+		return Identifier.fromNamespaceAndPath(MOD_ID, path);
 	}
 
 	/** 由各加载器主入口调用一次，顺序触发注册、网络、事件与可选联动。 */
@@ -55,6 +57,8 @@ public final class BallSportsMod {
 		}
 		initialized = true;
 
+		// Creative groups and card tables consult the policy during registration.
+		io.github.hiroaaaa.ballsports.core.config.BallSportsServerConfig.load();
 		Baseball.register();
 		io.github.hiroaaaa.ballsports.whacamole.WhacAMole.register();
 		ModItems.register();
@@ -64,21 +68,13 @@ public final class BallSportsMod {
 		ModSounds.register();
 		ModNetworking.registerCommon();
 		io.github.hiroaaaa.ballsports.core.match.BallSportsMatchConfig.load();
-		BallSportsServices.PLATFORM.registerCommonSetup(() -> {
-			net.minecraft.block.cauldron.CauldronBehavior.WATER_CAULDRON_BEHAVIOR.map().put(
-					ModItems.PINGPONG_PADDLE,
-					net.minecraft.block.cauldron.CauldronBehavior.CLEAN_DYEABLE_ITEM);
-			net.minecraft.block.cauldron.CauldronBehavior.WATER_CAULDRON_BEHAVIOR.map().put(
-					ModItems.BADMINTON_RACKET,
-					net.minecraft.block.cauldron.CauldronBehavior.CLEAN_DYEABLE_ITEM);
-		});
 		registerServerEvents();
 		io.github.hiroaaaa.ballsports.core.server.BallSportsCommands.register();
-		if (BallSportsServices.PLATFORM.isModLoaded("touhou_little_maid")) {
+		if (BallSportsServices.hasMaidMod()) {
 			BallSportsServices.PLATFORM.initOptionalMaidCommon();
 		}
 
-		LOGGER.info("[ballsports] 方庭球韵 Rhythm of the Racket {} ({}) 已加载：服务端权威物理（乒乓球 & 羽毛球）",
+		LOGGER.info("[ballsports] 方庭球韵：洌泉 {} ({}) 已加载",
 				version(), BallSportsServices.PLATFORM.loaderName());
 	}
 
@@ -92,49 +88,58 @@ public final class BallSportsMod {
 				io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper.dismountEntitySafely(joined, true, true);
 			}
 			ScoreboardMatchRegistry.reclaimAllInvalidPlayerMatchBalls(joined);
-			ModNetworking.sendMatchConfigToPlayer(joined);
-			for (ServerPlayerEntity other : BallSportsServices.PLATFORM.trackingPlayers(joined)) {
-				PaddlePoseTracker.State state = PaddlePoseTracker.get(other);
-				ModNetworking.sendPaddlePose(joined, other, state);
-			}
+			ModNetworking.syncConfigAccess(joined);
 			ModNetworking.sendPaddlePose(joined, joined, PaddlePoseTracker.get(joined));
 		});
 
 		BallSportsServices.PLATFORM.registerServerPlayerDisconnect((server, player) -> {
-			io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper.dismountEntitySafely(player, true, false);
-			io.github.hiroaaaa.ballsports.core.util.BuilderPreviewState.clearPlayer(player.getUuid());
-			PaddlePoseTracker.forget(player.getUuid());
+			// Xiangqi keeps the seat reserved in an active match but must cancel outstanding offers.
+			boolean suppressCallback = !(player.getVehicle() instanceof io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiSeatEntity);
+			io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper.dismountEntitySafely(player, suppressCallback, false);
+			BuilderPreviewState.clearPlayer(player.getUUID());
+			ModNetworking.notifyPlayerDisconnect(player);
+			PaddlePoseTracker.forget(player.getUUID());
 			io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.notifyPlayerDisconnect(server, player);
 		});
 
-		BallSportsServices.PLATFORM.registerServerWorldUnload(
-				io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper::dismountAllSeatedPlayersInWorld);
+		BallSportsServices.PLATFORM.registerServerWorldUnload(world -> {
+			io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper.dismountAllSeatedPlayersInWorld(world);
+			ScoreboardMatchRegistry.unloadWorld(world);
+			io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlockEntity.unloadWorld(world);
+			io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableBlockEntity.unloadWorld(world);
+		});
 
 		BallSportsServices.PLATFORM.registerServerStopping(server -> {
-			for (net.minecraft.server.world.ServerWorld world : server.getWorlds()) {
+			for (net.minecraft.server.level.ServerLevel world : server.getAllLevels()) {
 				io.github.hiroaaaa.ballsports.core.util.SeatSafetyHelper.dismountAllSeatedPlayersInWorld(world);
 			}
 		});
 
-		// 手持球拍时禁止破坏方块（服务端权威兜底）
+		// 主手球拍用于击球，副手球拍不妨碍使用主手工具。
 		BallSportsServices.PLATFORM.registerPlayerBlockBreakBefore(
 				(world, player, pos, state, blockEntity) ->
-						!PingPongPaddleItem.isHoldingAnyPaddle(player) && !BadmintonRacketItem.isHoldingAnyRacket(player));
+						!PingPongPaddleItem.isHoldingAnyPaddle(player) && !BadmintonRacketItem.isAnyRacket(player.getMainHandItem()));
 
 		// 手里没拿球拍时把姿态复位；更新持拍移速加成、记分牌间歇倒计时与权威比赛体力条
 		BallSportsServices.PLATFORM.registerEndServerTick(server -> {
 			ScoreboardMatchRegistry.tickServer(server);
 			io.github.hiroaaaa.ballsports.mahjong.world.MahjongLoanManager.tickServer(server);
-			boolean validateMatchBallsThisTick = (server.getTicks() % 10) == 0;
-			for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
+			boolean validateMatchBallsThisTick = (server.getTickCount() % 10) == 0;
+			for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+				BuilderPreviewState.tick(player);
 				io.github.hiroaaaa.ballsports.sport.volleyball.VolleyDive.tick(player);
 				if (validateMatchBallsThisTick) {
 					ScoreboardMatchRegistry.reclaimAllInvalidPlayerMatchBalls(player);
 				}
 				PaddlePoseTracker.State state = PaddlePoseTracker.get(player);
-				boolean holdingPingPong = player.getMainHandStack().getItem() instanceof PingPongPaddleItem;
-				boolean holdingBadminton = player.getMainHandStack().getItem() instanceof BadmintonRacketItem;
+				boolean holdingPingPong = player.getMainHandItem().getItem() instanceof PingPongPaddleItem;
+				boolean holdingBadminton = player.getMainHandItem().getItem() instanceof BadmintonRacketItem;
 				boolean holdingMain = holdingPingPong || holdingBadminton;
+				if ((!holdingPingPong || player.isSpectator() || !player.isAlive())
+						&& state.setCharge(0, player.level().getGameTime())) {
+					state.swingPower = 0.0F;
+					PaddlePoseTracker.broadcast(server, player, false);
+				}
 				updatePaddleSpeedModifier(player, holdingPingPong ? state.paddleSpeedLevel : 0);
 				updateBadmintonSpeedEffect(player, state, holdingBadminton);
 
@@ -146,9 +151,9 @@ public final class BallSportsMod {
 				}
 
 				// 比赛体力推进与跳跃软惩罚（台球比赛模式与手持台球杆时彻底屏蔽体力消耗；换边间歇期间免耗体并顺畅恢复）
-				ScoreboardBlockEntity activeMatch = ScoreboardMatchRegistry.findActiveMatchForParticipant(player.getWorld(), player.getUuid());
+				ScoreboardBlockEntity activeMatch = ScoreboardMatchRegistry.findActiveMatchForParticipant(player.level(), player.getUUID());
 				boolean holdingBilliardsCue = BilliardsCueItem.isHoldingCue(player)
-						|| BilliardsCueItem.isCueStack(player.getOffHandStack());
+						|| BilliardsCueItem.isCueStack(player.getOffhandItem());
 				boolean staminaActiveNow = !holdingBilliardsCue && activeMatch != null
 						&& !activeMatch.isBilliardsMode() && activeMatch.isStaminaEnabled();
 				boolean inIntermission = activeMatch != null && activeMatch.isIntermission();
@@ -165,9 +170,9 @@ public final class BallSportsMod {
 				state.hasPrevStaminaPos = true;
 
 				if (staminaActiveNow) {
-					state.stamina = ScoreboardMatchRegistry.getStamina(player.getUuid());
-					boolean onGroundNow = player.isOnGround();
-					long worldNow = player.getWorld().getTime();
+					state.stamina = ScoreboardMatchRegistry.getStamina(player.getUUID());
+					boolean onGroundNow = player.onGround();
+					long worldNow = player.level().getGameTime();
 					boolean swingingNow = state.isSwinging(worldNow) || state.pendingBadmintonServeTicks > 0;
 					if (inIntermission) {
 						state.wasOnGround = onGroundNow;
@@ -175,14 +180,14 @@ public final class BallSportsMod {
 						state.stamina = MatchStamina.recover(state.stamina, MatchStamina.IDLE_RECOVER_PER_TICK);
 					} else {
 						float drainMul = MatchStamina.drainMultiplier(activeMatch.getStaminaDrainPercent());
-						if (state.wasOnGround && !onGroundNow && player.getVelocity().y > 0.10) {
+						if (state.wasOnGround && !onGroundNow && player.getDeltaMovement().y > 0.10) {
 							state.stamina = MatchStamina.drain(state.stamina, MatchStamina.JUMP_DRAIN * drainMul);
 							state.staminaRecoverDelayTicks = MatchStamina.IDLE_RECOVER_DELAY_TICKS;
 							double jumpScale = MatchStamina.jumpVelocityScale(state.stamina);
 							if (jumpScale < 0.999) {
-								net.minecraft.util.math.Vec3d v = player.getVelocity();
-								player.setVelocity(v.x, v.y * jumpScale, v.z);
-								player.velocityModified = true;
+								net.minecraft.world.phys.Vec3 v = player.getDeltaMovement();
+								player.setDeltaMovement(v.x, v.y * jumpScale, v.z);
+								player.hurtMarked = true;
 							}
 						}
 						state.wasOnGround = onGroundNow;
@@ -202,14 +207,14 @@ public final class BallSportsMod {
 							state.staminaRecoverDelayTicks = Math.max(state.staminaRecoverDelayTicks, 4);
 						}
 					}
-					ScoreboardMatchRegistry.setStamina((net.minecraft.server.world.ServerWorld) player.getWorld(), player.getUuid(), state.stamina);
+					ScoreboardMatchRegistry.setStamina((net.minecraft.server.level.ServerLevel) player.level(), player.getUUID(), state.stamina);
 					if (state.stamina <= MatchStamina.EXHAUSTED_THRESHOLD && player.isSprinting()) {
 						player.setSprinting(false);
 					}
 				} else {
 					state.stamina = MatchStamina.MAX_STAMINA;
 					state.staminaRecoverDelayTicks = 0;
-					state.wasOnGround = player.isOnGround();
+					state.wasOnGround = player.onGround();
 				}
 
 				if (state.lastSyncedStaminaActive != state.staminaActive
@@ -219,7 +224,7 @@ public final class BallSportsMod {
 					PaddlePoseTracker.broadcast(server, player, true);
 				}
 
-				if (state.swingUntil > 0L && state.swingUntil <= player.getWorld().getTime()) {
+				if (state.swingUntil > 0L && state.swingUntil <= player.level().getGameTime()) {
 					state.swingUntil = 0L;
 					state.swingPower = 0.0F;
 				}
@@ -228,7 +233,7 @@ public final class BallSportsMod {
 				}
 				if (state.hand == PlayerHand.FOREHAND
 						&& state.tilt == 0.0F && state.sideTilt == 0.0F
-						&& state.swingUntil <= player.getWorld().getTime()) {
+						&& state.swingUntil <= player.level().getGameTime()) {
 					continue;
 				}
 				state.hand = PlayerHand.FOREHAND;
@@ -244,115 +249,115 @@ public final class BallSportsMod {
 
 	private static final Identifier PADDLE_SPEED_MODIFIER_ID = id("paddle_speed");
 
-	private static void updatePaddleSpeedModifier(ServerPlayerEntity player, int level) {
-		EntityAttributeInstance attr = player.getAttributeInstance(EntityAttributes.GENERIC_MOVEMENT_SPEED);
+	private static void updatePaddleSpeedModifier(ServerPlayer player, int level) {
+		AttributeInstance attr = player.getAttribute(Attributes.MOVEMENT_SPEED);
 		if (attr == null) {
 			return;
 		}
 		int clamped = Math.max(0, Math.min(4, level));
 		double targetAmount = clamped * 0.20;
-		EntityAttributeModifier existing = attr.getModifier(PADDLE_SPEED_MODIFIER_ID);
+		AttributeModifier existing = attr.getModifier(PADDLE_SPEED_MODIFIER_ID);
 		if (clamped == 0) {
 			if (existing != null) {
 				attr.removeModifier(PADDLE_SPEED_MODIFIER_ID);
 			}
 			return;
 		}
-		if (existing != null && Math.abs(existing.value() - targetAmount) < 1.0e-6) {
+		if (existing != null && Math.abs(existing.amount() - targetAmount) < 1.0e-6) {
 			return;
 		}
 		if (existing != null) {
 			attr.removeModifier(PADDLE_SPEED_MODIFIER_ID);
 		}
-		attr.addTemporaryModifier(new EntityAttributeModifier(
+		attr.addTransientModifier(new AttributeModifier(
 				PADDLE_SPEED_MODIFIER_ID,
 				targetAmount,
-				EntityAttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
+				AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
 	}
 
-	private static void updateBadmintonSpeedEffect(ServerPlayerEntity player, PaddlePoseTracker.State state, boolean holdingBadminton) {
-		net.minecraft.entity.effect.StatusEffectInstance existing =
-				player.getStatusEffect(net.minecraft.entity.effect.StatusEffects.SPEED);
+	private static void updateBadmintonSpeedEffect(ServerPlayer player, PaddlePoseTracker.State state, boolean holdingBadminton) {
+		net.minecraft.world.effect.MobEffectInstance existing =
+				player.getEffect(net.minecraft.world.effect.MobEffects.SPEED);
 		boolean shouldHave = holdingBadminton && state.badmintonSpeedLevel >= 1;
 		if (shouldHave) {
 			int amp = Math.max(0, Math.min(9, state.badmintonSpeedLevel - 1));
 			boolean externalStronger = existing != null && existing.getDuration() > 25
-					&& (existing.getAmplifier() > amp || existing.shouldShowParticles());
+					&& (existing.getAmplifier() > amp || existing.isVisible());
 			if (!externalStronger && (existing == null || existing.getAmplifier() != amp || existing.getDuration() <= 10)) {
-				player.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(
-						net.minecraft.entity.effect.StatusEffects.SPEED, 20, amp, false, false, true));
+				player.addEffect(new net.minecraft.world.effect.MobEffectInstance(
+						net.minecraft.world.effect.MobEffects.SPEED, 20, amp, false, false, true));
 				state.appliedBadmintonSpeed = true;
 			}
 		} else if (state.appliedBadmintonSpeed) {
-			if (existing != null && existing.getDuration() <= 22 && !existing.shouldShowParticles()) {
-				player.removeStatusEffect(net.minecraft.entity.effect.StatusEffects.SPEED);
+			if (existing != null && existing.getDuration() <= 22 && !existing.isVisible()) {
+				player.removeEffect(net.minecraft.world.effect.MobEffects.SPEED);
 			}
 			state.appliedBadmintonSpeed = false;
 		}
 	}
 
-	private static void completePendingPlayerBadmintonServe(ServerPlayerEntity player, PaddlePoseTracker.State state) {
+	private static void completePendingPlayerBadmintonServe(ServerPlayer player, PaddlePoseTracker.State state) {
 		if (player.isRemoved() || player.isSpectator()) {
 			return;
 		}
-		if (!(player.getMainHandStack().getItem() instanceof BadmintonRacketItem)) {
+		if (!(player.getMainHandItem().getItem() instanceof BadmintonRacketItem)) {
 			return;
 		}
-		net.minecraft.item.ItemStack offhand = player.getOffHandStack();
-		if (!offhand.isOf(io.github.hiroaaaa.ballsports.core.registry.ModItems.SHUTTLECOCK)) {
+		net.minecraft.world.item.ItemStack offhand = player.getOffhandItem();
+		if (!offhand.is(io.github.hiroaaaa.ballsports.core.registry.ModItems.SHUTTLECOCK)) {
 			return;
 		}
 		boolean isMatchBall = io.github.hiroaaaa.ballsports.core.match.MatchBallHelper.isMatchBall(offhand);
-		net.minecraft.util.math.BlockPos itemBoardPos = io.github.hiroaaaa.ballsports.core.match.MatchBallHelper.getBoardPos(offhand);
+		net.minecraft.core.BlockPos itemBoardPos = io.github.hiroaaaa.ballsports.core.match.MatchBallHelper.getBoardPos(offhand);
 		java.util.UUID itemSession = io.github.hiroaaaa.ballsports.core.match.MatchBallHelper.getSessionUuid(offhand);
-		if (isMatchBall && !io.github.hiroaaaa.ballsports.core.match.MatchBallHelper.isValidHeldMatchBall(player.getWorld(), player, offhand)) {
+		if (isMatchBall && !io.github.hiroaaaa.ballsports.core.match.MatchBallHelper.isValidHeldMatchBall(player.level(), player, offhand)) {
 			offhand.setCount(0);
 			return;
 		}
-		net.minecraft.world.World world = player.getWorld();
-		if (io.github.hiroaaaa.ballsports.sport.badminton.item.ShuttlecockItem.hasLiveRallyShuttleNear(world, player.getPos())) {
+		net.minecraft.world.level.Level world = player.level();
+		if (io.github.hiroaaaa.ballsports.sport.badminton.item.ShuttlecockItem.hasLiveRallyShuttleNear(world, player.position())) {
 			return;
 		}
 		io.github.hiroaaaa.ballsports.sport.badminton.physics.BadmintonCourtGeometry.CourtSpec spec =
-				io.github.hiroaaaa.ballsports.sport.badminton.physics.BadmintonCourtGeometry.findCourtSpec(world, player.getPos());
-		net.minecraft.util.math.Vec3d ref = spec != null ? spec.center : player.getPos();
+				io.github.hiroaaaa.ballsports.sport.badminton.physics.BadmintonCourtGeometry.findCourtSpec(world, player.position());
+		net.minecraft.world.phys.Vec3 ref = spec != null ? spec.center : player.position();
 		if (!ScoreboardMatchRegistry.checkServeAllowed(player, ref)) {
 			return;
 		}
 		ScoreboardBlockEntity board = ScoreboardMatchRegistry.findActiveMatchNear(world, ref);
 		if (board != null && io.github.hiroaaaa.ballsports.sport.badminton.item.ShuttlecockItem.hasActiveMatchShuttle(
-				world, spec, player.getPos())) {
+				world, spec, player.position())) {
 			return;
 		}
-		if (isMatchBall || !player.getAbilities().creativeMode) {
-			offhand.decrement(1);
+		if (isMatchBall || !player.getAbilities().instabuild) {
+			offhand.shrink(1);
 		}
 		double stamMul = state.staminaActive ? MatchStamina.shotSpeedMultiplier(state.stamina) : 1.0;
-		double yawRad = Math.toRadians(player.getYaw());
+		double yawRad = Math.toRadians(player.getYRot());
 		double hx = -Math.sin(yawRad);
 		double hz = Math.cos(yawRad);
 		double rx = -hz;
 		double rz = hx;
 		boolean bh = state.pendingBadmintonServeBackhand;
-		net.minecraft.util.math.Vec3d launchOrigin = new net.minecraft.util.math.Vec3d(
+		net.minecraft.world.phys.Vec3 launchOrigin = new net.minecraft.world.phys.Vec3(
 				player.getX() + hx * (bh ? 0.50 : 0.45) + rx * (bh ? 0.0 : 0.25),
 				player.getY() + (bh ? 1.05 : 0.92),
 				player.getZ() + hz * (bh ? 0.50 : 0.45) + rz * (bh ? 0.0 : 0.25));
-		net.minecraft.util.math.Vec3d vel = io.github.hiroaaaa.ballsports.sport.badminton.physics.BadmintonCourtGeometry
-				.solvePlayerUnderhandServe(world, launchOrigin, player.getPos(),
-						player.getYaw(), bh, state.pendingBadmintonServeUseCharge,
+		net.minecraft.world.phys.Vec3 vel = io.github.hiroaaaa.ballsports.sport.badminton.physics.BadmintonCourtGeometry
+				.solvePlayerUnderhandServe(world, launchOrigin, player.position(),
+						player.getYRot(), bh, state.pendingBadmintonServeUseCharge,
 						state.pendingBadmintonServePower, state.pendingBadmintonServeTier, stamMul);
-		int side = spec != null ? spec.sideSignOf(player.getPos()) : 0;
+		int side = spec != null ? spec.sideSignOf(player.position()) : 0;
 		if (side == 0 && board != null) {
-			side = board.assignedSideSign(player.getUuid());
+			side = board.assignedSideSign(player.getUUID());
 		}
 		io.github.hiroaaaa.ballsports.sport.badminton.entity.ShuttlecockEntity shuttle =
 				io.github.hiroaaaa.ballsports.sport.badminton.entity.ShuttlecockEntity.launchUnderhandServe(
 						world, player, vel, bh, false,
-						itemBoardPos != null ? itemBoardPos : (board != null ? board.getPos() : null), side);
+						itemBoardPos != null ? itemBoardPos : (board != null ? board.getBlockPos() : null), side);
 		if (isMatchBall && shuttle != null) {
 			shuttle.setMatchBallInfo(true,
-					itemBoardPos != null ? itemBoardPos : (board != null ? board.getPos() : null),
+					itemBoardPos != null ? itemBoardPos : (board != null ? board.getBlockPos() : null),
 					itemSession);
 		}
 		if (state.staminaActive) {
@@ -361,7 +366,7 @@ public final class BallSportsMod {
 					: io.github.hiroaaaa.ballsports.sport.badminton.physics.BadmintonPhysics.powerForTier(state.pendingBadmintonServeTier);
 			float drainMul = board != null
 					? MatchStamina.drainMultiplier(board.getStaminaDrainPercent())
-					: ScoreboardMatchRegistry.getStaminaDrainMultiplier(world, player.getUuid());
+					: ScoreboardMatchRegistry.getStaminaDrainMultiplier(world, player.getUUID());
 			state.stamina = MatchStamina.drain(state.stamina,
 					MatchStamina.badmintonHitCost(tierPwr, false, false) * 0.6F * drainMul);
 		}

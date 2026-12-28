@@ -3,12 +3,10 @@ package io.github.hiroaaaa.ballsports.core.client;
 import io.github.hiroaaaa.ballsports.core.registry.ModItems;
 import io.github.hiroaaaa.ballsports.core.util.PlayerHand;
 import io.github.hiroaaaa.ballsports.core.util.StrokeType;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.RotationAxis;
-import org.joml.Quaternionf;
-import org.joml.Vector3f;
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.util.Mth;
+import com.mojang.math.Axis;
 
 /**
  * 球拍姿态 → 矩阵变换，以及第一/第三人称共用的「蓄力引拍 → 挥拍 → 随挥」相位曲线。
@@ -34,53 +32,7 @@ public final class BallSportsAnimations {
 	/** 台内时手臂额外向台内送出的距离（格） */
 	private static final float IN_TABLE_LEAN_REACH = 0.06F;
 
-	/**
-	 * 第三人称握持位姿配置：显式区分无 Sodium（bendy-lib 弯曲手腕）与有 Sodium 两套握持参数。
-	 */
-	private static final class GripProfile {
-		final float offsetX;
-		final float offsetY;
-		final float offsetZ;
-		final float pitchDeg;
-		final float yawDeg;
-		final float rollDeg;
-
-		GripProfile(float offsetX, float offsetY, float offsetZ,
-					float pitchDeg, float yawDeg, float rollDeg) {
-			this.offsetX = offsetX;
-			this.offsetY = offsetY;
-			this.offsetZ = offsetZ;
-			this.pitchDeg = pitchDeg;
-			this.yawDeg = yawDeg;
-			this.rollDeg = rollDeg;
-		}
-	}
-
-	// 无 Sodium：围绕 bendy-lib 屈肘后的拳心 (-1/16, 9/16, 0) 居中握柄并沿前臂自然前伸
-	private static final GripProfile GRIP_NON_SODIUM_BENT =
-			new GripProfile(0.0F, 0.0F, 0.0F, -74.0F, -68.0F, 4.0F);
-	private static final GripProfile GRIP_NON_SODIUM_RIGID =
-			new GripProfile(0.0F, 0.0F, 0.0F, -52.0F, -68.0F, 4.0F);
-	// 有 Sodium：独立设计的 Sodium 握持位姿（兼容弯曲接管激活与刚体回退两条渲染路径）
-	private static final GripProfile GRIP_SODIUM_BENT =
-			new GripProfile(0.0F, -0.012F, -0.008F, -78.0F, -62.0F, 6.0F);
-	private static final GripProfile GRIP_SODIUM_RIGID =
-			new GripProfile(0.0F, -0.010F, -0.015F, -52.0F, -66.0F, 4.0F);
-
 	private BallSportsAnimations() {
-	}
-
-	/** 第三人称握持是否应跟随 bendy-lib 肘关节弯曲。 */
-	public static boolean shouldFollowElbowBend() {
-		return BallSportsModelPose.bendAvailable()
-				&& (!BendySodiumCompat.isSodiumLoaded() || BendySodiumCompat.isActive());
-	}
-
-	private static GripProfile selectThirdPersonGrip(boolean elbowFollowing) {
-		if (BendySodiumCompat.isSodiumLoaded()) {
-			return elbowFollowing ? GRIP_SODIUM_BENT : GRIP_SODIUM_RIGID;
-		}
-		return elbowFollowing ? GRIP_NON_SODIUM_BENT : GRIP_NON_SODIUM_RIGID;
 	}
 
 	/** 动作四相位权重（都在 0~1 之间，连续无跳变；actionHold 在整个动作及随挥期间保持 1，动作快结束时才平缓转回）。 */
@@ -91,7 +43,7 @@ public final class BallSportsAnimations {
 		public final float actionHold;
 
 		public Phases(float windup, float forward, float follow) {
-			this(windup, forward, follow, MathHelper.clamp(windup + forward + follow, 0.0F, 1.0F));
+			this(windup, forward, follow, Mth.clamp(windup + forward + follow, 0.0F, 1.0F));
 		}
 
 		public Phases(float windup, float forward, float follow, float actionHold) {
@@ -109,15 +61,15 @@ public final class BallSportsAnimations {
 									   boolean charging, double chargeRatio, float startWindup) {
 		if (!swinging) {
 			if (charging) {
-				float w = (float) Math.sqrt(MathHelper.clamp(chargeRatio, 0.0, 1.0));
+				float w = (float) Math.sqrt(Mth.clamp(chargeRatio, 0.0, 1.0));
 				float hold = smoothstep((w - 0.15F) / 0.30F);
 				return new Phases(w, 0.0F, 0.0F, hold);
 			}
 			return new Phases(0.0F, 0.0F, 0.0F, 0.0F);
 		}
 
-		float t = MathHelper.clamp(swing, 0.0F, 1.0F);
-		float s0 = MathHelper.clamp(startWindup, 0.0F, 1.0F);
+		float t = Mth.clamp(swing, 0.0F, 1.0F);
+		float s0 = Mth.clamp(startWindup, 0.0F, 1.0F);
 
 		float windup;
 		float forward;
@@ -135,7 +87,7 @@ public final class BallSportsAnimations {
 		} else {
 			float wIn = smoothstep(t / 0.20F);
 			float wOut = smoothstep((t - 0.20F) / 0.24F);
-			windup = MathHelper.lerp(wIn, s0, 0.58F) * (1.0F - wOut);
+			windup = Mth.lerp(wIn, s0, 0.58F) * (1.0F - wOut);
 
 			float fwdIn = smoothstep((t - 0.16F) / 0.28F);
 			float fwdOut = smoothstep((t - 0.50F) / 0.50F);
@@ -150,15 +102,15 @@ public final class BallSportsAnimations {
 	}
 
 	/** 兼容旧签名（无左手与肘弯信息）。 */
-	public static void applyThirdPersonWrist(MatrixStack matrices, double tilt, double sideTilt,
+	public static void applyThirdPersonWrist(PoseStack matrices, double tilt, double sideTilt,
 											 float progress, PlayerHand hand,
 											 StrokeType stroke, Phases phases) {
 		applyThirdPersonWrist(matrices, tilt, sideTilt, progress, hand, stroke, phases,
-				false, 0.0F, 0.0F, false);
+				null, false);
 	}
 
 	/** 从玩家模型的平滑姿态中提取肘关节弯曲角与手别，转调第三人称双模式握持变换。 */
-	public static void applyThirdPersonWrist(MatrixStack matrices, double tilt, double sideTilt,
+	public static void applyThirdPersonWrist(PoseStack matrices, double tilt, double sideTilt,
 											 float progress, PlayerHand hand,
 											 StrokeType stroke, Phases phases,
 											 BallSportsModelPose.PoseState pose, boolean leftHanded) {
@@ -166,86 +118,47 @@ public final class BallSportsAnimations {
 		float elbowBend = pose != null && pose.active
 				? (isMainHeldArm ? pose.curElbowBend : pose.curOffElbowBend)
 				: 0.0F;
-		float elbowAxis = pose != null && pose.active && isMainHeldArm
-				? pose.curElbowAxis
-				: 0.0F;
-		boolean followElbow = pose != null && pose.active && pose.bendsActive
-				&& shouldFollowElbowBend();
-		applyThirdPersonWrist(matrices, tilt, sideTilt, progress, hand, stroke, phases,
-				leftHanded, elbowBend, elbowAxis, followElbow);
-	}
-
-	/**
-	 * 第三人称手持球拍变换（完整双模式握持：先叠加与 bendy-lib 一致的肘关节弯曲，
-	 * 再按「无 Sodium / 有 Sodium」选择对应握持位置与拍柄朝向，将拍柄精准卡在拳心内）。
-	 */
-	public static void applyThirdPersonWrist(MatrixStack matrices, double tilt, double sideTilt,
-											 float progress, PlayerHand hand,
-											 StrokeType stroke, Phases phases,
-											 boolean leftHanded, float elbowBendDeg,
-											 float elbowAxisDeg, boolean followElbow) {
+		boolean elbowActive = elbowBend > 0.5F;
 		int strokeSign = hand == PlayerHand.FOREHAND ? 1 : -1;
 		float handSign = leftHanded ? -1.0F : 1.0F;
-		boolean elbowActive = followElbow && elbowBendDeg > 0.5F;
+		// The elbow and both skin layers already use the same hinge as translateToHand.
+		matrices.translate(0, -2.0F / 16, 1.0F / 16);
+		matrices.mulPose(Axis.XP.rotationDegrees(elbowActive ? -74.0F : -52.0F));
+		matrices.mulPose(Axis.YP.rotationDegrees(-68.0F * handSign));
+		matrices.mulPose(Axis.ZP.rotationDegrees(4.0F * handSign));
 
-		// 1. 撤销 HeldItemFeatureRenderer 的后置偏移，先绕肘部 (0, 0.25, 0) 做与 bendy-lib 同向旋转，再恢复手部原点
-		if (elbowActive) {
-			matrices.translate(-handSign / 16.0F, -0.125F, 0.625F);
-			matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-180.0F));
-			matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(90.0F));
-
-			matrices.translate(0.0F, 0.25F, 0.0F);
-			float axisRad = -BallSportsModelPose.toRadians(elbowAxisDeg);
-			Vector3f rotAxis = new Vector3f(MathHelper.cos(axisRad), 0.0F, MathHelper.sin(axisRad));
-			matrices.multiply(new Quaternionf().rotateAxis(-BallSportsModelPose.toRadians(elbowBendDeg), rotAxis));
-			matrices.translate(0.0F, -0.25F, 0.0F);
-
-			matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-90.0F));
-			matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(180.0F));
-			matrices.translate(handSign / 16.0F, 0.125F, -0.625F);
-		}
-
-		// 2. 平移到物理拳心（Arm 坐标系 (-s/16, 9/16, 0)），再叠加有/无 Sodium 专属微调
-		GripProfile grip = selectThirdPersonGrip(elbowActive);
-		matrices.translate(-grip.offsetX * handSign, -0.125F - grip.offsetZ, 0.0625F - grip.offsetY);
-
-		// 3. 绕手心握柄点旋转出自然前指的横拍握姿 + 腕部倾斜/搓削/挥拍瞬间鞭打
-		matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(grip.pitchDeg));
-		matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(grip.yawDeg * handSign));
-		matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(grip.rollDeg * handSign));
-
-		matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees((float) (-sideTilt * SIDE_YAW_DEGREES * handSign)));
-		matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees((float) (tilt * (TILT_VISUAL_DEGREES * 0.65F) * strokeSign)));
+		matrices.mulPose(Axis.YP.rotationDegrees((float) (-sideTilt * SIDE_YAW_DEGREES * handSign)));
+		matrices.mulPose(Axis.ZP.rotationDegrees((float) (tilt * (TILT_VISUAL_DEGREES * 0.65F) * strokeSign * handSign)));
 		float actionHold = phases != null ? phases.actionHold : 0.0F;
 		if (actionHold > 1.0e-4F && stroke != null) {
 			if (stroke.isChop()) {
 				float chopRoll = hand == PlayerHand.FOREHAND ? -36.0F : 46.0F;
-				matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(chopRoll * actionHold * handSign));
+				matrices.mulPose(Axis.YP.rotationDegrees(chopRoll * actionHold * handSign));
 			} else if (stroke.isPush()) {
 				float pushRoll = hand == PlayerHand.FOREHAND ? -52.0F : 52.0F;
-				matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(pushRoll * actionHold * handSign));
+				matrices.mulPose(Axis.YP.rotationDegrees(pushRoll * actionHold * handSign));
 			}
 		}
-		float swing = MathHelper.clamp(progress, 0.0F, 1.0F);
+		float swing = Mth.clamp(progress, 0.0F, 1.0F);
 		if (swing > 0.0F) {
-			float snap = MathHelper.sin(swing * (float) Math.PI);
+			float snap = Mth.sin(swing * (float) Math.PI);
 			if (stroke == null || !stroke.isChop()) {
-				matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(14.0F * snap));
+				matrices.mulPose(Axis.XP.rotationDegrees(14.0F * snap));
 			}
-			matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(14.0F * snap * strokeSign * handSign));
+			matrices.mulPose(Axis.YP.rotationDegrees(14.0F * snap * strokeSign * handSign));
 		}
 
-		// 4. 在原版第三人称基准的基础上先绕拍柄→拍头轴（Y 轴）旋转 180°，再抵消 pingpong_paddle_v7.json
+		// 在原版第三人称基准的基础上先绕拍柄→拍头轴（Y 轴）旋转 180°，再抵消 pingpong_paddle_v7.json
 		//    的 thirdperson display 偏移与固定旋转，使红/黑胶皮内外朝向与第一人称一致且拍柄中段稳稳落在拳心
-		matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(180.0F));
+		matrices.mulPose(Axis.YP.rotationDegrees(180.0F));
 		matrices.translate(0.0F, 0.1890625F, 0.0F);
-		matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(90.0F * handSign));
-		matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-90.0F * handSign));
+		matrices.mulPose(Axis.ZP.rotationDegrees(90.0F * handSign));
+		matrices.mulPose(Axis.YP.rotationDegrees(-90.0F * handSign));
 		matrices.translate(-1.8F / 16.0F * handSign, 0.0F, 2.52F / 16.0F);
 	}
 
 	/** 兼容无 handBlend 的旧调用。 */
-	public static void applyFirstPerson(MatrixStack matrices, double tilt, double sideTilt,
+	public static void applyFirstPerson(PoseStack matrices, double tilt, double sideTilt,
 										Phases phases, PlayerHand hand,
 										StrokeType stroke, boolean inTable) {
 		applyFirstPerson(matrices, tilt, sideTilt, phases, hand,
@@ -253,7 +166,7 @@ public final class BallSportsAnimations {
 	}
 
 	/** 兼容旧签名（默认右手）。 */
-	public static void applyFirstPerson(MatrixStack matrices, double tilt, double sideTilt,
+	public static void applyFirstPerson(PoseStack matrices, double tilt, double sideTilt,
 										Phases phases, PlayerHand hand, float handBlend,
 										StrokeType stroke, boolean inTable) {
 		applyFirstPerson(matrices, tilt, sideTilt, phases, hand, handBlend, stroke, inTable, false);
@@ -263,15 +176,17 @@ public final class BallSportsAnimations {
 	 * 第一人称手持球拍变换（已在手部坐标系原点，绕手腕转动，不会甩出屏幕）。
 	 * 正手保持开放右侧握姿并向左前挥；反手横置拍头向左（-X）、黑面朝己、红面正对前方（-Z）击球。
 	 */
-	public static void applyFirstPerson(MatrixStack matrices, double tilt, double sideTilt,
+	public static void applyFirstPerson(PoseStack matrices, double tilt, double sideTilt,
 										Phases phases, PlayerHand hand, float handBlend,
 										StrokeType stroke, boolean inTable, boolean leftHanded) {
 		int handedSign = hand == PlayerHand.FOREHAND ? 1 : -1;
-		float bh = MathHelper.clamp(handBlend, 0.0F, 1.0F);
-		float handMirror = leftHanded ? -1.0F : 1.0F;
+		float bh = Mth.clamp(handBlend, 0.0F, 1.0F);
+		// Mirror the complete wrist motion (including swing offsets and tilt) without
+		// reversing mesh winding. Minecraft mirrors the item display transform itself.
+		if (leftHanded) matrices.scale(-1.0F, 1.0F, 1.0F);
 
 		if (inTable) {
-			matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-IN_TABLE_LEAN_DEGREES));
+			matrices.mulPose(Axis.XP.rotationDegrees(-IN_TABLE_LEAN_DEGREES));
 			matrices.translate(0.0F, -0.02F, -IN_TABLE_LEAN_REACH);
 		}
 
@@ -282,15 +197,15 @@ public final class BallSportsAnimations {
 
 		// 待机基准位姿：正手 (bh=0) 向画面内侧微收并抬高前移，确保整把拍面与完整拍柄稳稳落在 70~90 FOV 视野内不被裁切；反手 (bh=1) 收于胸前中下横置
 		matrices.translate(
-				MathHelper.lerp(bh, 0.06F * handMirror, -0.22F * handMirror),
-				MathHelper.lerp(bh, 0.00F, 0.16F),
-				0.00F);
+				Mth.lerp(bh, -0.08F - 0.09F * w, -0.22F),
+				Mth.lerp(bh, 0.08F, 0.16F),
+				Mth.lerp(bh, -0.08F - 0.08F * w, 0.00F));
 		if (hasMotion && bh > 1.0e-4F) {
 			applyBackhandFirstPersonOffset(matrices, w, f, fo, bh, stroke);
 		}
-		matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(MathHelper.lerp(bh, -10.0F, 104.0F) * handMirror));
-		matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(MathHelper.lerp(bh, -6.0F, -12.0F) * handMirror));
-		matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(MathHelper.lerp(bh, 0.0F, -78.0F)));
+		matrices.mulPose(Axis.YP.rotationDegrees(Mth.lerp(bh, -34.0F, 104.0F)));
+		matrices.mulPose(Axis.ZP.rotationDegrees(Mth.lerp(bh, -6.0F, -12.0F)));
+		matrices.mulPose(Axis.XP.rotationDegrees(Mth.lerp(bh, 0.0F, -78.0F)));
 
 		if (hasMotion) {
 			if (stroke == null) {
@@ -317,16 +232,17 @@ public final class BallSportsAnimations {
 		}
 
 		applyPaddleAngle(matrices, tilt, sideTilt, bh);
+		if (leftHanded) matrices.scale(-1.0F, 1.0F, 1.0F);
 	}
 
 	/** 兼容旧签名（静态摆拍）。 */
-	public static void apply(MatrixStack matrices, double tilt, double sideTilt, float progress, PlayerHand hand,
+	public static void apply(PoseStack matrices, double tilt, double sideTilt, float progress, PlayerHand hand,
 							 StrokeType stroke, boolean inTable) {
 		Phases phases = computePhases(progress > 0.0F, progress, false, 0.0, 0.0F);
 		applyFirstPerson(matrices, tilt, sideTilt, phases, hand, stroke, inTable);
 	}
 
-	private static void applyBackhandFirstPersonOffset(MatrixStack m, float w, float f, float fo,
+	private static void applyBackhandFirstPersonOffset(PoseStack m, float w, float f, float fo,
 													   float bh, StrokeType stroke) {
 		float sx;
 		float sy;
@@ -351,106 +267,106 @@ public final class BallSportsAnimations {
 		m.translate(sx * bh, sy * bh, sz * bh);
 	}
 
-	private static void applyPaddleAngle(MatrixStack matrices, double tilt, double sideTilt, float bh) {
-		float yRot = MathHelper.lerp(bh,
+	private static void applyPaddleAngle(PoseStack matrices, double tilt, double sideTilt, float bh) {
+		float yRot = Mth.lerp(bh,
 				(float) (-sideTilt * SIDE_YAW_DEGREES),
 				(float) (tilt * (TILT_VISUAL_DEGREES * 0.65F)));
-		float zRot = MathHelper.lerp(bh,
+		float zRot = Mth.lerp(bh,
 				(float) (tilt * (TILT_VISUAL_DEGREES * 0.72F)),
 				(float) (sideTilt * 32.0F));
-		float xRot = MathHelper.lerp(bh,
+		float xRot = Mth.lerp(bh,
 				(float) (-sideTilt * (SIDE_ROLL_DEGREES * 0.5F)),
 				(float) (sideTilt * 10.0F));
-		matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(yRot));
-		matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(zRot));
-		matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(xRot));
+		matrices.mulPose(Axis.YP.rotationDegrees(yRot));
+		matrices.mulPose(Axis.ZP.rotationDegrees(zRot));
+		matrices.mulPose(Axis.XP.rotationDegrees(xRot));
 	}
 
 	/** 攻球：正手从右后向左侧横扫；反手在横置拍头向左（+90°左偏）的基础上稳稳前送平击。 */
-	private static void applyDrive(MatrixStack m, float windup, float forward, float follow, int sign) {
+	private static void applyDrive(PoseStack m, float windup, float forward, float follow, int sign) {
 		if (sign > 0) {
 			m.translate(
 					0.19F * windup - 0.34F * forward - 0.16F * follow,
 					0.02F * windup + 0.06F * forward + 0.06F * follow,
 					0.12F * windup - 0.24F * forward - 0.08F * follow);
-			m.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-38.0F * windup + 54.0F * forward + 26.0F * follow));
-			m.multiply(RotationAxis.POSITIVE_X.rotationDegrees(10.0F * windup - 20.0F * forward - 10.0F * follow));
+			m.mulPose(Axis.YP.rotationDegrees(-38.0F * windup + 54.0F * forward + 26.0F * follow));
+			m.mulPose(Axis.XP.rotationDegrees(10.0F * windup - 20.0F * forward - 10.0F * follow));
 		} else {
-			m.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(-6.0F * windup + 8.0F * forward + 4.0F * follow));
-			m.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-6.0F * windup + 16.0F * forward + 6.0F * follow));
-			m.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-8.0F * windup + 10.0F * forward + 4.0F * follow));
+			m.mulPose(Axis.ZP.rotationDegrees(-6.0F * windup + 8.0F * forward + 4.0F * follow));
+			m.mulPose(Axis.YP.rotationDegrees(-6.0F * windup + 16.0F * forward + 6.0F * follow));
+			m.mulPose(Axis.XP.rotationDegrees(-8.0F * windup + 10.0F * forward + 4.0F * follow));
 		}
 	}
 
 	/** 拉弧圈：正手经典向右后方舒展引拍、不向下掉出屏幕，随即向前上方迎球猛拉收拍；反手腹前微沉再爆发上提收拍。 */
-	private static void applyLoop(MatrixStack m, float windup, float forward, float follow, int sign) {
+	private static void applyLoop(PoseStack m, float windup, float forward, float follow, int sign) {
 		if (sign > 0) {
 			m.translate(
 					0.21F * windup - 0.34F * forward - 0.16F * follow,
 					0.02F * windup + 0.14F * forward + 0.10F * follow,
 					0.16F * windup - 0.24F * forward - 0.08F * follow);
-			m.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-42.0F * windup + 56.0F * forward + 26.0F * follow));
-			m.multiply(RotationAxis.POSITIVE_X.rotationDegrees(14.0F * windup - 38.0F * forward - 20.0F * follow));
+			m.mulPose(Axis.YP.rotationDegrees(-42.0F * windup + 56.0F * forward + 26.0F * follow));
+			m.mulPose(Axis.XP.rotationDegrees(14.0F * windup - 38.0F * forward - 20.0F * follow));
 		} else {
-			m.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(10.0F * windup - 4.0F * forward - 2.0F * follow));
-			m.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(8.0F * windup + 26.0F * forward + 12.0F * follow));
-			m.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-14.0F * windup + 14.0F * forward + 6.0F * follow));
+			m.mulPose(Axis.ZP.rotationDegrees(10.0F * windup - 4.0F * forward - 2.0F * follow));
+			m.mulPose(Axis.YP.rotationDegrees(8.0F * windup + 26.0F * forward + 12.0F * follow));
+			m.mulPose(Axis.XP.rotationDegrees(-14.0F * windup + 14.0F * forward + 6.0F * follow));
 		}
 	}
 
 	/** 搓球：正手旋转黑胶皮向左前平推；反手保持拍头向左前、打开上仰角前送。 */
-	private static void applyPush(MatrixStack m, float windup, float forward, float follow,
+	private static void applyPush(PoseStack m, float windup, float forward, float follow,
 								  float actionHold, int sign) {
 		if (sign > 0) {
 			m.translate(
 					0.08F * windup - 0.14F * forward - 0.06F * follow,
 					-0.06F * windup - 0.07F * forward - 0.03F * follow,
 					0.05F * windup - 0.20F * forward - 0.07F * follow);
-			m.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-16.0F * windup + 26.0F * forward));
-			m.multiply(RotationAxis.POSITIVE_X.rotationDegrees(14.0F * windup + 12.0F * forward));
-			m.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(-58.0F * actionHold));
+			m.mulPose(Axis.YP.rotationDegrees(-16.0F * windup + 26.0F * forward));
+			m.mulPose(Axis.XP.rotationDegrees(14.0F * windup + 12.0F * forward));
+			m.mulPose(Axis.ZP.rotationDegrees(-58.0F * actionHold));
 		} else {
-			m.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(6.0F * windup - 8.0F * forward));
-			m.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-12.0F * windup - 38.0F * actionHold - 8.0F * forward));
-			m.multiply(RotationAxis.POSITIVE_X.rotationDegrees(4.0F * windup - 10.0F * forward));
+			m.mulPose(Axis.ZP.rotationDegrees(6.0F * windup - 8.0F * forward));
+			m.mulPose(Axis.YP.rotationDegrees(-12.0F * windup - 38.0F * actionHold - 8.0F * forward));
+			m.mulPose(Axis.XP.rotationDegrees(4.0F * windup - 10.0F * forward));
 		}
 	}
 
 	/** 削球：正手适度打开黑胶皮向下深切；反手保持拍头向左前、打开击球面向上前迎球深切（不再反转指向镜头）。 */
-	private static void applyChop(MatrixStack m, float windup, float forward, float follow,
+	private static void applyChop(PoseStack m, float windup, float forward, float follow,
 								  float chopHold, int sign) {
 		if (sign > 0) {
 			m.translate(
 					0.16F * windup - 0.24F * forward - 0.10F * follow,
 					0.20F * windup - 0.32F * forward - 0.16F * follow,
 					0.02F * windup - 0.18F * forward - 0.05F * follow);
-			m.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-20.0F * windup + 30.0F * forward + 14.0F * follow));
-			m.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-18.0F * windup + 48.0F * forward + 22.0F * follow));
-			m.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(-38.0F * chopHold));
+			m.mulPose(Axis.YP.rotationDegrees(-20.0F * windup + 30.0F * forward + 14.0F * follow));
+			m.mulPose(Axis.XP.rotationDegrees(-18.0F * windup + 48.0F * forward + 22.0F * follow));
+			m.mulPose(Axis.ZP.rotationDegrees(-38.0F * chopHold));
 		} else {
-			m.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(4.0F * windup - 6.0F * forward - 2.0F * follow));
-			m.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-16.0F * windup - 34.0F * chopHold - 10.0F * forward));
-			m.multiply(RotationAxis.POSITIVE_X.rotationDegrees(2.0F * windup - 14.0F * forward - 6.0F * follow));
+			m.mulPose(Axis.ZP.rotationDegrees(4.0F * windup - 6.0F * forward - 2.0F * follow));
+			m.mulPose(Axis.YP.rotationDegrees(-16.0F * windup - 34.0F * chopHold - 10.0F * forward));
+			m.mulPose(Axis.XP.rotationDegrees(2.0F * windup - 14.0F * forward - 6.0F * follow));
 		}
 	}
 
 	private static float smoothstep(float t) {
-		float x = MathHelper.clamp(t, 0.0F, 1.0F);
+		float x = Mth.clamp(t, 0.0F, 1.0F);
 		return x * x * (3.0F - 2.0F * x);
 	}
 
 	private static float easeOutCubic(float t) {
-		float x = 1.0F - MathHelper.clamp(t, 0.0F, 1.0F);
+		float x = 1.0F - Mth.clamp(t, 0.0F, 1.0F);
 		return 1.0F - x * x * x;
 	}
 
 	private static float easeInOutCubic(float t) {
-		float x = MathHelper.clamp(t, 0.0F, 1.0F);
+		float x = Mth.clamp(t, 0.0F, 1.0F);
 		return x < 0.5F ? 4.0F * x * x * x : 1.0F - (float) Math.pow(-2.0 * x + 2.0, 3) * 0.5F;
 	}
 
 	private static float easeOutExpo(float t) {
-		float x = MathHelper.clamp(t, 0.0F, 1.0F);
+		float x = Mth.clamp(t, 0.0F, 1.0F);
 		return x >= 1.0F ? 1.0F : 1.0F - (float) Math.pow(2.0, -9.0 * x);
 	}
 
@@ -496,7 +412,7 @@ public final class BallSportsAnimations {
 							BallSportsClientState.BadmintonMotionType.NONE),
 					false);
 		}
-		boolean airborne = !entity.isOnGround();
+		boolean airborne = !entity.onGround();
 		BallSportsClientState.BadmintonMotionType motion;
 		boolean swinging;
 		float progress;
@@ -514,11 +430,11 @@ public final class BallSportsAnimations {
 			progress = BallSportsClientState.badmintonSwingProgress();
 			startWindup = BallSportsClientState.badmintonSwingStartWindup();
 			boolean serveReady = !charging && !swinging
-					&& entity.getMainHandStack().getItem() instanceof io.github.hiroaaaa.ballsports.sport.badminton.item.BadmintonRacketItem
-					&& entity.getOffHandStack().isOf(ModItems.SHUTTLECOCK)
-					&& entity.getWorld() != null
+					&& entity.getMainHandItem().getItem() instanceof io.github.hiroaaaa.ballsports.sport.badminton.item.BadmintonRacketItem
+					&& entity.getOffhandItem().is(ModItems.SHUTTLECOCK)
+					&& entity.level() != null
 					&& !io.github.hiroaaaa.ballsports.sport.badminton.item.ShuttlecockItem.hasLiveRallyShuttleNear(
-					entity.getWorld(), entity.getPos());
+					entity.level(), entity.position());
 			if (serveCharging) {
 				motion = BallSportsClientState.badmintonServeStyle() == BallSportsClientState.BadmintonServeStyle.BACKHAND
 						? BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_BACKHAND
@@ -543,7 +459,7 @@ public final class BallSportsAnimations {
 				motion = BallSportsClientState.BadmintonMotionType.NONE;
 			}
 		} else {
-			PaddlePoseCache.Pose pose = PaddlePoseCache.get(entity.getUuid());
+			PaddlePoseCache.Pose pose = PaddlePoseCache.get(entity.getUUID());
 			StrokeType stroke = pose.stroke != null ? pose.stroke : StrokeType.DRIVE_FOREHAND;
 			swinging = pose.swingTicks > 0;
 			progress = PaddlePoseCache.swingProgressOf(pose, tickDelta);
@@ -568,7 +484,7 @@ public final class BallSportsAnimations {
 						? BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_BACKHAND
 						: BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_FOREHAND;
 				chargeRatio = Math.max(0.42F, pose.badmintonHoldCharge);
-			} else if (pose.badmintonHoldState == 1 && entity.getOffHandStack().isOf(ModItems.SHUTTLECOCK)) {
+			} else if (pose.badmintonHoldState == 1 && entity.getOffhandItem().is(ModItems.SHUTTLECOCK)) {
 				charging = true;
 				motion = pose.badmintonServeBackhand
 						? BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_BACKHAND
@@ -618,7 +534,7 @@ public final class BallSportsAnimations {
 			if (!charging) {
 				return new BadmintonPhases(0.0F, 0.0F, 0.0F, 0.0F, false, false);
 			}
-			float c = MathHelper.clamp(chargeRatio, 0.0F, 1.0F);
+			float c = Mth.clamp(chargeRatio, 0.0F, 1.0F);
 			float w = easeOutCubic(c);
 			float tremor = c > 0.88F
 					? (float) Math.sin(System.nanoTime() * 4.5e-8) * ((c - 0.88F) / 0.12F)
@@ -626,8 +542,8 @@ public final class BallSportsAnimations {
 			return new BadmintonPhases(w, 0.0F, 0.0F, tremor, true, false);
 		}
 
-		float p = MathHelper.clamp(progress, 0.0F, 1.0F);
-		float s0 = MathHelper.clamp(startWindup, 0.0F, 1.0F);
+		float p = Mth.clamp(progress, 0.0F, 1.0F);
+		float s0 = Mth.clamp(startWindup, 0.0F, 1.0F);
 
 		if (motion == BallSportsClientState.BadmintonMotionType.UNDERHAND_SCOOP) {
 			float windup;
@@ -644,7 +560,7 @@ public final class BallSportsAnimations {
 			} else {
 				// 不蓄力短按右键：第1段 0~30% 快速深探下潜至完整低位 w=1.0 -> 第2段 30%~65% 爆发上兜 -> 第3段 65%~100% 随挥回正
 				if (p < 0.30F) {
-					windup = MathHelper.lerp(easeOutCubic(p / 0.26F), s0, 1.0F);
+					windup = Mth.lerp(easeOutCubic(p / 0.26F), s0, 1.0F);
 				} else {
 					windup = 1.0F - easeOutCubic((p - 0.30F) / 0.24F);
 				}
@@ -674,7 +590,7 @@ public final class BallSportsAnimations {
 			} else {
 				// 短按发球：前 38% 放球与引拍到位 -> 38%~72% 释放弹出/正手高挑 -> 后段平滑回正
 				windup = p < 0.38F
-						? MathHelper.lerp(easeOutCubic(p / 0.34F), s0, 1.0F)
+						? Mth.lerp(easeOutCubic(p / 0.34F), s0, 1.0F)
 						: 1.0F - easeOutCubic((p - 0.38F) / 0.24F);
 				float snapDur = motion == BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_BACKHAND ? 0.22F : 0.30F;
 				float pushIn = p <= 0.36F ? 0.0F : easeOutExpo((p - 0.36F) / snapDur);
@@ -691,7 +607,7 @@ public final class BallSportsAnimations {
 			windup = s0 * (1.0F - easeOutCubic(p / 0.22F));
 		} else {
 			if (p < 0.08F) {
-				windup = MathHelper.lerp(easeOutCubic(p / 0.08F), s0, 0.90F);
+				windup = Mth.lerp(easeOutCubic(p / 0.08F), s0, 0.90F);
 			} else {
 				windup = 0.90F * (1.0F - easeOutCubic((p - 0.08F) / 0.16F));
 			}
@@ -711,7 +627,7 @@ public final class BallSportsAnimations {
 	 * 1) 待机架拍；2) 左键高位架拍（绝不往下引拍）；3) 左键高位鞭打 / 空中跳杀；
 	 * 4) 右键低位沉拍开面；5) 右键由下往上 100°+ 弧线兜捞翻转。
 	 */
-	public static void applyBadmintonFirstPerson(MatrixStack matrices, BadmintonPhases phases,
+	public static void applyBadmintonFirstPerson(PoseStack matrices, BadmintonPhases phases,
 												 BallSportsClientState.BadmintonMotionType motion,
 												 boolean airborne, boolean leftHanded) {
 		float hs = leftHanded ? -1.0F : 1.0F;
@@ -768,78 +684,59 @@ public final class BallSportsAnimations {
 		matrices.translate(dx, dy, dz);
 		// 围绕拍柄底端握持锚点 (0, -0.02, 0) 做纯净俯仰旋转，彻底取消斜角歪扭
 		matrices.translate(0.0F, -0.02F, 0.0F);
-		matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(rotY));
-		matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(rotX));
-		matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(rotZ));
+		matrices.mulPose(Axis.YP.rotationDegrees(rotY));
+		matrices.mulPose(Axis.XP.rotationDegrees(rotX));
+		matrices.mulPose(Axis.ZP.rotationDegrees(rotZ));
 		matrices.translate(0.0F, 0.02F, 0.0F);
 	}
 
-	/**
-	 * 羽毛球拍第三人称姿态变换（拍面正朝前方、沿纵向正手平面挥摆，取消侧斜偏转）。
-	 */
-	public static void applyBadmintonThirdPerson(MatrixStack matrices, BadmintonPhases phases,
-												 BallSportsClientState.BadmintonMotionType motion,
-												 BallSportsModelPose.PoseState pose, boolean leftHanded) {
-		float handSign = leftHanded ? -1.0F : 1.0F;
-		boolean isMainHeldArm = pose != null && (leftHanded == pose.paddleLeftHand);
-		float elbowBendDeg = pose != null && pose.active
-				? (isMainHeldArm ? pose.curElbowBend : pose.curOffElbowBend)
-				: 0.0F;
-		float elbowAxisDeg = pose != null && pose.active && isMainHeldArm
-				? pose.curElbowAxis
-				: 0.0F;
-		boolean followElbow = pose != null && pose.active && pose.bendsActive && shouldFollowElbowBend();
-		if (followElbow && elbowBendDeg > 0.5F) {
-			matrices.translate(-handSign / 16.0F, -0.125F, 0.625F);
-			matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-180.0F));
-			matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(90.0F));
-
-			matrices.translate(0.0F, 0.25F, 0.0F);
-			float axisRad = -BallSportsModelPose.toRadians(elbowAxisDeg);
-			Vector3f rotAxis = new Vector3f(MathHelper.cos(axisRad), 0.0F, MathHelper.sin(axisRad));
-			matrices.multiply(new Quaternionf().rotateAxis(-BallSportsModelPose.toRadians(elbowBendDeg), rotAxis));
-			matrices.translate(0.0F, -0.25F, 0.0F);
-
-			matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-90.0F));
-			matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(180.0F));
-			matrices.translate(handSign / 16.0F, 0.125F, -0.625F);
-		}
-
-		float w = phases != null ? phases.windup : 0.0F;
-		float s = phases != null ? phases.strike : 0.0F;
-		if (w <= 1.0e-4F && s <= 1.0e-4F) {
-			return;
-		}
-
+	/** Keep the centre of the grip at the knuckles while the shaft moves through the stroke. */
+	public static void applyBadmintonThirdPerson(PoseStack matrices, BadmintonPhases phases,
+												  BallSportsClientState.BadmintonMotionType motion,
+												  BallSportsModelPose.PoseState pose, boolean leftHanded) {
+		float sign = leftHanded ? -1.0F : 1.0F;
+		float w = phases != null ? phases.windup : 0;
+		float s = phases != null ? phases.strike : 0;
+		float pitch = -115.0F, across = 8.0F, face = 45.0F;
 		if (motion == BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_BACKHAND) {
-			// 第三人称反手发球：拍杆向身前内侧横架胸前、拍面朝网微后仰，松手瞬间干脆向前偏外平推
-			float invYaw = followElbow ? -54.0F : -62.0F;
-			matrices.translate(-0.03F * w * handSign + 0.03F * s * handSign, 0.02F * w, -0.10F * s);
-			matrices.translate(0.0F, -0.06F, 0.0F);
-			matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees((invYaw * w - 24.0F * s) * handSign));
-			matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees((-14.0F * w + 6.0F * s) * handSign));
-			matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-16.0F * w - 10.0F * s));
-			matrices.translate(0.0F, 0.06F, 0.0F);
-			return;
-		}
-		// 围绕第三人称握柄底端锚点旋转（保持拍面正朝前方，发球按反手/正手分化挥摆角度）
-		matrices.translate(0.0F, -0.06F, 0.0F);
-		if (motion == BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_FOREHAND) {
-			matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-56.0F * w + 42.0F * s));
+			pitch += 62 * w + 19 * s;
+			across -= 70 * w + 26 * s;
+			face -= 38 * w;
+		} else if (motion == BallSportsClientState.BadmintonMotionType.BADMINTON_SERVE_FOREHAND) {
+			// Sweep out to the side while the shaft passes through its lowest angle.
+			pitch += 210 * w - 33 * s;
+			across += 24 * w + 52 * Mth.sin(w * (float) Math.PI);
 		} else if (motion == BallSportsClientState.BadmintonMotionType.UNDERHAND_SCOOP) {
-			matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-78.0F * w + 48.0F * s));
+			pitch += 76 * w - 33 * s;
 		} else if (motion == BallSportsClientState.BadmintonMotionType.JUMP_SMASH) {
-			matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(40.0F * w - 92.0F * s));
+			pitch += -120 * w + 68 * s;
 		} else {
-			matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(30.0F * w - 72.0F * s));
+			pitch += -105 * w + 35 * s;
 		}
-		matrices.translate(0.0F, 0.06F, 0.0F);
+
+		// Return to the hand's local axes, then compensate the player's already interpolated swing.
+		matrices.translate(0, -2.0F / 16, 1.0F / 16);
+		matrices.mulPose(Axis.YP.rotationDegrees(180));
+		matrices.mulPose(Axis.XP.rotationDegrees(90));
+		if (pose != null && pose.active && leftHanded == pose.paddleLeftHand) {
+			matrices.mulPose(Axis.XP.rotationDegrees(18 - pose.curArmPitch + pose.curElbowBend));
+			matrices.mulPose(Axis.YP.rotationDegrees(-pose.curArmYaw));
+			matrices.mulPose(Axis.ZP.rotationDegrees(-pose.curArmRoll));
+		}
+		matrices.mulPose(Axis.XP.rotationDegrees(pitch));
+		matrices.mulPose(Axis.ZP.rotationDegrees(across * sign));
+		matrices.mulPose(Axis.YP.rotationDegrees(face * sign));
+
+		// Undo the third-person item display transform around model pixel (8, 2.6, 8).
+		matrices.translate(0, (8.0F - 2.6F) * 0.85F / 16, 0);
+		matrices.mulPose(Axis.XP.rotationDegrees(-68));
+		matrices.translate(0, -2.6F / 16, -1.4F / 16);
 	}
 
 	/**
 	 * 第 2 层：非玩家实体（车万女仆等，含任意自定义皮肤）第三人称手持球拍甩腕与胜利高举变换。
 	 */
-	public static void applyMaidThirdPersonRacket(MatrixStack matrices, int entityId, boolean isBadminton,
+	public static void applyMaidThirdPersonRacket(PoseStack matrices, int entityId, boolean isBadminton,
 												   float handSwingProgress, boolean leftHanded) {
 		float handSign = leftHanded ? -1.0F : 1.0F;
 		EntityAnimCache.BonePose cached = EntityAnimCache.sample(entityId);
@@ -856,49 +753,49 @@ public final class BallSportsAnimations {
 				if (stroke == StrokeType.BADMINTON_SERVE_BACKHAND) {
 					matrices.translate(-0.03F * bw * handSign + 0.03F * bs * handSign, 0.02F * bw, -0.10F * bs);
 					matrices.translate(0.0F, -0.06F, 0.0F);
-					matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees((-58.0F * bw - 24.0F * bs) * handSign));
-					matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees((-14.0F * bw + 6.0F * bs) * handSign));
-					matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-16.0F * bw - 10.0F * bs));
+					matrices.mulPose(Axis.YP.rotationDegrees((-58.0F * bw - 24.0F * bs) * handSign));
+					matrices.mulPose(Axis.ZP.rotationDegrees((-14.0F * bw + 6.0F * bs) * handSign));
+					matrices.mulPose(Axis.XP.rotationDegrees(-16.0F * bw - 10.0F * bs));
 					matrices.translate(0.0F, 0.06F, 0.0F);
 					return;
 				}
 				matrices.translate(0.0F, -0.06F, 0.0F);
 				if (stroke == StrokeType.BADMINTON_SERVE_FOREHAND) {
-					matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-58.0F * bw + 44.0F * bs));
+					matrices.mulPose(Axis.XP.rotationDegrees(-58.0F * bw + 44.0F * bs));
 				} else if (stroke == StrokeType.PUSH_FOREHAND || stroke == StrokeType.BADMINTON_WINDUP_SCOOP) {
-					matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-78.0F * bw + 50.0F * bs));
+					matrices.mulPose(Axis.XP.rotationDegrees(-78.0F * bw + 50.0F * bs));
 				} else if (stroke == StrokeType.CHOP_FOREHAND || stroke == StrokeType.BADMINTON_WINDUP_SMASH) {
-					matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(42.0F * bw - 96.0F * bs));
+					matrices.mulPose(Axis.XP.rotationDegrees(42.0F * bw - 96.0F * bs));
 				} else {
-					matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(32.0F * bw - 74.0F * bs));
+					matrices.mulPose(Axis.XP.rotationDegrees(32.0F * bw - 74.0F * bs));
 				}
 				matrices.translate(0.0F, 0.06F, 0.0F);
 			} else {
 				// 乒乓球第 2 层手腕增强：严格分离引拍（pw）与前冲随挥（pf/pfo），确保正反手与压拍方向一致
 				float pw = cached.pingpongWindup;
-				float fwd = MathHelper.clamp(cached.pingpongStrike + 0.65F * cached.pingpongFollow, 0.0F, 1.25F);
+				float fwd = Mth.clamp(cached.pingpongStrike + 0.65F * cached.pingpongFollow, 0.0F, 1.25F);
 				float sideSign = (backhand ? -1.0F : 1.0F) * handSign;
 				if (stroke == StrokeType.PINGPONG_WINDUP_FOREHAND || stroke == StrokeType.PINGPONG_WINDUP_BACKHAND) {
-					matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(22.0F * pw));
-					matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-30.0F * pw * sideSign));
+					matrices.mulPose(Axis.XP.rotationDegrees(22.0F * pw));
+					matrices.mulPose(Axis.YP.rotationDegrees(-30.0F * pw * sideSign));
 				} else if (stroke.isChop()) {
-					matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(30.0F * pw - 62.0F * fwd));
-					matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-26.0F * pw * sideSign + 32.0F * fwd * sideSign));
+					matrices.mulPose(Axis.XP.rotationDegrees(30.0F * pw - 62.0F * fwd));
+					matrices.mulPose(Axis.YP.rotationDegrees(-26.0F * pw * sideSign + 32.0F * fwd * sideSign));
 				} else if (stroke.isLoop()) {
-					matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(24.0F * pw - 46.0F * fwd));
-					matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-34.0F * pw * sideSign + 42.0F * fwd * sideSign));
+					matrices.mulPose(Axis.XP.rotationDegrees(24.0F * pw - 46.0F * fwd));
+					matrices.mulPose(Axis.YP.rotationDegrees(-34.0F * pw * sideSign + 42.0F * fwd * sideSign));
 				} else {
-					matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(16.0F * pw - 34.0F * fwd));
-					matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-28.0F * pw * sideSign + 34.0F * fwd * sideSign));
+					matrices.mulPose(Axis.XP.rotationDegrees(16.0F * pw - 34.0F * fwd));
+					matrices.mulPose(Axis.YP.rotationDegrees(-28.0F * pw * sideSign + 34.0F * fwd * sideSign));
 				}
 			}
 			return;
 		}
-		float p = MathHelper.clamp(handSwingProgress, 0.0F, 1.0F);
+		float p = Mth.clamp(handSwingProgress, 0.0F, 1.0F);
 		if (p > 1.0e-4F) {
-			float snap = MathHelper.sin(p * (float) Math.PI);
-			matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees((isBadminton ? -36.0F : -28.0F) * snap));
-			matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(20.0F * snap * handSign));
+			float snap = Mth.sin(p * (float) Math.PI);
+			matrices.mulPose(Axis.XP.rotationDegrees((isBadminton ? -36.0F : -28.0F) * snap));
+			matrices.mulPose(Axis.YP.rotationDegrees(20.0F * snap * handSign));
 		}
 	}
 }

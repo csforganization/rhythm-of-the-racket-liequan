@@ -1,6 +1,7 @@
 package io.github.hiroaaaa.ballsports.sport.pingpong.item;
 
 
+import net.minecraft.world.item.component.TooltipDisplay;
 import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.core.util.HallPlacement;
 import io.github.hiroaaaa.ballsports.core.util.StructureBuilderHelper;
@@ -10,28 +11,28 @@ import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlock;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
 import io.github.hiroaaaa.ballsports.core.util.BallSportsAdvancements;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.ChestBlock;
-import net.minecraft.block.entity.BlockEntity;
-import net.minecraft.block.entity.ChestBlockEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.tooltip.TooltipType;
-import net.minecraft.particle.ParticleTypes;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.sound.SoundCategory;
-import net.minecraft.sound.SoundEvents;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-import net.minecraft.util.Hand;
-import net.minecraft.util.TypedActionResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.world.World;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.ChestBlock;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.ChestBlockEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.network.chat.Component;
+import net.minecraft.ChatFormatting;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.level.Level;
 
 import java.util.List;
 
@@ -50,24 +51,24 @@ public class GiantPingPongHallBuilderItem extends Item {
 			1, DEPTH, HALF_WIDTH, -1, HEIGHT, CENTER_DEPTH, 3, 1,
 			96, 14.0, 3.0, 14.0, 1.0F, 0.90F, 0.90F, 1.15F);
 
-	public GiantPingPongHallBuilderItem(Settings settings) {
+	public GiantPingPongHallBuilderItem(Properties settings) {
 		super(settings);
 	}
 
 	@Override
-	public void appendTooltip(ItemStack stack, TooltipContext context, List<Text> tooltip, TooltipType type) {
-		tooltip.add(Text.translatable("item.ballsports.giant_pingpong_hall_builder.tip1").formatted(Formatting.GOLD));
-		tooltip.add(Text.translatable("item.ballsports.giant_pingpong_hall_builder.tip2").formatted(Formatting.GRAY));
+	public void appendHoverText(ItemStack stack, TooltipContext context, TooltipDisplay display, java.util.function.Consumer<Component> tooltip, TooltipFlag type) {
+		tooltip.accept(Component.translatable("item.ballsports.giant_pingpong_hall_builder.tip1").withStyle(ChatFormatting.GOLD));
+		tooltip.accept(Component.translatable("item.ballsports.giant_pingpong_hall_builder.tip2").withStyle(ChatFormatting.GRAY));
 	}
 
 	@Override
-	public TypedActionResult<ItemStack> use(World world, PlayerEntity user, Hand hand) {
+	public InteractionResult use(Level world, Player user, InteractionHand hand) {
 		return StructureBuilderHelper.handleUse(
 				this, world, user, hand, SPEC,
-				Text.translatable("message.ballsports.hall_out_of_bounds"),
-				Text.translatable("message.ballsports.card_parlor_blocked"),
-				Text.translatable("message.ballsports.giant_hall_built"),
-				false, null, null,
+				Component.translatable("message.ballsports.hall_out_of_bounds"),
+				Component.translatable("message.ballsports.card_parlor_blocked"),
+				Component.translatable("message.ballsports.giant_hall_built"),
+				false, null, StructureBuilderHelper.allowSkipExceptCore(CENTER_DEPTH, 1),
 				(serverWorld, player, base, forward, right) -> {
 					buildGiantHall(serverWorld, base, forward, right);
 					return true;
@@ -75,21 +76,21 @@ public class GiantPingPongHallBuilderItem extends Item {
 				"build_hall");
 	}
 
-	private static void buildGiantHall(ServerWorld world, BlockPos base, Direction forward, Direction right) {
-		HallPlacement placement = new HallPlacement(world, Block.NOTIFY_LISTENERS);
-		BlockState air = Blocks.AIR.getDefaultState();
-		BlockState baseStone = Blocks.STONE_BRICKS.getDefaultState();
-		BlockState blueFloor = ModBlocks.BLUE_COURT_FLOOR.getDefaultState();
-		BlockState cyanFloor = ModBlocks.CYAN_COURT_FLOOR.getDefaultState();
-		BlockState whiteFloor = ModBlocks.WHITE_COURT_FLOOR.getDefaultState();
-		BlockState orangeFloor = ModBlocks.ORANGE_COURT_FLOOR.getDefaultState();
-		BlockState wallLower = Blocks.SMOOTH_QUARTZ.getDefaultState();
-		BlockState wallUpper = Blocks.LIGHT_BLUE_STAINED_GLASS.getDefaultState();
-		BlockState pillar = Blocks.GRAY_CONCRETE.getDefaultState();
-		BlockState barrier = Blocks.BLUE_WOOL.getDefaultState();
-		BlockState roofGlass = Blocks.GLASS.getDefaultState();
-		BlockState roofBeam = Blocks.QUARTZ_PILLAR.getDefaultState();
-		BlockState roofLight = Blocks.SEA_LANTERN.getDefaultState();
+	private static void buildGiantHall(ServerLevel world, BlockPos base, Direction forward, Direction right) {
+		HallPlacement placement = new HallPlacement(world, Block.UPDATE_CLIENTS);
+		BlockState air = Blocks.AIR.defaultBlockState();
+		BlockState baseStone = Blocks.STONE_BRICKS.defaultBlockState();
+		BlockState blueFloor = ModBlocks.BLUE_COURT_FLOOR.defaultBlockState();
+		BlockState cyanFloor = ModBlocks.CYAN_COURT_FLOOR.defaultBlockState();
+		BlockState whiteFloor = ModBlocks.WHITE_COURT_FLOOR.defaultBlockState();
+		BlockState orangeFloor = ModBlocks.ORANGE_COURT_FLOOR.defaultBlockState();
+		BlockState wallLower = Blocks.SMOOTH_QUARTZ.defaultBlockState();
+		BlockState wallUpper = Blocks.STAINED_GLASS.lightBlue().defaultBlockState();
+		BlockState pillar = Blocks.CONCRETE.gray().defaultBlockState();
+		BlockState barrier = Blocks.WOOL.blue().defaultBlockState();
+		BlockState roofGlass = Blocks.GLASS.defaultBlockState();
+		BlockState roofBeam = Blocks.QUARTZ_PILLAR.defaultBlockState();
+		BlockState roofLight = Blocks.SEA_LANTERN.defaultBlockState();
 
 		// 1. 地基、发光赛事地胶、内部挑空、外墙幕墙与 28 格高全透天窗顶棚（全程使用 NOTIFY_LISTENERS 避免级联卡顿）
 		for (int d = 1; d <= DEPTH; d++) {
@@ -115,7 +116,7 @@ public class GiantPingPongHallBuilderItem extends Item {
 				} else if (outerTrim) {
 					floorState = orangeFloor;
 				} else {
-					floorState = Blocks.DARK_OAK_PLANKS.getDefaultState();
+					floorState = Blocks.DARK_OAK_PLANKS.defaultBlockState();
 				}
 				placement.set(offset(base, forward, right, d, w, 0), floorState);
 
@@ -157,20 +158,20 @@ public class GiantPingPongHallBuilderItem extends Item {
 
 		// 2. 入口迎宾踏板
 		for (int w = -4; w <= 4; w++) {
-			placement.set(offset(base, forward, right, 0, w, 0), Blocks.SMOOTH_QUARTZ.getDefaultState());
+			placement.set(offset(base, forward, right, 0, w, 0), Blocks.SMOOTH_QUARTZ.defaultBlockState());
 		}
 
 		// 3. 中央 19×31 巨型乒乓球台 + 0.90 格球网（d=29..59, w=-9..9）
 		boolean alongX = forward.getAxis() == Direction.Axis.X;
 		BlockPos tableCorePos = offset(base, forward, right, CENTER_DEPTH, 0, 1);
-		GiantPingPongTableBlock.placeWholeTable(world, tableCorePos, alongX, Block.NOTIFY_LISTENERS);
+		GiantPingPongTableBlock.placeWholeTable(world, tableCorePos, alongX, Block.UPDATE_CLIENTS);
 
 		// 4. 场边预设「无规则大乱斗」记分牌（置于中线旁 w=16，远离跑动区且高空可见）
 		BlockPos boardStand = offset(base, forward, right, CENTER_DEPTH, 16, 1);
-		placement.set(boardStand, Blocks.SMOOTH_QUARTZ.getDefaultState());
-		BlockPos boardPos = boardStand.up();
-		LoadedBlocks.set(world, boardPos, ModBlocks.SCOREBOARD.getDefaultState()
-				.with(ScoreboardBlock.FACING, right.getOpposite()), Block.NOTIFY_ALL);
+		placement.set(boardStand, Blocks.SMOOTH_QUARTZ.defaultBlockState());
+		BlockPos boardPos = boardStand.above();
+		StructureBuilderHelper.setBlockIfBreakable(world, boardPos, ModBlocks.SCOREBOARD.defaultBlockState()
+				.setValue(ScoreboardBlock.FACING, right.getOpposite()), Block.UPDATE_ALL);
 		BlockEntity boardBe = LoadedBlocks.entity(world, boardPos);
 		if (boardBe instanceof ScoreboardBlockEntity) {
 			((ScoreboardBlockEntity) boardBe).switchToNoRulesMode(11);
@@ -179,22 +180,23 @@ public class GiantPingPongHallBuilderItem extends Item {
 		// 5. 入口两侧大型球拍/球补给箱
 		for (int wChest : new int[]{-8, -5, 5, 8}) {
 			BlockPos cp = offset(base, forward, right, 2, wChest, 1);
-			LoadedBlocks.set(world, cp, Blocks.CHEST.getDefaultState().with(ChestBlock.FACING, forward), Block.NOTIFY_ALL);
+			StructureBuilderHelper.setBlockIfBreakable(world, cp,
+					Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, forward), Block.UPDATE_ALL);
 			BlockEntity be = LoadedBlocks.entity(world, cp);
 			if (be instanceof ChestBlockEntity) {
 				ChestBlockEntity chest = (ChestBlockEntity) be;
-				chest.setStack(0, io.github.hiroaaaa.ballsports.sport.pingpong.item.CustomPingPongPaddleItem.presetViscariaStandard());
-				chest.setStack(1, io.github.hiroaaaa.ballsports.sport.pingpong.item.CustomPingPongPaddleItem.presetFanZhendongPower());
-				chest.setStack(2, PingPongPaddleItem.dyedStack(0xB22222));
-				chest.setStack(3, PingPongPaddleItem.dyedStack(0x2563EB));
-				chest.setStack(4, new ItemStack(ModItems.PINGPONG_BALL, 16));
-				chest.setStack(5, new ItemStack(ModItems.PINGPONG_GUIDEBOOK));
+				chest.setItem(0, io.github.hiroaaaa.ballsports.sport.pingpong.item.CustomPingPongPaddleItem.presetViscariaStandard());
+				chest.setItem(1, io.github.hiroaaaa.ballsports.sport.pingpong.item.CustomPingPongPaddleItem.presetFanZhendongPower());
+				chest.setItem(2, PingPongPaddleItem.dyedStack(0xB22222));
+				chest.setItem(3, PingPongPaddleItem.dyedStack(0x2563EB));
+				chest.setItem(4, new ItemStack(ModItems.PINGPONG_BALL, 16));
+				chest.setItem(5, new ItemStack(ModItems.PINGPONG_GUIDEBOOK));
 			}
 		}
 		placement.finish();
 	}
 
 	private static BlockPos offset(BlockPos base, Direction forward, Direction right, int d, int w, int y) {
-		return base.offset(forward, d).offset(right, w).up(y);
+		return base.relative(forward, d).relative(right, w).above(y);
 	}
 }

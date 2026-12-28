@@ -1,11 +1,11 @@
 package io.github.hiroaaaa.ballsports.card;
 
 import java.util.concurrent.atomic.AtomicReferenceArray;
-import net.minecraft.block.BlockState;
-import net.minecraft.util.function.BooleanBiFunction;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.shapes.BooleanOp;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
 
 final class CardShapes {
     private static final AtomicReferenceArray<VoxelShape> CACHE =
@@ -17,9 +17,9 @@ final class CardShapes {
      * instead of the block entity (which would force a main-thread chunk load).
      */
     static VoxelShape forState(BlockState state, int dx, int dz) {
-        Direction front = state.get(CardTableBlock.FACING);
-        CardLayout layout = state.get(CardTableBlock.LAYOUT);
-        int count = state.get(CardTableBlock.SEATS);
+        Direction front = state.getValue(CardTableBlock.FACING);
+        CardLayout layout = state.getValue(CardTableBlock.LAYOUT);
+        int count = state.getValue(CardTableBlock.SEATS);
         return slice(layout, count, front, dx, dz);
     }
 
@@ -33,23 +33,23 @@ final class CardShapes {
     }
 
     static VoxelShape build(CardLayout from,int before,CardLayout layout,int count,Direction front,int dx,int dz,double t) {
-        double turn = Math.atan2(front.getOffsetX(), -front.getOffsetZ());
+        double turn = Math.atan2(front.getStepX(), -front.getStepZ());
         java.util.List<VoxelShape> parts = new java.util.ArrayList<>();
         if (dx == 0 && dz == 0) {
-            java.util.Collections.addAll(parts, VoxelShapes.cuboid(.08, 0, .08, .92, .13, .92),
-                    VoxelShapes.cuboid(.12, .13, .12, .88, .17, .88),
-                    VoxelShapes.cuboid(.17, .17, .17, .83, .67, .83),
-                    VoxelShapes.cuboid(.08, .67, .08, .92, .77, .92),
-                    VoxelShapes.cuboid(.41, .96, .365, .59, 1.037, .635));
+            java.util.Collections.addAll(parts, Shapes.box(.08, 0, .08, .92, .13, .92),
+                    Shapes.box(.12, .13, .12, .88, .17, .88),
+                    Shapes.box(.17, .17, .17, .83, .67, .83),
+                    Shapes.box(.08, .67, .08, .92, .77, .92),
+                    Shapes.box(.41, .96, .365, .59, 1.037, .635));
         }
         double shoe=CardLayout.mix(from==CardLayout.DEALER?1:0,layout==CardLayout.DEALER?1:0,t);
         if (shoe>.01) {
-            Direction right=front.rotateYClockwise();
-            double x=.5+.52*right.getOffsetX()+.22*front.getOffsetX()-dx;
-            double z=.5+.52*right.getOffsetZ()+.22*front.getOffsetZ()-dz;
-            double w=front.getOffsetX()==0?.145:.18,h=.325-w;
+            Direction right=front.getClockWise();
+            double x=.5+.52*right.getStepX()+.22*front.getStepX()-dx;
+            double z=.5+.52*right.getStepZ()+.22*front.getStepZ()-dz;
+            double w=front.getStepX()==0?.145:.18,h=.325-w;
             if (x+w>0 && x-w<1 && z+h>0 && z-h<1)
-                parts.add(VoxelShapes.cuboid(Math.max(0,x-w),.96,Math.max(0,z-h),
+                parts.add(Shapes.box(Math.max(0,x-w),.96,Math.max(0,z-h),
                         Math.min(1,x+w),.961+.19*shoe,Math.min(1,z+h)));
         }
         // Sample the convex surface at one model pixel per row.
@@ -62,7 +62,7 @@ final class CardShapes {
                     last = x;
                 }
             }
-            if (last >= first) parts.add(VoxelShapes.cuboid(first/16., .77, z/16., (last+1)/16., 1, (z+1)/16.));
+            if (last >= first) parts.add(Shapes.box(first/16., .77, z/16., (last+1)/16., 1, (z+1)/16.));
         }
         for (int i=0;i<Math.max(before,count);i++) {
             double angle=from.seatAngle(layout,i,before,count,t);
@@ -77,7 +77,7 @@ final class CardShapes {
                 double halfZ=(Math.abs(sin)*w+Math.abs(cos)*depth)*scale*.5;
                 if (u+halfX<=0 || u-halfX>=1 || v+halfZ<=0 || v-halfZ>=1) return;
                 if (Math.abs(sin*cos)<1e-6) {
-                    parts.add(VoxelShapes.cuboid(Math.max(0,u-halfX),y*scale,Math.max(0,v-halfZ),
+                    parts.add(Shapes.box(Math.max(0,u-halfX),y*scale,Math.max(0,v-halfZ),
                             Math.min(1,u+halfX),(y+h)*scale,Math.min(1,v+halfZ)));
                     return;
                 }
@@ -92,15 +92,15 @@ final class CardShapes {
                             end=col+1;
                         }
                     }
-                    if (end>start) parts.add(VoxelShapes.cuboid(start/16.,y*scale,row/16.,end/16.,(y+h)*scale,(row+1)/16.));
+                    if (end>start) parts.add(Shapes.box(start/16.,y*scale,row/16.,end/16.,(y+h)*scale,(row+1)/16.));
                 }
             });
         }
         // Merge similarly sized grids. Repeatedly simplifying a growing chair is quadratic.
-        if (parts.isEmpty()) return VoxelShapes.empty();
+        if (parts.isEmpty()) return Shapes.empty();
         for (int step = 1; step < parts.size(); step *= 2) {
             for (int i = 0; i + step < parts.size(); i += 2 * step) {
-                parts.set(i, VoxelShapes.combine(parts.get(i), parts.get(i + step), BooleanBiFunction.OR));
+                parts.set(i, Shapes.joinUnoptimized(parts.get(i), parts.get(i + step), BooleanOp.OR));
             }
         }
         return parts.get(0);

@@ -2,17 +2,98 @@ package io.github.hiroaaaa.ballsports.xiangqi;
 
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongDifficulty;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiBoard;
+import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiMove;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiMoveEvent;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiPiece;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiPieceType;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiRules;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiSide;
-import net.minecraft.nbt.NbtCompound;
+import net.minecraft.nbt.CompoundTag;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 public class XiangqiRulesTest {
+
+    @Test
+    void generatedMovesRespectDiscoveredChecksAndCannonScreens() {
+        XiangqiBoard board = new XiangqiBoard();
+        board.clear();
+        board.setPiece(4, 0, XiangqiPiece.RED_GENERAL);
+        board.setPiece(4, 9, XiangqiPiece.BLACK_GENERAL);
+        board.setPiece(4, 4, XiangqiPiece.RED_CHARIOT);
+        assertFalse(generated(board, 4, 4, 5, 4));
+        assertTrue(generated(board, 4, 4, 4, 5));
+
+        board.setPiece(4, 9, XiangqiPiece.EMPTY);
+        board.setPiece(3, 9, XiangqiPiece.BLACK_GENERAL);
+        board.setPiece(4, 4, XiangqiPiece.EMPTY);
+        board.setPiece(4, 7, XiangqiPiece.BLACK_CANNON);
+        board.setPiece(0, 3, XiangqiPiece.RED_CHARIOT);
+        assertFalse(board.isInCheck(XiangqiSide.RED));
+        assertFalse(generated(board, 0, 3, 4, 3));
+        board.setPiece(4, 3, XiangqiPiece.BLACK_SOLDIER);
+        assertTrue(board.isInCheck(XiangqiSide.RED));
+        assertFalse(generated(board, 0, 3, 0, 4));
+        assertFalse(generated(board, 0, 3, 4, 3));
+
+        board.setPiece(4, 7, XiangqiPiece.EMPTY);
+        board.setPiece(5, 2, XiangqiPiece.BLACK_HORSE);
+        board.setPiece(5, 1, XiangqiPiece.RED_CHARIOT);
+        board.setPiece(8, 1, XiangqiPiece.BLACK_SOLDIER);
+        assertFalse(board.isInCheck(XiangqiSide.RED));
+        assertFalse(generated(board, 5, 1, 8, 1));
+        assertTrue(generated(board, 5, 1, 5, 2));
+    }
+
+    private static boolean generated(XiangqiBoard board, int fc, int fr, int tc, int tr) {
+        int move = XiangqiMove.pack(XiangqiMove.index(fc, fr), XiangqiMove.index(tc, tr));
+        int[] moves = new int[XiangqiBoard.MAX_LEGAL_MOVES];
+        int count = board.generateLegalMovesPacked(moves);
+        boolean legal = false;
+        for (int i = 0; i < count; i++) legal |= moves[i] == move;
+        assertEquals(legal, board.isLegalMove(fc, fr, tc, tr));
+        count = board.generateCaptureMovesPacked(moves);
+        boolean capture = false;
+        for (int i = 0; i < count; i++) capture |= moves[i] == move;
+        assertEquals(legal && board.pieceAt(tc, tr) != XiangqiPiece.EMPTY, capture);
+        return legal;
+    }
+
+    @Test
+    void probesLeaveAnActiveSearchAndItsUndoStackIntact() {
+        XiangqiBoard board = new XiangqiBoard();
+        long original = board.zobristHash();
+        int[] moves = new int[XiangqiBoard.MAX_LEGAL_MOVES];
+        int[] captures = new int[XiangqiBoard.MAX_LEGAL_MOVES];
+        for (int ply = 0; ply < 16; ply++) {
+            long hash = board.zobristHash();
+            int[] cells = board.copyCells();
+            int clock = board.getNoCaptureHalfMoves();
+            XiangqiSide side = board.turn();
+            int n = board.generateLegalMovesPacked(moves);
+            assertTrue(n > 0 && board.hasAnyLegalMove());
+            int c = board.generateCaptureMovesPacked(captures);
+            int j = 0;
+            for (int i = 0; i < n; i++) {
+                if (board.pieceAtIdx(XiangqiMove.toOf(moves[i])) != XiangqiPiece.EMPTY) {
+                    assertEquals(moves[i], captures[j++]);
+                }
+                board.makeMovePacked(moves[i]);
+                assertFalse(board.isInCheck(side));
+                board.unmakeMove();
+            }
+            assertEquals(c, j);
+            assertArrayEquals(cells, board.copyCells());
+            assertEquals(hash, board.zobristHash());
+            assertEquals(clock, board.getNoCaptureHalfMoves());
+            assertEquals(side, board.turn());
+            board.makeMovePacked(moves[(ply * 13) % n]);
+        }
+        for (int i = 0; i < 16; i++) board.unmakeMove();
+        assertEquals(original, board.zobristHash());
+        assertArrayEquals(new XiangqiBoard().copyCells(), board.copyCells());
+    }
 
     @Test
     void standardSetupHas32PiecesAndRedMovesFirst() {
@@ -268,6 +349,45 @@ public class XiangqiRulesTest {
     }
 
     @Test
+    void undoReturnsToTheRequestersPreviousTurn() {
+        XiangqiBoard board = new XiangqiBoard();
+        XiangqiRules rules = new XiangqiRules();
+        board.resetStandard();
+        int[] start = board.copyCells();
+        assertEquals(0, board.undoDepth(XiangqiSide.RED));
+        assertEquals(0, board.undoDepth(XiangqiSide.BLACK));
+        assertNotNull(board.applyMove(4, 3, 4, 4, false, rules));
+        assertEquals(1, board.undoDepth(XiangqiSide.RED));
+        assertEquals(0, board.undoDepth(XiangqiSide.BLACK));
+        assertNotNull(board.applyMove(4, 6, 4, 5, false, rules));
+        assertEquals(2, board.undoDepth(XiangqiSide.RED));
+        assertEquals(1, board.undoDepth(XiangqiSide.BLACK));
+        assertNotNull(board.undoPlies(board.undoDepth(XiangqiSide.RED), XiangqiSide.RED));
+        assertArrayEquals(start, board.copyCells());
+        assertEquals(XiangqiSide.RED, board.turn());
+        assertEquals(0, board.undoDepth(XiangqiSide.RED));
+    }
+
+    @Test
+    void undoUsesMoveHistoryEvenAfterACapture() {
+        XiangqiBoard board = new XiangqiBoard();
+        XiangqiRules rules = new XiangqiRules();
+        board.resetStandard();
+        assertNotNull(board.applyMove(4, 3, 4, 4, false, rules));
+        int[] afterRed = board.copyCells();
+        assertNotNull(board.applyMove(4, 6, 4, 5, false, rules));
+        assertNotNull(board.applyMove(4, 4, 4, 5, false, rules));
+        assertEquals(0, board.getNoCaptureHalfMoves());
+        assertEquals(1, board.undoDepth(XiangqiSide.RED));
+        assertEquals(2, board.undoDepth(XiangqiSide.BLACK));
+        assertNotNull(board.undoPlies(board.undoDepth(XiangqiSide.BLACK), XiangqiSide.BLACK));
+        assertArrayEquals(afterRed, board.copyCells());
+        assertEquals(XiangqiSide.BLACK, board.turn());
+        board.timeout(XiangqiSide.BLACK);
+        assertEquals(0, board.undoDepth(XiangqiSide.RED));
+    }
+
+    @Test
     void undoResignDrawAndRulesNbtRoundTrip() {
         XiangqiRules rules = new XiangqiRules();
         rules.setMaidDifficulty(MaidPingPongDifficulty.LUNATIC);
@@ -283,7 +403,7 @@ public class XiangqiRulesTest {
         rules.setSounds(false);
         rules.setVoices(false);
 
-        NbtCompound nbt = new NbtCompound();
+        CompoundTag nbt = new CompoundTag();
         rules.write(nbt);
         XiangqiRules loaded = new XiangqiRules();
         loaded.read(nbt);
@@ -323,7 +443,7 @@ public class XiangqiRulesTest {
         assertNull(drawEv.winner);
 
         // Nbt round-trip of board state
-        NbtCompound boardTag = new NbtCompound();
+        CompoundTag boardTag = new CompoundTag();
         board.writeNbt(boardTag);
         XiangqiBoard boardRead = new XiangqiBoard();
         boardRead.readNbt(boardTag);

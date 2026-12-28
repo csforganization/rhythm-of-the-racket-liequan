@@ -1,32 +1,32 @@
 package io.github.hiroaaaa.ballsports.core.platform;
 
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.entity.BlockEntity;
-import net.minecraft.block.entity.BlockEntityType;
-import net.minecraft.component.ComponentType;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.EntityType;
-import net.minecraft.entity.SpawnGroup;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.entity.player.PlayerInventory;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemGroup;
-import net.minecraft.item.ItemStack;
-import net.minecraft.network.PacketByteBuf;
-import net.minecraft.recipe.Recipe;
-import net.minecraft.recipe.RecipeSerializer;
-import net.minecraft.screen.NamedScreenHandlerFactory;
-import net.minecraft.screen.ScreenHandler;
-import net.minecraft.screen.ScreenHandlerType;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.core.component.DataComponentType;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.MobCategory;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.CreativeModeTab;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.world.item.crafting.Recipe;
+import net.minecraft.world.item.crafting.RecipeSerializer;
+import net.minecraft.world.MenuProvider;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.MenuType;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.sound.SoundEvent;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.World;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.Level;
 
 import java.nio.file.Path;
 import java.util.Collection;
@@ -42,18 +42,19 @@ import java.util.function.Supplier;
 public interface PlatformHelper {
 
 	@FunctionalInterface
-	interface ExtendedScreenFactory<T extends ScreenHandler> {
-		T create(int syncId, PlayerInventory inventory, PacketByteBuf buf);
+	interface ExtendedScreenFactory<T extends AbstractContainerMenu> {
+		T create(int syncId, Inventory inventory, FriendlyByteBuf buf);
 	}
 
 	@FunctionalInterface
 	interface C2SHandler {
-		void handle(MinecraftServer server, ServerPlayerEntity player, PacketByteBuf buf);
+		/** Read all input now. The returned action runs after the buffer is released, or null rejects the request. */
+		Runnable decode(MinecraftServer server, ServerPlayer player, FriendlyByteBuf buf);
 	}
 
 	@FunctionalInterface
 	interface BlockBreakGuard {
-		boolean allowBreak(World world, PlayerEntity player, BlockPos pos, BlockState state, BlockEntity blockEntity);
+		boolean allowBreak(Level world, Player player, BlockPos pos, BlockState state, BlockEntity blockEntity);
 	}
 
 	String loaderName();
@@ -72,9 +73,9 @@ public interface PlatformHelper {
 
 	<T extends BlockEntity> BlockEntityType<T> registerBlockEntityType(String path, BlockEntityType<T> value);
 
-	ItemGroup registerItemGroup(String path, ItemGroup value);
+	CreativeModeTab registerItemGroup(String path, CreativeModeTab value);
 
-	<T extends ScreenHandler> ScreenHandlerType<T> registerScreenHandlerType(String path, ScreenHandlerType<T> value);
+	<T extends AbstractContainerMenu> MenuType<T> registerScreenHandlerType(String path, MenuType<T> value);
 
 	default void registerItem(String path, Supplier<Item> factory, Consumer<Item> setter) {
 		setter.accept(registerItem(path, factory.get()));
@@ -93,21 +94,21 @@ public interface PlatformHelper {
 		setter.accept(registerBlockEntityType(path, factory.get()));
 	}
 
-	default void registerItemGroup(String path, Supplier<ItemGroup> factory, Consumer<ItemGroup> setter) {
+	default void registerItemGroup(String path, Supplier<CreativeModeTab> factory, Consumer<CreativeModeTab> setter) {
 		setter.accept(registerItemGroup(path, factory.get()));
 	}
 
-	default <T extends ScreenHandler> void registerScreenHandlerType(String path, Supplier<ScreenHandlerType<T>> factory,
-																	 Consumer<ScreenHandlerType<T>> setter) {
+	default <T extends AbstractContainerMenu> void registerScreenHandlerType(String path, Supplier<MenuType<T>> factory,
+																	 Consumer<MenuType<T>> setter) {
 		setter.accept(registerScreenHandlerType(path, factory.get()));
 	}
 
-	default <T> ComponentType<T> registerDataComponentType(String path, ComponentType<T> value) {
+	default <T> DataComponentType<T> registerDataComponentType(String path, DataComponentType<T> value) {
 		return value;
 	}
 
-	default <T> void registerDataComponentType(String path, Supplier<ComponentType<T>> factory,
-											   Consumer<ComponentType<T>> setter) {
+	default <T> void registerDataComponentType(String path, Supplier<DataComponentType<T>> factory,
+											   Consumer<DataComponentType<T>> setter) {
 		setter.accept(registerDataComponentType(path, factory.get()));
 	}
 
@@ -128,38 +129,68 @@ public interface PlatformHelper {
 		setter.accept(registerSoundEvent(path, factory.get()));
 	}
 
-	<T extends Entity> EntityType<T> createEntityType(EntityType.EntityFactory<T> factory,
-													  SpawnGroup group,
+	<T extends Entity> EntityType<T> createEntityType(String path, EntityType.EntityFactory<T> factory,
+													  MobCategory group,
 													  float width, float height,
 													  int trackRangeBlocks, int trackedUpdateRate);
 
 	<T extends BlockEntity> BlockEntityType<T> createBlockEntityType(BiFunction<BlockPos, BlockState, T> factory,
 																	 Block... blocks);
 
-	ItemGroup createItemGroup(Supplier<ItemStack> icon, Text displayName, Consumer<ItemGroup.Entries> entriesFiller);
+	CreativeModeTab createItemGroup(Supplier<ItemStack> icon, Component displayName, Consumer<CreativeModeTab.Output> entriesFiller);
 
-	<T extends ScreenHandler> ScreenHandlerType<T> createExtendedScreenHandlerType(ExtendedScreenFactory<T> factory);
+	<T extends AbstractContainerMenu> MenuType<T> createExtendedScreenHandlerType(ExtendedScreenFactory<T> factory);
 
-	void openExtendedScreen(ServerPlayerEntity player, NamedScreenHandlerFactory factory,
-							Consumer<PacketByteBuf> extraDataWriter);
+	void openExtendedScreen(ServerPlayer player, MenuProvider factory,
+							Consumer<FriendlyByteBuf> extraDataWriter);
 
 	void registerC2S(Identifier channel, C2SHandler handler);
 
-	void sendToServer(Identifier channel, Consumer<PacketByteBuf> writer);
+	void sendToServer(Identifier channel, Consumer<FriendlyByteBuf> writer);
 
-	boolean canSendToPlayer(ServerPlayerEntity player, Identifier channel);
+	boolean canSendToPlayer(ServerPlayer player, Identifier channel);
 
-	void sendToPlayer(ServerPlayerEntity player, Identifier channel, Consumer<PacketByteBuf> writer);
+	void sendToPlayer(ServerPlayer player, Identifier channel, Consumer<FriendlyByteBuf> writer);
 
-	Collection<ServerPlayerEntity> trackingPlayers(Entity entity);
+	default boolean canSendPayload(ServerPlayer player, net.minecraft.network.protocol.common.custom.CustomPacketPayload.Type<?> type) {
+		return false;
+	}
+
+	/** One synchronous broadcast of identical public data. Never reuse for private or per-seat views. */
+	default Consumer<ServerPlayer> publicPacket(Identifier channel, Consumer<FriendlyByteBuf> writer) {
+		return player -> sendToPlayer(player, channel, writer);
+	}
+
+	/** The actor or ball owner can be outside the tracking set, but must still be in this level. */
+	default void sendToTracking(Entity subject, ServerPlayer extra, Identifier channel, Consumer<FriendlyByteBuf> writer) {
+		Collection<ServerPlayer> viewers = trackingPlayers(subject);
+		if (viewers.isEmpty() && extra == null) return;
+		Consumer<ServerPlayer> send = publicPacket(channel, writer);
+		for (ServerPlayer player : viewers) {
+			if (player != subject && player != extra && player.level() == subject.level()) send.accept(player);
+		}
+		if (extra != null && extra.level() == subject.level()) send.accept(extra);
+	}
+
+	default void sendNearby(ServerLevel world, net.minecraft.world.phys.Vec3 center, double radiusSquared,
+							Identifier channel, Consumer<FriendlyByteBuf> writer) {
+		Consumer<ServerPlayer> send = publicPacket(channel, writer);
+		for (ServerPlayer player : world.players()) {
+			if (!player.hasDisconnected() && player.distanceToSqr(center) <= radiusSquared) {
+				send.accept(player);
+			}
+		}
+	}
+
+	Collection<ServerPlayer> trackingPlayers(Entity entity);
 
 	void registerCommonSetup(Runnable action);
 
-	void registerServerPlayerJoin(Consumer<ServerPlayerEntity> handler);
+	void registerServerPlayerJoin(Consumer<ServerPlayer> handler);
 
-	void registerServerPlayerDisconnect(BiConsumer<MinecraftServer, ServerPlayerEntity> handler);
+	void registerServerPlayerDisconnect(BiConsumer<MinecraftServer, ServerPlayer> handler);
 
-	default void registerServerWorldUnload(Consumer<ServerWorld> handler) {
+	default void registerServerWorldUnload(Consumer<ServerLevel> handler) {
 	}
 
 	default void registerServerStopping(Consumer<MinecraftServer> handler) {
@@ -169,7 +200,7 @@ public interface PlatformHelper {
 
 	void registerEndServerTick(Consumer<MinecraftServer> handler);
 
-	void registerServerCommand(Consumer<com.mojang.brigadier.CommandDispatcher<net.minecraft.server.command.ServerCommandSource>> registrar);
+	void registerServerCommand(Consumer<com.mojang.brigadier.CommandDispatcher<net.minecraft.commands.CommandSourceStack>> registrar);
 
 	default void registerMatchBallAntiDupeHooks() {
 	}

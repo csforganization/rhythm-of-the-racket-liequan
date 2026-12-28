@@ -7,15 +7,9 @@
 		"P P"
 	],
 	"key": {
-		"C": {
-			"item": "minecraft:cyan_wool"
-		},
-		"P": {
-			"tag": "minecraft:planks"
-		},
-		"A": {
-			"item": "minecraft:paper"
-		}
+		"C": "minecraft:cyan_wool",
+		"P": "#minecraft:planks",
+		"A": "minecraft:paper"
 	},
 	"result": {
 		"id": "ballsports:card_table",

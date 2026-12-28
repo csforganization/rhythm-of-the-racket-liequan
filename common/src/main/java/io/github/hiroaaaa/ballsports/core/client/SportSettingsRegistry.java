@@ -2,9 +2,9 @@ package io.github.hiroaaaa.ballsports.core.client;
 
 import io.github.hiroaaaa.ballsports.core.match.SportType;
 import io.github.hiroaaaa.ballsports.core.registry.ModItems;
-import net.minecraft.item.ItemStack;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.network.chat.Component;
+import net.minecraft.ChatFormatting;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -54,8 +54,8 @@ public final class SportSettingsRegistry {
 				() -> {
 					int lvl = BallSportsClientSettings.getPaddleSpeedLevel();
 					return lvl == 0
-							? Text.translatable("gui.ballsports.settings.speed_off").formatted(Formatting.GRAY)
-							: Text.translatable("gui.ballsports.settings.speed_lvl", lvl).formatted(Formatting.AQUA);
+							? Component.translatable("gui.ballsports.settings.speed_off").withStyle(ChatFormatting.GRAY)
+							: Component.translatable("gui.ballsports.settings.speed_lvl", lvl).withStyle(ChatFormatting.AQUA);
 				},
 				BallSportsClientSettings::cyclePaddleSpeedLevel));
 		controls.add(SportSettingsEntry.ControlDescriptor.toggle(
@@ -71,7 +71,7 @@ public final class SportSettingsRegistry {
 		controls.add(SportSettingsEntry.ControlDescriptor.subscreen(
 				"gui.ballsports.settings.label.auto_menu",
 				"gui.ballsports.settings.tip.auto_menu",
-				() -> Text.translatable("gui.ballsports.settings.open_auto"),
+				() -> Component.translatable("gui.ballsports.settings.open_auto"),
 				BallSportsAutoSettingsScreen::new));
 
 		register(new SportSettingsEntry(
@@ -114,8 +114,8 @@ public final class SportSettingsRegistry {
 				() -> {
 					int lvl = BallSportsClientSettings.getBadmintonSpeedLevel();
 					return lvl == 0
-							? Text.translatable("gui.ballsports.settings.speed_off").formatted(Formatting.GRAY)
-							: Text.translatable("gui.ballsports.settings.badminton_speed_lvl", lvl).formatted(Formatting.GREEN);
+							? Component.translatable("gui.ballsports.settings.speed_off").withStyle(ChatFormatting.GRAY)
+							: Component.translatable("gui.ballsports.settings.badminton_speed_lvl", lvl).withStyle(ChatFormatting.GREEN);
 				},
 				BallSportsClientSettings::cycleBadmintonSpeedLevel));
 
@@ -147,8 +147,8 @@ public final class SportSettingsRegistry {
 		return sport != null ? BY_SPORT.get(sport) : null;
 	}
 
-	private static Text onOffBadge(boolean on) {
-		return Text.translatable(on ? "hud.ballsports.short.on" : "hud.ballsports.short.off")
-				.formatted(on ? Formatting.GREEN : Formatting.RED);
+	private static Component onOffBadge(boolean on) {
+		return Component.translatable(on ? "hud.ballsports.short.on" : "hud.ballsports.short.off")
+				.withStyle(on ? ChatFormatting.GREEN : ChatFormatting.RED);
 	}
 }

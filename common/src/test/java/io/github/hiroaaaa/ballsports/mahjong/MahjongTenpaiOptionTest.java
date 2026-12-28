@@ -15,7 +15,7 @@ import io.github.hiroaaaa.ballsports.mahjong.core.model.PlayerHand;
 import io.github.hiroaaaa.ballsports.mahjong.core.model.TileSuit;
 import io.github.hiroaaaa.ballsports.mahjong.network.MahjongClientView;
 import io.github.hiroaaaa.ballsports.mahjong.network.S2CMahjongTableSyncPacket;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.core.BlockPos;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;

@@ -1,11 +1,11 @@
 package io.github.hiroaaaa.ballsports.card.client;
 
 import io.github.hiroaaaa.ballsports.card.*;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.Camera;
-import net.minecraft.client.util.InputUtil;
-import net.minecraft.text.Text;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.Camera;
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.phys.Vec3;
 import static io.github.hiroaaaa.ballsports.card.StarlightParty.*;
 
 final class PartyClient {
@@ -13,22 +13,22 @@ final class PartyClient {
     private static final int[] KEYS={65,68,87,83,32,48,49,50,51,52,53,54};
     private PartyClient() {}
     static void reset() { held=0; }
-    static void tick(MinecraftClient mc,CardTableBlockEntity t) {
+    static void tick(Minecraft mc,CardTableBlockEntity t) {
         if (t==null || t.party==null || !t.playing()) { held=0; return; }
         StarlightParty g=t.party;
         int bits=0;
-        if (mc.currentScreen==null) for (int i=0;i<KEYS.length;i++)
-            if (InputUtil.isKeyPressed(mc.getWindow().getHandle(),KEYS[i])) bits|=1<<i;
+        if (mc.gui.screen()==null) for (int i=0;i<KEYS.length;i++)
+            if (InputConstants.isKeyDown(mc.getWindow(),KEYS[i])) bits|=1<<i;
         int pressed=bits&~held;
         held=bits;
         if (g.phase==PLAY) {
             int keys=bits&31;
             if (g.arena.game!=PartyArena.RACE && g.arena.game!=PartyArena.BOSS && g.arena.game!=PartyArena.REDLIGHT)
-                keys=MinigameCameraPreset.project(bits,mc.gameRenderer.getCamera().getYaw(),AirClient.rotation(t));
+                keys=MinigameCameraPreset.project(bits,mc.gameRenderer.mainCamera().yRot(),AirClient.rotation(t));
             AirClient.send(t,64+keys);
             return;
         }
-        if (t.seat(mc.player.getUuid())!=g.turn) return;
+        if (t.seat(mc.player.getUUID())!=g.turn) return;
         if (g.phase==ROLL && (pressed&16)!=0) AirClient.send(t,6);
         else if (g.phase==FORK && (pressed&3)!=0) AirClient.send(t,(pressed&2)>>1);
         else if (pressed>=32) {
@@ -38,17 +38,17 @@ final class PartyClient {
             else if (g.phase==REPLACE || g.phase==SHOP || g.phase==BUY || g.phase==EXACT) AirClient.send(t,key);
         }
     }
-    static void click(MinecraftClient mc,CardTableBlockEntity t) {
+    static void click(Minecraft mc,CardTableBlockEntity t) {
         StarlightParty g=t.party;
-        if (!t.playing() || t.seat(mc.player.getUuid())!=g.turn) return;
+        if (!t.playing() || t.seat(mc.player.getUUID())!=g.turn) return;
         if (g.phase==ROLL) AirClient.send(t,6);
         if (g.phase!=FORK) return;
-        Camera cam=mc.gameRenderer.getCamera();
+        Camera cam=mc.gameRenderer.mainCamera();
         float angle=(float)AirClient.rotation(t);
-        Vec3d o=cam.getPos().subtract(Vec3d.ofBottomCenter(t.getPos())).rotateY(angle);
-        Vec3d d=Vec3d.fromPolar(cam.getPitch(),cam.getYaw()).rotateY(angle);
+        Vec3 o=cam.position().subtract(Vec3.atBottomCenterOf(t.getBlockPos())).yRot(angle);
+        Vec3 d=Vec3.directionFromRotation(cam.xRot(),cam.yRot()).yRot(angle);
         if (d.y>=0) return;
-        Vec3d p=o.add(d.multiply((1.20-o.y)/d.y));
+        Vec3 p=o.add(d.scale((1.20-o.y)/d.y));
         for (int i=0;i<2;i++) {
             int q=next(g.pos[g.turn],i==1);
             if (Math.hypot(p.x/BoardMotion.SCALE-PartyRenderer.px(q),p.z/BoardMotion.SCALE-PartyRenderer.pz(q))<.14) {
@@ -57,5 +57,5 @@ final class PartyClient {
             }
         }
     }
-    static String msg(String key,Object... args) { return Text.translatable("party.ballsports."+key,args).getString(); }
+    static String msg(String key,Object... args) { return Component.translatable("party.ballsports."+key,args).getString(); }
 }

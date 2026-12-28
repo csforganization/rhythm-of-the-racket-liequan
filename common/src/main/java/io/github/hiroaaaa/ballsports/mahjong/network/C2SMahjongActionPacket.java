@@ -3,8 +3,8 @@ package io.github.hiroaaaa.ballsports.mahjong.network;
 import io.github.hiroaaaa.ballsports.mahjong.core.engine.MahjongRuleSettings;
 import io.github.hiroaaaa.ballsports.mahjong.core.model.ActionType;
 import io.github.hiroaaaa.ballsports.mahjong.core.model.PlayerAction;
-import net.minecraft.network.PacketByteBuf;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.core.BlockPos;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -365,12 +365,12 @@ public final class C2SMahjongActionPacket {
         return new PlayerAction(actionType, seat, tile, tiles);
     }
 
-    public void write(PacketByteBuf buf) {
+    public void write(FriendlyByteBuf buf) {
         buf.writeBlockPos(tablePos);
         buf.writeVarInt(operation);
-        buf.writeString(ruleId, 32);
+        buf.writeUtf(ruleId, 32);
         buf.writeVarInt(hkMinFan);
-        buf.writeString(aiDifficulty, 32);
+        buf.writeUtf(aiDifficulty, 32);
         buf.writeVarInt(dealerRuleOrdinal);
         buf.writeBoolean(allowTenpaiChange);
         buf.writeBoolean(sichuanExchangeTiles);
@@ -380,7 +380,7 @@ public final class C2SMahjongActionPacket {
         buf.writeBoolean(wageringEnabled);
         buf.writeVarInt(scoreMultiplierPercent);
         buf.writeBoolean(mcrEightFanMinimum);
-        buf.writeString(loanItemId, 128);
+        buf.writeUtf(loanItemId, 128);
         buf.writeVarInt(loanCount);
         buf.writeVarInt(actionType != null ? actionType.ordinal() : -1);
         buf.writeVarInt(tile);
@@ -390,12 +390,12 @@ public final class C2SMahjongActionPacket {
         }
     }
 
-    public static C2SMahjongActionPacket read(PacketByteBuf buf) {
+    public static C2SMahjongActionPacket read(FriendlyByteBuf buf) {
         BlockPos pos = buf.readBlockPos();
         int op = buf.readVarInt();
-        String ruleId = buf.readString(32);
+        String ruleId = buf.readUtf(32);
         int hkMinFan = buf.readVarInt();
-        String aiDiff = buf.readString(32);
+        String aiDiff = buf.readUtf(32);
         int dealerOrd = buf.readVarInt();
         boolean allowTenpaiChg = buf.readBoolean();
         boolean scExTiles = buf.readBoolean();
@@ -405,7 +405,7 @@ public final class C2SMahjongActionPacket {
         boolean wageringOn = buf.readBoolean();
         int scoreMultPct = buf.readVarInt();
         boolean mcrEightFan = buf.readBoolean();
-        String lItemId = buf.readString(128);
+        String lItemId = buf.readUtf(128);
         int lCount = buf.readVarInt();
         int actOrd = buf.readVarInt();
         ActionType aType = (actOrd >= 0 && actOrd < ActionType.values().length) ? ActionType.values()[actOrd] : null;

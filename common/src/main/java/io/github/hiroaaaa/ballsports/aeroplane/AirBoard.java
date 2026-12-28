@@ -56,14 +56,16 @@ public final class AirBoard {
     }
 
     public static int pick(int[] planes,int legal,double[] origin,double[] direction) {
-        double nearest=10;
+        double nearest=10,bestAim=-1;
         int hit=-1;
         for (int i=0;i<16;i++) if ((legal>>i&1)!=0) {
             double[] center=slot(planes,i);
-            center[1]+=.032;
-            double near=0, far=nearest;
+            center[1]+=.016;
+            double near=0, far=10, dot=0, distanceSq=0;
             for (int axis=0;axis<3;axis++) {
                 double d=direction[axis], gap=center[axis]-origin[axis], r=axis==1?.042:.054;
+                dot+=gap*d;
+                distanceSq+=gap*gap;
                 if (Math.abs(d)<1e-9) {
                     if (Math.abs(gap)>r) far=-1;
                 } else {
@@ -71,7 +73,15 @@ public final class AirBoard {
                     far=Math.min(far,gap/d+r/Math.abs(d));
                 }
             }
-            if (near<=far) { nearest=near; hit=i; }
+            // At seated eye level the front hangar's box can cover the rear plane.
+            // Among intersected legal planes prefer the one closest to the crosshair.
+            if (near>far || dot<=0) continue;
+            double aim=dot*dot/distanceSq;
+            if (aim>bestAim || aim==bestAim && near<nearest) {
+                nearest=near;
+                bestAim=aim;
+                hit=i;
+            }
         }
         return hit;
     }
@@ -87,6 +97,7 @@ public final class AirBoard {
         }
         public void rotate(int quarter) {
             dragging=false;
+            if (quarter==0) goal=1;
             origin=yaw;
             target=quarter==0?yaw-Math.IEEEremainder(yaw,360):target+90*quarter;
             elapsed=0;
@@ -97,7 +108,7 @@ public final class AirBoard {
             target+=dx*.24;
         }
         public void scroll(double amount) { goal=Math.max(.48,Math.min(6,goal*Math.pow(1.16,amount))); }
-        public void cycle() { mode=(mode+1)%3; }
+        public void cycle() { mode=(mode+1)%3; goal=1; }
         public void step(double dt) {
             double f=1-Math.exp(-12*dt);
             zoom+=(goal-zoom)*f;

@@ -3,12 +3,12 @@ package io.github.hiroaaaa.ballsports.sport.volleyball.core;
 import com.google.gson.Gson;
 import io.github.hiroaaaa.ballsports.core.client.SportSettingsRegistry;
 import io.github.hiroaaaa.ballsports.core.client.SportSettingsScreen;
-import net.minecraft.client.gui.Element;
-import net.minecraft.client.gui.widget.ButtonWidget;
+import net.minecraft.client.gui.components.events.GuiEventListener;
+import net.minecraft.client.gui.components.Button;
 import io.github.hiroaaaa.ballsports.core.client.SportSettingsEntry;
 import io.github.hiroaaaa.ballsports.core.match.SportType;
 import io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings.Data;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 import static io.github.hiroaaaa.ballsports.sport.volleyball.core.VolleyballMatchLogic.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -16,9 +16,9 @@ import static org.junit.jupiter.api.Assertions.*;
 class VolleyClientLogicTest {
     @Test void fullTickPreservesStartAndInterpolatesSpin() {
         VolleyMotion motion = new VolleyMotion();
-        Vec3d start = new Vec3d(2,5,7);
+        Vec3 start = new Vec3(2,5,7);
         Flight flight = spike(1,45,2);
-        Vec3d velocity = new Vec3d(flight.speed,flight.lift,0);
+        Vec3 velocity = new Vec3(flight.speed,flight.lift,0);
         assertEquals(19,substeps(velocity.length()));
         motion.tick(start,velocity,Shot.SPIKE,false,false,0);
         assertEquals(start,motion.previous);
@@ -33,10 +33,10 @@ class VolleyClientLogicTest {
 
     @Test void correctionBlendsUnlessReset() {
         VolleyMotion motion = new VolleyMotion();
-        motion.track(new Vec3d(1,0,0));
-        motion.tick(Vec3d.ZERO,new Vec3d(2,0,0),Shot.SPIKE,false,true,0);
+        motion.track(new Vec3(1,0,0));
+        motion.tick(Vec3.ZERO,new Vec3(2,0,0),Shot.SPIKE,false,true,0);
         assertEquals(.35,motion.position.x,1e-10);
-        motion.track(new Vec3d(9,0,0));
+        motion.track(new Vec3(9,0,0));
         motion.tick(motion.position,motion.velocity,Shot.SPIKE,false,false,0);
         assertEquals(11,motion.position.x,1e-10);
         assertEquals(-GRAVITY,motion.velocity.y);
@@ -44,7 +44,7 @@ class VolleyClientLogicTest {
 
     private static final class Page extends SportSettingsScreen {
         Page(int w, int h) {
-            super(null,SportSettingsRegistry.bySport(SportType.VOLLEYBALL));
+            super(null, null, null, SportSettingsRegistry.bySport(SportType.VOLLEYBALL), TAB_CONTROLS);
             width = w;
             height = h;
             init();
@@ -64,9 +64,9 @@ class VolleyClientLogicTest {
     @Test void twoSwitchesAndBackFitScaledScreens() {
         for (int[] size : new int[][]{{320,240},{427,240},{480,270},{640,360},{854,480},{960,540},{1920,1080}}) {
             int count = 0, bottom = 0;
-            for (Element child : new Page(size[0],size[1]).children()) {
-                if (!(child instanceof ButtonWidget)) continue;
-                ButtonWidget button = (ButtonWidget)child;
+            for (GuiEventListener child : new Page(size[0],size[1]).children()) {
+                if (!(child instanceof Button)) continue;
+                Button button = (Button)child;
                 if (!button.visible) continue;
                 assertTrue(button.getX()>=0 && button.getX()+button.getWidth()<=size[0]);
                 assertTrue(button.getY()>=bottom);

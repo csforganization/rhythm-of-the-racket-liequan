@@ -4,8 +4,8 @@ import io.github.hiroaaaa.ballsports.compat.maid.core.MaidTacticalMemory;
 import io.github.hiroaaaa.ballsports.compat.maid.core.MaidTacticsSupport;
 import io.github.hiroaaaa.ballsports.compat.maid.core.OppSnapshot;
 import io.github.hiroaaaa.ballsports.sport.badminton.physics.BadmintonCourtGeometry;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.random.Random;
+import net.minecraft.util.Mth;
+import net.minecraft.util.RandomSource;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -53,7 +53,7 @@ public final class BadmintonGodlikeTactics {
 															  List<OppSnapshot> opps, double myU,
 															  double shuttleY, double netTopY, boolean doubles,
 															  boolean smashAllowed, boolean jumpSmash,
-															  double lastTargetU, double lastTargetW, Random rng) {
+															  double lastTargetU, double lastTargetW, RandomSource rng) {
 		return chooseBadmintonAttack(court, opps, myU, shuttleY, netTopY, doubles, smashAllowed, jumpSmash,
 				lastTargetU, lastTargetW, null, rng);
 	}
@@ -63,7 +63,7 @@ public final class BadmintonGodlikeTactics {
 															  double shuttleY, double netTopY, boolean doubles,
 															  boolean smashAllowed, boolean jumpSmash,
 															  double lastTargetU, double lastTargetW,
-															  MaidTacticalMemory memory, Random rng) {
+															  MaidTacticalMemory memory, RandomSource rng) {
 		double halfW = court.halfAcross(doubles);
 		double edgeW = halfW - GODLIKE_LINE_MARGIN;
 		double backU = court.halfAlong - GODLIKE_LINE_MARGIN;
@@ -102,8 +102,8 @@ public final class BadmintonGodlikeTactics {
 			}
 			if (!opps.isEmpty()) {
 				OppSnapshot near = opps.get(0);
-				candidates.add(new double[]{MathHelper.clamp(near.u + (rng.nextDouble() - 0.5) * 0.8, 4.4, backU - 0.6),
-						MathHelper.clamp(near.w + (rng.nextBoolean() ? 0.35 : -0.35), -edgeW, edgeW), 1});
+				candidates.add(new double[]{Mth.clamp(near.u + (rng.nextDouble() - 0.5) * 0.8, 4.4, backU - 0.6),
+						Mth.clamp(near.w + (rng.nextBoolean() ? 0.35 : -0.35), -edgeW, edgeW), 1});
 			}
 		} else if (frontLowWindow) {
 			candidates.add(new double[]{dropU, -frontW0, 2});
@@ -134,13 +134,13 @@ public final class BadmintonGodlikeTactics {
 			candidates.add(new double[]{backCornerU, jW1 * 0.84, 4});
 			if (!opps.isEmpty()) {
 				OppSnapshot near = opps.get(0);
-				candidates.add(new double[]{MathHelper.clamp(near.u + 0.6 + (rng.nextDouble() - 0.5) * 0.7, 5.2, backU - 0.5),
-						MathHelper.clamp(near.w + (rng.nextBoolean() ? 0.30 : -0.30), -edgeW, edgeW), 3});
+				candidates.add(new double[]{Mth.clamp(near.u + 0.6 + (rng.nextDouble() - 0.5) * 0.7, 5.2, backU - 0.5),
+						Mth.clamp(near.w + (rng.nextBoolean() ? 0.30 : -0.30), -edgeW, edgeW), 3});
 			}
 		}
 		if (opps.size() >= 2) {
-			double midU = MathHelper.clamp(0.5 * (opps.get(0).u + opps.get(1).u), 5.0, backU - 0.6);
-			double midW = MathHelper.clamp(0.5 * (opps.get(0).w + opps.get(1).w), -edgeW, edgeW);
+			double midU = Mth.clamp(0.5 * (opps.get(0).u + opps.get(1).u), 5.0, backU - 0.6);
+			double midW = Mth.clamp(0.5 * (opps.get(0).w + opps.get(1).w), -edgeW, edgeW);
 			candidates.add(new double[]{midU, midW, doSmash ? 1 : 3});
 		}
 

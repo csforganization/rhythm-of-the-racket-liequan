@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.xiangqi.core;
 
+import io.github.hiroaaaa.ballsports.core.match.ParticipantNames;
 import io.github.hiroaaaa.ballsports.core.registry.ModSounds;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -8,12 +9,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import net.minecraft.entity.Entity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.sound.SoundEvent;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-import net.minecraft.util.Identifier;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.network.chat.Component;
+import net.minecraft.ChatFormatting;
+import net.minecraft.resources.Identifier;
 
 /**
  * Fourteen Chinese Chess Japanese maid voice events, strict TLM sound whitelist,
@@ -44,12 +45,12 @@ public enum XiangqiVoice {
     public static final String SOUND_PREFIX = "xiangqi.voice.";
 
     public interface NativeVoiceBridge {
-        boolean play(ServerWorld world, Entity maid, SoundEvent sound, int radius);
+        boolean play(ServerLevel world, Entity maid, SoundEvent sound, int radius);
     }
 
     private static volatile NativeVoiceBridge bridge = new NativeVoiceBridge() {
         @Override
-        public boolean play(ServerWorld world, Entity maid, SoundEvent sound, int radius) {
+        public boolean play(ServerLevel world, Entity maid, SoundEvent sound, int radius) {
             return false;
         }
     };
@@ -124,7 +125,7 @@ public enum XiangqiVoice {
         }
     }
 
-    public static boolean playNative(ServerWorld world, Entity maid, XiangqiVoice voice, int radius) {
+    public static boolean playNative(ServerLevel world, Entity maid, XiangqiVoice voice, int radius) {
         if (world == null || maid == null || voice == null) {
             return false;
         }
@@ -159,12 +160,12 @@ public enum XiangqiVoice {
         return recipients;
     }
 
-    public static Text spectatorChat(String maidName, XiangqiVoice voice) {
+    public static Component spectatorChat(String maidName, XiangqiVoice voice) {
         String safeName = maidName == null ? "" : maidName;
-        return Text.translatable("xiangqi.ballsports.voice_chat_prefix").formatted(Formatting.GOLD)
-                .append(Text.translatable("voice.ballsports.subtitle_format",
-                        Text.literal(safeName).formatted(Formatting.LIGHT_PURPLE),
-                        Text.translatable(voice.translationKey()).formatted(Formatting.WHITE)).formatted(Formatting.LIGHT_PURPLE));
+        return Component.translatable("xiangqi.ballsports.voice_chat_prefix").withStyle(ChatFormatting.GOLD)
+                .append(Component.translatable("voice.ballsports.subtitle_format",
+                        ParticipantNames.component(safeName).withStyle(ChatFormatting.LIGHT_PURPLE),
+                        Component.translatable(voice.translationKey()).withStyle(ChatFormatting.WHITE)).withStyle(ChatFormatting.LIGHT_PURPLE));
     }
 
     public static final class Tracker {

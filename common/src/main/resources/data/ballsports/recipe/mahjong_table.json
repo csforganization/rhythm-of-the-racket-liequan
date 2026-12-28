@@ -2,9 +2,9 @@
 	"type": "minecraft:crafting_shaped",
 	"category": "misc",
 	"key": {
-		"W": { "item": "minecraft:green_wool" },
-		"P": { "tag": "minecraft:planks" },
-		"E": { "item": "minecraft:emerald" }
+		"W": "minecraft:green_wool",
+		"P": "#minecraft:planks",
+		"E": "minecraft:emerald"
 	},
 	"pattern": [
 		"WWW",

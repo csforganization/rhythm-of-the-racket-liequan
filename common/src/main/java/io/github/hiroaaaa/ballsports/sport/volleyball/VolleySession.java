@@ -1,17 +1,21 @@
 package io.github.hiroaaaa.ballsports.sport.volleyball;
 
+import net.minecraft.core.UUIDUtil;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.item.ItemEntity;
 import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.core.match.*;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongDifficulty;
 import io.github.hiroaaaa.ballsports.sport.volleyball.core.*;
-import net.minecraft.entity.*;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.ItemStack;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.registry.RegistryWrapper;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.text.Text;
-import net.minecraft.util.math.Vec3d;
+
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.phys.Vec3;
 import java.util.UUID;
 
 public final class VolleySession {
@@ -36,10 +40,10 @@ public final class VolleySession {
     public long pauseUntil;
     public final io.github.hiroaaaa.ballsports.core.match.MaidNewVoice.Tracker voiceTracker =
             new io.github.hiroaaaa.ballsports.core.match.MaidNewVoice.Tracker();
-    private static final java.util.Map<ServerWorld, io.github.hiroaaaa.ballsports.core.match.MaidNewVoice.Tracker> PRACTICE_TRACKERS =
-            new java.util.WeakHashMap<ServerWorld, io.github.hiroaaaa.ballsports.core.match.MaidNewVoice.Tracker>();
+    private static final java.util.Map<ServerLevel, io.github.hiroaaaa.ballsports.core.match.MaidNewVoice.Tracker> PRACTICE_TRACKERS =
+            new java.util.WeakHashMap<ServerLevel, io.github.hiroaaaa.ballsports.core.match.MaidNewVoice.Tracker>();
 
-    public static io.github.hiroaaaa.ballsports.core.match.MaidNewVoice.Tracker practiceTracker(ServerWorld world) {
+    public static io.github.hiroaaaa.ballsports.core.match.MaidNewVoice.Tracker practiceTracker(ServerLevel world) {
         return PRACTICE_TRACKERS.computeIfAbsent(world, w -> new io.github.hiroaaaa.ballsports.core.match.MaidNewVoice.Tracker());
     }
     private UUID owner;
@@ -47,37 +51,37 @@ public final class VolleySession {
 
     public VolleySession(ScoreboardBlockEntity board) { this.board = board; }
 
-    public VolleyCourt court(ServerWorld world) {
-        if (court == null) court = VolleyCourt.find(world, Vec3d.ofCenter(board.getPos()));
+    public VolleyCourt court(ServerLevel world) {
+        if (court == null) court = VolleyCourt.find(world, Vec3.atCenterOf(board.getBlockPos()));
         return court;
     }
 
-    public boolean owns(ServerWorld world, Vec3d center) {
+    public boolean owns(ServerLevel world, Vec3 center) {
         return court(world) != null && court.center.equals(center);
     }
 
-    public boolean canStart(ServerWorld world) {
-        court = VolleyCourt.find(world, Vec3d.ofCenter(board.getPos()));
+    public boolean canStart(ServerLevel world) {
+        court = VolleyCourt.find(world, Vec3.atCenterOf(board.getBlockPos()));
         if (court == null || ScoreboardMatchRegistry.activeVolleyCourt(world,court.center) != null) return false;
         for (UUID id : roster()) {
             if (id != null && ScoreboardMatchRegistry.findActiveMatchForParticipant(world,id) != null) return false;
         }
         VolleyPractice.stop(world,court);
-        for (VolleyballEntity ball : LoadedArea.entities(world, VolleyballEntity.class,net.minecraft.util.math.Box.of(
+        for (VolleyballEntity ball : LoadedArea.entities(world, VolleyballEntity.class,net.minecraft.world.phys.AABB.ofSize(
                 court.center,48,48,48), e -> !e.dead() && e.belongsTo(court))) ball.finishPractice();
         return true;
     }
 
-    public UUID open(ServerWorld world, boolean red) {
+    public UUID open(ServerLevel world, boolean red) {
         health.reset();
         a = preferred(world,board.getParticipantA(),board.getParticipantA2());
         b = preferred(world,board.getParticipantB(),board.getParticipantB2());
         return server(red,false);
     }
 
-    private int preferred(ServerWorld world, UUID first, UUID second) {
-        return second!=null && world.getEntity(second) instanceof PlayerEntity
-                && !(world.getEntity(first) instanceof PlayerEntity) ? 1 : 0;
+    private int preferred(ServerLevel world, UUID first, UUID second) {
+        return second!=null && world.getEntity(second) instanceof Player
+                && !(world.getEntity(first) instanceof Player) ? 1 : 0;
     }
 
     public UUID server(boolean red, boolean gain) {
@@ -91,38 +95,38 @@ public final class VolleySession {
         return b = VolleyballMatchLogic.rotate(b,2,gain);
     }
 
-    public void save(NbtCompound tag, RegistryWrapper.WrapperLookup lookup) {
+    public void save(CompoundTag tag, HolderLookup.Provider lookup) {
         tag.putLong("VolleyPause",pauseUntil);
         tag.putInt("VolleyA",a);
         tag.putInt("VolleyB",b);
-        if (live != null) tag.putUuid("VolleyLive",live);
+        if (live != null) tag.store("VolleyLive", UUIDUtil.CODEC, live);
         if (!original.isEmpty()) {
-            tag.putUuid("VolleyOwner",owner);
-            tag.put("VolleyOriginal",original.encode(lookup));
+            tag.store("VolleyOwner", UUIDUtil.CODEC, owner);
+            tag.store("VolleyOriginal", ItemStack.OPTIONAL_CODEC, lookup.createSerializationContext(net.minecraft.nbt.NbtOps.INSTANCE), original);
         }
     }
 
-    public void load(NbtCompound tag, RegistryWrapper.WrapperLookup lookup) {
-        pauseUntil = tag.getLong("VolleyPause");
-        a = tag.getInt("VolleyA");
-        b = tag.getInt("VolleyB");
-        live = tag.containsUuid("VolleyLive") ? tag.getUuid("VolleyLive") : null;
-        if (tag.containsUuid("VolleyOwner")) {
-            owner = tag.getUuid("VolleyOwner");
-            original = ItemStack.fromNbtOrEmpty(lookup, tag.getCompound("VolleyOriginal"));
+    public void load(CompoundTag tag, HolderLookup.Provider lookup) {
+        pauseUntil = tag.getLongOr("VolleyPause", 0L);
+        a = tag.getIntOr("VolleyA", 0);
+        b = tag.getIntOr("VolleyB", 0);
+        live = tag.read("VolleyLive", UUIDUtil.CODEC).orElse(null);
+        if (tag.read("VolleyOwner", UUIDUtil.CODEC).isPresent()) {
+            owner = tag.read("VolleyOwner", UUIDUtil.CODEC).orElse(null);
+            original = tag.read("VolleyOriginal", ItemStack.OPTIONAL_CODEC, lookup.createSerializationContext(net.minecraft.nbt.NbtOps.INSTANCE)).orElse(ItemStack.EMPTY);
         }
     }
 
     // Keep one real stake on the board. Only revocable session balls circulate between servers.
     public void reserve(LivingEntity actor) {
         if (deposited()) return;
-        ItemStack stack = actor instanceof PlayerEntity ? actor.getMainHandStack() : maids.takeRealBall(actor);
-        if (actor instanceof PlayerEntity && !(stack.getItem() instanceof VolleyballItem)) stack = actor.getOffHandStack();
+        ItemStack stack = actor instanceof Player ? actor.getMainHandItem() : maids.takeRealBall(actor);
+        if (actor instanceof Player && !(stack.getItem() instanceof VolleyballItem)) stack = actor.getOffhandItem();
         if (!(stack.getItem() instanceof VolleyballItem) || MatchBallHelper.isMatchBall(stack)) return;
-        UUID player = actor.getUuid();
+        UUID player = actor.getUUID();
         owner = player;
         original = stack.split(1);
-        board.markDirty();
+        board.setChanged();
     }
 
     public boolean deposited() { return !original.isEmpty(); }
@@ -131,7 +135,7 @@ public final class VolleySession {
         return new UUID[]{board.getParticipantA(),board.getParticipantB(),board.getParticipantA2(),board.getParticipantB2()};
     }
 
-    public boolean tick(ServerWorld world) {
+    public boolean tick(ServerLevel world) {
         VolleyCourt c = court(world);
         boolean loaded = c != null && c.isLoaded(world);
         if (!health.tickCourt(c != null, loaded, loaded && c.intact(world))) return false;
@@ -142,7 +146,7 @@ public final class VolleySession {
         boolean deadBall = ball instanceof VolleyballEntity && ((VolleyballEntity) ball).dead();
         if (health.shouldRecoverBall(live != null, ball != null, wrongType, deadBall)) {
             live = null;
-            pauseUntil = world.getTime() + 16;
+            pauseUntil = world.getGameTime() + 16;
             ball = null;
         }
         VolleyballEntity liveBall = health.isWaitingForBallRecovery() || wrongType || deadBall
@@ -158,7 +162,7 @@ public final class VolleySession {
                 continue;
             }
             Entity e = world.getEntity(id);
-            boolean playerPresent = e instanceof PlayerEntity && e.isAlive();
+            boolean playerPresent = e instanceof Player && e.isAlive();
             boolean maidPresent = !playerPresent && e instanceof LivingEntity && e.isAlive() && isMaid((LivingEntity) e);
             boolean maidSeat = maidSeats[i] || (!playerPresent && maidPresent);
             if (!health.tickSeat(i, true, maidSeat, playerPresent || maidPresent)) return false;
@@ -170,7 +174,7 @@ public final class VolleySession {
         return true;
     }
 
-    public void close(ServerWorld world) {
+    public void close(ServerLevel world) {
         if (world == null) return;
         if (live != null && world.getEntity(live) instanceof VolleyballEntity) world.getEntity(live).discard();
         live = null;
@@ -186,24 +190,24 @@ public final class VolleySession {
         if (!original.isEmpty()) {
             ItemStack stack = original;
             original = ItemStack.EMPTY;
-            give(world,owner,stack,Vec3d.ofCenter(board.getPos()).add(0,1,0));
+            give(world,owner,stack,Vec3.atCenterOf(board.getBlockPos()).add(0,1,0));
         }
     }
 
-    public static void give(ServerWorld world, UUID id, ItemStack stack, Vec3d fallback) {
+    public static void give(ServerLevel world, UUID id, ItemStack stack, Vec3 fallback) {
         Entity e = world.getEntity(id);
-        if (e == null) e = world.getServer().getPlayerManager().getPlayer(id);
-        if (e instanceof PlayerEntity && e.isAlive()) {
-            PlayerEntity player = (PlayerEntity)e;
-            player.getInventory().insertStack(stack);
+        if (e == null) e = world.getServer().getPlayerList().getPlayer(id);
+        if (e instanceof Player && e.isAlive()) {
+            Player player = (Player)e;
+            player.getInventory().add(stack);
             if (!VolleyballState.mustDrop(stack.getCount())) return;
-            player.sendMessage(Text.translatable("volley.full"),true);
-            player.dropItem(stack,false);
+            player.sendOverlayMessage(Component.translatable("volley.full"));
+            player.drop(stack,false);
             return;
         } else if (e instanceof LivingEntity && e.isAlive() && maids != null) {
             if (maids.give((LivingEntity)e,stack)) return;
-            fallback = e.getPos();
+            fallback = e.position();
         }
-        world.spawnEntity(new ItemEntity(world,fallback.x,fallback.y,fallback.z,stack));
+        world.addFreshEntity(new ItemEntity(world,fallback.x,fallback.y,fallback.z,stack));
     }
 }

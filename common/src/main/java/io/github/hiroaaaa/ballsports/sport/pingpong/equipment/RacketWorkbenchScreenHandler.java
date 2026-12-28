@@ -3,18 +3,18 @@ package io.github.hiroaaaa.ballsports.sport.pingpong.equipment;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
 import io.github.hiroaaaa.ballsports.core.registry.Registrar;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.entity.player.PlayerInventory;
-import net.minecraft.inventory.CraftingResultInventory;
-import net.minecraft.inventory.Inventory;
-import net.minecraft.inventory.SimpleInventory;
-import net.minecraft.item.ItemStack;
-import net.minecraft.screen.ScreenHandler;
-import net.minecraft.screen.ScreenHandlerContext;
-import net.minecraft.screen.ScreenHandlerType;
-import net.minecraft.screen.slot.Slot;
-import net.minecraft.sound.SoundCategory;
-import net.minecraft.sound.SoundEvents;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.inventory.ResultContainer;
+import net.minecraft.world.Container;
+import net.minecraft.world.SimpleContainer;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.ContainerLevelAccess;
+import net.minecraft.world.inventory.MenuType;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.sounds.SoundEvents;
 
 /**
  * Container menu for {@code ballsports:racket_workbench}:
@@ -22,7 +22,7 @@ import net.minecraft.sound.SoundEvents;
  * Slot 1 = Forehand Red Rubber, Slot 2 = Backhand Black Rubber,
  * Slot 3 = Assembled Custom Paddle Output.
  */
-public class RacketWorkbenchScreenHandler extends ScreenHandler {
+public class RacketWorkbenchScreenHandler extends AbstractContainerMenu {
 
 	public static final int BASE_SLOT = 0;
 	public static final int FOREHAND_SLOT = 1;
@@ -32,7 +32,7 @@ public class RacketWorkbenchScreenHandler extends ScreenHandler {
 	private static final int PLAYER_HOTBAR_START = 31;
 	private static final int TOTAL_SLOTS = 40;
 
-	public static ScreenHandlerType<RacketWorkbenchScreenHandler> TYPE;
+	public static MenuType<RacketWorkbenchScreenHandler> TYPE;
 
 	public static void register() {
 		Registrar.screenHandlerType(
@@ -40,62 +40,62 @@ public class RacketWorkbenchScreenHandler extends ScreenHandler {
 				() -> BallSportsServices.PLATFORM.createExtendedScreenHandlerType(
 						(syncId, inv, buf) -> {
 							buf.readBlockPos();
-							return new RacketWorkbenchScreenHandler(syncId, inv, ScreenHandlerContext.EMPTY);
+							return new RacketWorkbenchScreenHandler(syncId, inv, ContainerLevelAccess.NULL);
 						}
 				),
 				v -> TYPE = v);
 	}
 
-	private final ScreenHandlerContext context;
-	private final SimpleInventory input = new SimpleInventory(3) {
+	private final ContainerLevelAccess context;
+	private final SimpleContainer input = new SimpleContainer(3) {
 		@Override
-		public void markDirty() {
-			super.markDirty();
-			RacketWorkbenchScreenHandler.this.onContentChanged(this);
+		public void setChanged() {
+			super.setChanged();
+			RacketWorkbenchScreenHandler.this.slotsChanged(this);
 		}
 	};
-	private final CraftingResultInventory output = new CraftingResultInventory();
+	private final ResultContainer output = new ResultContainer();
 
-	public RacketWorkbenchScreenHandler(int syncId, PlayerInventory playerInv, ScreenHandlerContext context) {
+	public RacketWorkbenchScreenHandler(int syncId, Inventory playerInv, ContainerLevelAccess context) {
 		super(TYPE, syncId);
-		this.context = context != null ? context : ScreenHandlerContext.EMPTY;
+		this.context = context != null ? context : ContainerLevelAccess.NULL;
 
 		this.addSlot(new Slot(this.input, BASE_SLOT, 22, 48) {
 			@Override
-			public boolean canInsert(ItemStack stack) {
+			public boolean mayPlace(ItemStack stack) {
 				return RacketWorkbenchAssembler.isValidBaseItem(stack);
 			}
 
 			@Override
-			public int getMaxItemCount() {
+			public int getMaxStackSize() {
 				return 1;
 			}
 		});
 
 		this.addSlot(new Slot(this.input, FOREHAND_SLOT, 58, 26) {
 			@Override
-			public boolean canInsert(ItemStack stack) {
+			public boolean mayPlace(ItemStack stack) {
 				return RacketWorkbenchAssembler.isValidRubberItem(stack);
 			}
 		});
 
 		this.addSlot(new Slot(this.input, BACKHAND_SLOT, 58, 70) {
 			@Override
-			public boolean canInsert(ItemStack stack) {
+			public boolean mayPlace(ItemStack stack) {
 				return RacketWorkbenchAssembler.isValidRubberItem(stack);
 			}
 		});
 
 		this.addSlot(new Slot(this.output, 0, 104, 48) {
 			@Override
-			public boolean canInsert(ItemStack stack) {
+			public boolean mayPlace(ItemStack stack) {
 				return false;
 			}
 
 			@Override
-			public void onTakeItem(PlayerEntity player, ItemStack stack) {
+			public void onTake(Player player, ItemStack stack) {
 				RacketWorkbenchScreenHandler.this.handleTakeResult(player, stack);
-				super.onTakeItem(player, stack);
+				super.onTake(player, stack);
 			}
 		});
 
@@ -110,28 +110,28 @@ public class RacketWorkbenchScreenHandler extends ScreenHandler {
 		}
 	}
 
-	private void handleTakeResult(PlayerEntity player, ItemStack taken) {
+	private void handleTakeResult(Player player, ItemStack taken) {
 		RacketWorkbenchAssembler.AssemblyPlan plan = getPreviewPlan();
 		if (plan != null) {
 			if (plan.consumeBase()) {
-				this.input.removeStack(BASE_SLOT, 1);
+				this.input.removeItem(BASE_SLOT, 1);
 			}
 			if (plan.consumeForehand()) {
-				this.input.removeStack(FOREHAND_SLOT, 1);
+				this.input.removeItem(FOREHAND_SLOT, 1);
 			}
 			if (plan.consumeBackhand()) {
-				this.input.removeStack(BACKHAND_SLOT, 1);
+				this.input.removeItem(BACKHAND_SLOT, 1);
 			}
-			this.input.markDirty();
-			this.context.run((world, pos) -> world.playSound(
-					null, pos, SoundEvents.BLOCK_SMITHING_TABLE_USE, SoundCategory.BLOCKS, 0.85F, 1.1F));
+			this.input.setChanged();
+			this.context.execute((world, pos) -> world.playSound(
+					null, pos, SoundEvents.SMITHING_TABLE_USE, SoundSource.BLOCKS, 0.85F, 1.1F));
 		}
 		updateResult();
 	}
 
 	@Override
-	public void onContentChanged(Inventory inventory) {
-		super.onContentChanged(inventory);
+	public void slotsChanged(Container inventory) {
+		super.slotsChanged(inventory);
 		if (inventory == this.input) {
 			updateResult();
 		}
@@ -140,78 +140,78 @@ public class RacketWorkbenchScreenHandler extends ScreenHandler {
 	private void updateResult() {
 		RacketWorkbenchAssembler.AssemblyPlan plan = getPreviewPlan();
 		ItemStack next = RacketWorkbenchAssembler.createResultStack(plan);
-		this.output.setStack(0, next);
-		this.sendContentUpdates();
+		this.output.setItem(0, next);
+		this.broadcastChanges();
 	}
 
 	public RacketWorkbenchAssembler.AssemblyPlan getPreviewPlan() {
 		return RacketWorkbenchAssembler.evaluateStacks(
-				this.input.getStack(BASE_SLOT),
-				this.input.getStack(FOREHAND_SLOT),
-				this.input.getStack(BACKHAND_SLOT));
+				this.input.getItem(BASE_SLOT),
+				this.input.getItem(FOREHAND_SLOT),
+				this.input.getItem(BACKHAND_SLOT));
 	}
 
 	public ItemStack getBaseStack() {
-		return this.input.getStack(BASE_SLOT);
+		return this.input.getItem(BASE_SLOT);
 	}
 
 	@Override
-	public ItemStack quickMove(PlayerEntity player, int slotIndex) {
+	public ItemStack quickMoveStack(Player player, int slotIndex) {
 		ItemStack copied = ItemStack.EMPTY;
 		Slot slot = this.slots.get(slotIndex);
-		if (slot == null || !slot.hasStack()) {
+		if (slot == null || !slot.hasItem()) {
 			return ItemStack.EMPTY;
 		}
-		ItemStack slotStack = slot.getStack();
+		ItemStack slotStack = slot.getItem();
 		copied = slotStack.copy();
 
 		if (slotIndex == OUTPUT_SLOT) {
-			if (!this.insertItem(slotStack, PLAYER_INV_START, TOTAL_SLOTS, true)) {
+			if (!this.moveItemStackTo(slotStack, PLAYER_INV_START, TOTAL_SLOTS, true)) {
 				return ItemStack.EMPTY;
 			}
-			slot.onQuickTransfer(slotStack, copied);
+			slot.onQuickCraft(slotStack, copied);
 		} else if (slotIndex < PLAYER_INV_START) {
-			if (!this.insertItem(slotStack, PLAYER_INV_START, TOTAL_SLOTS, false)) {
+			if (!this.moveItemStackTo(slotStack, PLAYER_INV_START, TOTAL_SLOTS, false)) {
 				return ItemStack.EMPTY;
 			}
 		} else if (RacketWorkbenchAssembler.isValidBaseItem(slotStack)) {
-			if (!this.insertItem(slotStack, BASE_SLOT, BASE_SLOT + 1, false)) {
+			if (!this.moveItemStackTo(slotStack, BASE_SLOT, BASE_SLOT + 1, false)) {
 				return ItemStack.EMPTY;
 			}
 		} else if (RacketWorkbenchAssembler.isValidRubberItem(slotStack)) {
-			if (!this.insertItem(slotStack, FOREHAND_SLOT, BACKHAND_SLOT + 1, false)) {
+			if (!this.moveItemStackTo(slotStack, FOREHAND_SLOT, BACKHAND_SLOT + 1, false)) {
 				return ItemStack.EMPTY;
 			}
 		} else if (slotIndex < PLAYER_HOTBAR_START) {
-			if (!this.insertItem(slotStack, PLAYER_HOTBAR_START, TOTAL_SLOTS, false)) {
+			if (!this.moveItemStackTo(slotStack, PLAYER_HOTBAR_START, TOTAL_SLOTS, false)) {
 				return ItemStack.EMPTY;
 			}
-		} else if (!this.insertItem(slotStack, PLAYER_INV_START, PLAYER_HOTBAR_START, false)) {
+		} else if (!this.moveItemStackTo(slotStack, PLAYER_INV_START, PLAYER_HOTBAR_START, false)) {
 			return ItemStack.EMPTY;
 		}
 
 		if (slotStack.isEmpty()) {
-			slot.setStack(ItemStack.EMPTY);
+			slot.setByPlayer(ItemStack.EMPTY);
 		} else {
-			slot.markDirty();
+			slot.setChanged();
 		}
 
 		if (slotStack.getCount() == copied.getCount()) {
 			return ItemStack.EMPTY;
 		}
 
-		slot.onTakeItem(player, slotStack);
+		slot.onTake(player, slotStack);
 		return copied;
 	}
 
 	@Override
-	public boolean canUse(PlayerEntity player) {
-		return canUse(this.context, player, ModBlocks.RACKET_WORKBENCH);
+	public boolean stillValid(Player player) {
+		return stillValid(this.context, player, ModBlocks.RACKET_WORKBENCH);
 	}
 
 	@Override
-	public void onClosed(PlayerEntity player) {
-		super.onClosed(player);
-		this.context.run((world, pos) -> this.dropInventory(player, this.input));
+	public void removed(Player player) {
+		super.removed(player);
+		this.context.execute((world, pos) -> this.clearContainer(player, this.input));
 	}
 }

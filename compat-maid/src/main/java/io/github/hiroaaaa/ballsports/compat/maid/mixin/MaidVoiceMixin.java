@@ -6,9 +6,9 @@ import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongCompat;
 import io.github.hiroaaaa.ballsports.core.match.MaidNewVoice;
 import io.github.hiroaaaa.ballsports.core.match.MaidSpeech;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiVoice;
-import net.minecraft.entity.Entity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.sound.SoundEvent;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundEvent;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -20,28 +20,28 @@ public abstract class MaidVoiceMixin {
 	@Inject(method = "playSound", at = @At("HEAD"), cancellable = true, require = 1)
 	private void ballsports$guardVoice(SoundEvent sound, float volume, float pitch, CallbackInfo ci) {
 		Entity maid = (Entity) (Object) this;
-		if (!(maid.getWorld() instanceof ServerWorld)) {
+		if (!(maid.level() instanceof ServerLevel)) {
 			return;
 		}
 		if (!MaidPingPongCompat.isMaidEligibleForModVoice(maid)) {
 			return;
 		}
 		if (MaidPingPongCompat.isMaidInActiveCardRound(maid)) {
-			if (sound == null || sound.getId() == null
-					|| (!CardVoice.isWhitelistedSound(sound.getId())
-					&& !MaidNewVoice.isWhitelistedSound(sound.getId()))) {
+			if (sound == null || sound.location() == null
+					|| (!CardVoice.isWhitelistedSound(sound.location())
+					&& !MaidNewVoice.isWhitelistedSound(sound.location()))) {
 				ci.cancel();
 			}
 			return;
 		}
 		if (MaidPingPongCompat.isMaidInActiveXiangqiRound(maid)) {
-			if (sound == null || sound.getId() == null || !XiangqiVoice.isWhitelistedSound(sound.getId())) {
+			if (sound == null || sound.location() == null || !XiangqiVoice.isWhitelistedSound(sound.location())) {
 				ci.cancel();
 			}
 			return;
 		}
-		if (sound != null && sound.getId() != null && sound.getId().getPath().startsWith("maid")) {
-			if (!MaidSpeech.allowNative((ServerWorld) maid.getWorld(), maid.getUuid())) {
+		if (sound != null && sound.location() != null && sound.location().getPath().startsWith("maid")) {
+			if (!MaidSpeech.allowNative((ServerLevel) maid.level(), maid.getUUID())) {
 				ci.cancel();
 			}
 		}

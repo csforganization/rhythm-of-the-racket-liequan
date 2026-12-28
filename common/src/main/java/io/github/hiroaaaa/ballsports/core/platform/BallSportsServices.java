@@ -24,6 +24,10 @@ public final class BallSportsServices {
 		return cached;
 	}
 
+	public static boolean hasMaidMod() {
+		return PLATFORM.isModLoaded("touhoulittlemaid-liequan");
+	}
+
 	private static <T> T load(Class<T> serviceClass) {
 		ServiceLoader<T> loader = ServiceLoader.load(serviceClass, serviceClass.getClassLoader());
 		Iterator<T> it = loader.iterator();

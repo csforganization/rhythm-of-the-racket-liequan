@@ -1,10 +1,10 @@
 package io.github.hiroaaaa.ballsports.sport.billiards.block;
 
 import io.github.hiroaaaa.ballsports.sport.billiards.core.model.TableDimensions;
-import net.minecraft.util.function.BooleanBiFunction;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
+import net.minecraft.world.phys.shapes.BooleanOp;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
 
 final class BilliardsTableShapes {
 	private static final int OFFSET = 3;
@@ -21,7 +21,7 @@ final class BilliardsTableShapes {
 
 	private static VoxelShape[][][] build(TableDimensions dims) {
 		VoxelShape[][][] shapes = new VoxelShape[Direction.values().length][SPAN][SPAN];
-		for (Direction facing : Direction.Type.HORIZONTAL) {
+		for (Direction facing : Direction.Plane.HORIZONTAL) {
 			for (int dx = -OFFSET; dx <= OFFSET; dx++) {
 				for (int dz = -OFFSET; dz <= OFFSET; dz++) {
 					shapes[facing.ordinal()][dx + OFFSET][dz + OFFSET] = slice(dims, facing, dx, dz);
@@ -32,14 +32,14 @@ final class BilliardsTableShapes {
 	}
 
 	private static VoxelShape slice(TableDimensions dims, Direction facing, int dx, int dz) {
-		int fx = facing.getOffsetX();
-		int fz = facing.getOffsetZ();
-		VoxelShape shape = VoxelShapes.empty();
+		int fx = facing.getStepX();
+		int fz = facing.getStepZ();
+		VoxelShape shape = Shapes.empty();
 		for (BilliardsTableGeometry.Bounds box : BilliardsTableGeometry.collisionSlice(dims, fx, fz, dx, dz)) {
-			shape = VoxelShapes.combine(shape,
-					VoxelShapes.cuboid(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ),
-					BooleanBiFunction.OR);
+			shape = Shapes.joinUnoptimized(shape,
+					Shapes.box(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ),
+					BooleanOp.OR);
 		}
-		return shape.simplify();
+		return shape.optimize();
 	}
 }

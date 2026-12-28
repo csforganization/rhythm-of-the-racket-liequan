@@ -6,8 +6,8 @@ import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongData;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongDifficulty;
 import io.github.hiroaaaa.ballsports.core.match.MaidVoiceRules.Game;
 import io.github.hiroaaaa.ballsports.core.match.MaidVoiceRules.Line;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
+import net.minecraft.network.chat.Component;
+import net.minecraft.ChatFormatting;
 import org.junit.jupiter.api.Test;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
@@ -31,7 +31,9 @@ class MaidVoiceRulesTest {
 					return new MethodVisitor(Opcodes.ASM9) {
 						@Override
 						public void visitMethodInsn(int opcode, String owner, String method, String descriptor, boolean itf) {
-							assertFalse(owner.startsWith("net/minecraft/network/") || owner.contains("touhoulittlemaid"));
+							// In official names chat components also live under network. Only transport calls are forbidden.
+							assertFalse(owner.startsWith("net/minecraft/network/") && !owner.startsWith("net/minecraft/network/chat/")
+									|| owner.contains("touhoulittlemaid"), owner);
 							if (owner.endsWith("MaidSpeech$VoiceBridge")) calls.add(method);
 						}
 					};
@@ -111,12 +113,12 @@ class MaidVoiceRulesTest {
 		}
 		assertEquals(25, slots.size());
 		assertNotEquals(MaidVoiceRules.ID_COLOR, MaidVoiceRules.NAME_COLOR);
-		Text chat = MaidSpeech.chat(Text.literal("Alice"), 27, Line.TAUNT, Line.TAUNT.slot(0));
+		Component chat = MaidSpeech.chat(Component.literal("Alice"), 27, Line.TAUNT, Line.TAUNT.slot(0));
 		assertEquals("Alice", chat.getSiblings().get(0).getString());
 		assertEquals(" #27] ", chat.getSiblings().get(1).getString());
-		assertEquals(Formatting.AQUA.getColorValue(), chat.getSiblings().get(0).getStyle().getColor().getRgb());
-		assertEquals(Formatting.GRAY.getColorValue(), chat.getSiblings().get(1).getStyle().getColor().getRgb());
-		assertEquals(Formatting.LIGHT_PURPLE.getColorValue(), chat.getSiblings().get(2).getStyle().getColor().getRgb());
+		assertEquals(net.minecraft.network.chat.TextColor.AQUA.getValue(), chat.getSiblings().get(0).getStyle().getColor().getValue());
+		assertEquals(net.minecraft.network.chat.TextColor.GRAY.getValue(), chat.getSiblings().get(1).getStyle().getColor().getValue());
+		assertEquals(net.minecraft.network.chat.TextColor.LIGHT_PURPLE.getValue(), chat.getSiblings().get(2).getStyle().getColor().getValue());
 		assertEquals(Line.CONGRATS, MaidVoiceRules.result(true, false, true));
 		assertEquals(Line.MAID_POINT, MaidVoiceRules.result(true, true, true));
 		assertEquals(Line.PLAYER_POINT, MaidVoiceRules.result(true, false, false));

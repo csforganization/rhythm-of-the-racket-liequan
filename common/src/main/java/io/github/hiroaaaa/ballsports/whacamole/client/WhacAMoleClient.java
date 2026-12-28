@@ -1,7 +1,9 @@
 package io.github.hiroaaaa.ballsports.whacamole.client;
 
-import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
+import io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
+import io.github.hiroaaaa.ballsports.mixin.HudAccessor;
 import io.github.hiroaaaa.ballsports.whacamole.WhacAMole;
 import io.github.hiroaaaa.ballsports.whacamole.WhacAMoleMachineBlock;
 import io.github.hiroaaaa.ballsports.whacamole.WhacAMoleMachineBlockEntity;
@@ -9,15 +11,16 @@ import io.github.hiroaaaa.ballsports.whacamole.WhacAMoleNet;
 import io.github.hiroaaaa.ballsports.whacamole.core.WhacAMoleEngine;
 import io.github.hiroaaaa.ballsports.whacamole.core.WhacAMoleGeometry;
 import io.github.hiroaaaa.ballsports.whacamole.item.ToyHammerItem;
-import net.minecraft.block.entity.BlockEntity;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.entity.Entity;
-import net.minecraft.particle.ParticleTypes;
-import net.minecraft.state.property.Properties;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.hit.HitResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * Client bootstrap for Whac-A-Mole networking, BER registration, aim ring lookup,
@@ -26,6 +29,7 @@ import net.minecraft.util.math.Vec3d;
 public final class WhacAMoleClient {
     private static BlockPos aimedPos;
     private static int aimedHole = -1;
+    private static final WhacAMolePrompt PROMPT = new WhacAMolePrompt();
 
     private WhacAMoleClient() {
     }
@@ -63,12 +67,12 @@ public final class WhacAMoleClient {
                 stayTicks[i] = buf.readByte();
                 flyTicks[i] = buf.readByte();
             }
-            final MinecraftClient mc = MinecraftClient.getInstance();
+            final Minecraft mc = Minecraft.getInstance();
             mc.execute(() -> {
-                if (mc.world == null) {
+                if (mc.level == null) {
                     return;
                 }
-                BlockEntity be = LoadedBlocks.entity(mc.world, pos);
+                BlockEntity be = LoadedBlocks.entity(mc.level, pos);
                 if (be instanceof WhacAMoleMachineBlockEntity) {
                     ((WhacAMoleMachineBlockEntity) be).applyClientSync(
                             running, modeId, phaseId, remTicks, scoreA, scoreB,
@@ -85,35 +89,35 @@ public final class WhacAMoleClient {
             buf.readVarInt(); // delta
             buf.readVarInt(); // combo
             final int attackerId = buf.readInt();
-            final MinecraftClient mc = MinecraftClient.getInstance();
+            final Minecraft mc = Minecraft.getInstance();
             mc.execute(() -> {
-                if (mc.world == null) {
+                if (mc.level == null) {
                     return;
                 }
-                Entity attacker = mc.world.getEntityById(attackerId);
+                Entity attacker = mc.level.getEntity(attackerId);
                 if (attacker != null) {
-                    WhacAMoleClientAnimator.triggerPlayerSwing(attacker.getUuid());
+                    WhacAMoleClientAnimator.triggerPlayerSwing(attacker.getUUID());
                 }
                 if (outcomeOrd == WhacAMoleEngine.HitOutcome.HIT_BOMB.ordinal() && attacker != null) {
                     for (int i = 0; i < 6; i++) {
                         double a = (Math.PI * 2.0 * i) / 6.0;
-                        mc.world.addParticle(ParticleTypes.SMOKE,
+                        mc.level.addParticle(ParticleTypes.SMOKE,
                                 attacker.getX() + Math.cos(a) * 0.35,
-                                attacker.getY() + attacker.getHeight() + 0.15,
+                                attacker.getY() + attacker.getBbHeight() + 0.15,
                                 attacker.getZ() + Math.sin(a) * 0.35,
                                 0.0, 0.03, 0.0);
                     }
                 }
                 if (mc.player != null && attackerId == mc.player.getId()
                         && outcomeOrd != WhacAMoleEngine.HitOutcome.MISS.ordinal()) {
-                    BlockEntity be = LoadedBlocks.entity(mc.world, pos);
+                    BlockEntity be = LoadedBlocks.entity(mc.level, pos);
                     if (be instanceof WhacAMoleMachineBlockEntity && hole >= 0 && hole < 9) {
                         WhacAMoleMachineBlockEntity m = (WhacAMoleMachineBlockEntity) be;
                         double[] off = WhacAMoleGeometry.localToWorldOffset(
                                 WhacAMoleGeometry.holeLocalX(hole),
                                 WhacAMoleGeometry.holeLocalZ(hole),
                                 WhacAMoleMachineBlock.facingToYawDegrees(m.facing()));
-                        mc.world.addParticle(ParticleTypes.CRIT,
+                        mc.level.addParticle(ParticleTypes.CRIT,
                                 pos.getX() + off[0], pos.getY() + WhacAMoleGeometry.DECK_Y + 0.25,
                                 pos.getZ() + off[1], 0.0, 0.12, 0.0);
                     }
@@ -127,9 +131,9 @@ public final class WhacAMoleClient {
             final int targetHole = buf.readByte();
             final int durTicks = buf.readVarInt();
             final BlockPos machinePos = buf.readBlockPos();
-            final MinecraftClient mc = MinecraftClient.getInstance();
+            final Minecraft mc = Minecraft.getInstance();
             mc.execute(() -> {
-                if (mc.world == null) {
+                if (mc.level == null) {
                     return;
                 }
                 WhacAMoleClientAnimator.applyMaidPacket(entId, actId, targetHole, durTicks, machinePos);
@@ -137,24 +141,41 @@ public final class WhacAMoleClient {
         });
     }
 
-    public static void tick(MinecraftClient mc) {
+    public static void tick(Minecraft mc) {
+        BlockPos previous = aimedPos;
+        updateAim(mc);
+        if (previous == null || mc == null) return;
+        Component message = PROMPT.current(mc.gui.hud.getGuiTicks());
+        if (message == null) return;
+        if (!BallSportsClientSettings.isFocusHud()) {
+            PROMPT.clear();
+        } else if (!previous.equals(aimedPos) || !isPlaying(mc)) {
+            // A newer overlay belongs to its writer, even when we switch tools in the same tick.
+            HudAccessor hud = (HudAccessor) mc.gui.hud;
+            if (hud.ballsports$message() == message) hud.ballsports$messageTime(0);
+            PROMPT.clear();
+        }
+    }
+
+    private static void updateAim(Minecraft mc) {
         aimedPos = null;
         aimedHole = -1;
-        if (mc == null || mc.world == null || mc.player == null) {
+        if (mc == null || mc.level == null || mc.player == null) {
             return;
         }
-        boolean holdingHammer = ToyHammerItem.isToyHammer(mc.player.getMainHandStack())
-                || ToyHammerItem.isToyHammer(mc.player.getOffHandStack());
-        HitResult hit = mc.crosshairTarget;
-        if (!(hit instanceof BlockHitResult)) {
+        if (mc.player.tickCount % 20 == 0) WhacAMoleClientAnimator.pruneExpired();
+        boolean holdingHammer = ToyHammerItem.isToyHammer(mc.player.getMainHandItem())
+                || ToyHammerItem.isToyHammer(mc.player.getOffhandItem());
+        HitResult hit = mc.hitResult;
+        if (!(hit instanceof BlockHitResult) || hit.getType() != HitResult.Type.BLOCK) {
             return;
         }
         BlockHitResult bhr = (BlockHitResult) hit;
         BlockPos bp = bhr.getBlockPos();
-        if (!LoadedBlocks.stateOrAir(mc.world, bp).isOf(WhacAMole.MACHINE)) {
+        if (!LoadedBlocks.stateOrAir(mc.level, bp).is(WhacAMole.MACHINE)) {
             return;
         }
-        BlockEntity be = LoadedBlocks.entity(mc.world, bp);
+        BlockEntity be = LoadedBlocks.entity(mc.level, bp);
         if (!(be instanceof WhacAMoleMachineBlockEntity)) {
             return;
         }
@@ -162,18 +183,31 @@ public final class WhacAMoleClient {
         if (!holdingHammer && !machine.isRunning()) {
             return;
         }
-        int yawDeg = WhacAMoleMachineBlock.facingToYawDegrees(
-                LoadedBlocks.stateOrAir(mc.world, bp).get(Properties.HORIZONTAL_FACING));
-        Vec3d hp = bhr.getPos();
+        int yawDeg = WhacAMoleMachineBlock.facingToYawDegrees(machine.facing());
+        Vec3 hp = bhr.getLocation();
         double[] local = WhacAMoleGeometry.worldOffsetToLocal(hp.x - bp.getX(), hp.z - bp.getZ(), yawDeg);
         int hole = WhacAMoleGeometry.pickHoleFromLocal(local[0], local[1]);
         if (hole < 0) {
             hole = WhacAMoleGeometry.nearestHoleInDeck(local[0], local[1]);
         }
-        if (hole >= 0) {
-            aimedPos = bp;
-            aimedHole = hole;
+        // The rim and backboard keep focus without selecting an extra hole.
+        aimedPos = bp;
+        aimedHole = hole;
+    }
+
+    public static boolean isPlaying(Minecraft mc) {
+        return aimedPos != null && mc.player != null && (ToyHammerItem.isToyHammer(mc.player.getMainHandItem())
+                || ToyHammerItem.isToyHammer(mc.player.getOffhandItem()));
+    }
+
+    public static void onOverlay(Component message, int now, int duration) {
+        if (isPlaying(Minecraft.getInstance()) && BallSportsClientSettings.isFocusHud()) {
+            PROMPT.accept(message, now, duration);
         }
+    }
+
+    public static boolean renderPrompt(Minecraft mc, GuiGraphicsExtractor graphics) {
+        return isPlaying(mc) && PROMPT.render(mc, graphics);
     }
 
     public static int getAimedHoleFor(BlockPos pos) {
@@ -186,6 +220,7 @@ public final class WhacAMoleClient {
     public static void reset() {
         aimedPos = null;
         aimedHole = -1;
+        PROMPT.clear();
         WhacAMoleClientAnimator.clear();
     }
 }

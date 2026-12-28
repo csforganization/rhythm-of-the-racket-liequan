@@ -77,9 +77,9 @@ class ForceEndRegressionTest {
     void cardTableEntityForceStopBypassesRevisionCheck() throws Exception {
         String cardSrc = new String(Files.readAllBytes(Paths.get(
                 "src/main/java/io/github/hiroaaaa/ballsports/card/CardTableBlockEntity.java")), StandardCharsets.UTF_8);
-        int actIdx = cardSrc.indexOf("private void act(ServerPlayerEntity player,int version,int action,int value,int[] indices)");
+        int actIdx = cardSrc.indexOf("private void act(ServerPlayer player,int version,int action,int value,int[] indices)");
         assertTrue(actIdx > 0);
-        String header = cardSrc.substring(actIdx, Math.min(cardSrc.length(), actIdx + 1200));
+        String header = cardSrc.substring(actIdx, cardSrc.indexOf("\n    }", actIdx));
         int revCheck = header.indexOf("if (revision!=version");
         int boardStop = header.indexOf("action==19");
         assertTrue(boardStop > 0 && boardStop < revCheck,

@@ -1,6 +1,6 @@
 package io.github.hiroaaaa.ballsports.compat.maid;
 
-import net.minecraft.text.Text;
+import net.minecraft.network.chat.Component;
 
 /**
  * 女仆球类运动通用 5 档难度标识（保持与已持久化存档 {@link MaidPingPongData} 完全向后兼容；
@@ -36,12 +36,12 @@ public enum MaidPingPongDifficulty {
 		return this.uiIntensity;
 	}
 
-	public Text label() {
-		return Text.translatable("gui.ballsports.maid.difficulty." + this.key);
+	public Component label() {
+		return Component.translatable("gui.ballsports.maid.difficulty." + this.key);
 	}
 
-	public Text description() {
-		return Text.translatable("gui.ballsports.maid.difficulty." + this.key + ".desc");
+	public Component description() {
+		return Component.translatable("gui.ballsports.maid.difficulty." + this.key + ".desc");
 	}
 
 	/** 女仆自身移动/击球体力消耗缩放（仅 GODLIKE 拥有 0.35 倍高体能抗性，其余难度保持 1.0）。 */

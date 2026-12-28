@@ -1,17 +1,17 @@
 package io.github.hiroaaaa.ballsports.whacamole;
 
+import io.github.hiroaaaa.ballsports.core.config.BallSportsServerConfig;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import io.github.hiroaaaa.ballsports.whacamole.item.ToyHammerItem;
-import net.minecraft.block.entity.BlockEntity;
-import net.minecraft.entity.Entity;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.Hand;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.Vec3;
 
 import java.util.Collections;
-import java.util.Iterator;
 import java.util.Set;
 import java.util.UUID;
 import java.util.WeakHashMap;
@@ -22,24 +22,24 @@ import java.util.WeakHashMap;
  */
 public final class WhacAMoleServer {
     public interface MaidBridge {
-        Entity findAvailableMaid(ServerWorld world, BlockPos machinePos, ServerPlayerEntity requester);
+        Entity findAvailableMaid(ServerLevel world, BlockPos machinePos, ServerPlayer requester);
         int getMaidDifficulty(Entity maid);
         boolean isMaidEntity(Entity entity);
         boolean isMaidValidForGame(Entity maid);
-        void onMaidPrepare(Entity maid, Vec3d standPos, Vec3d lookTarget);
-        void onMaidMoveToward(Entity maid, Vec3d standPos);
+        void onMaidPrepare(Entity maid, Vec3 standPos, Vec3 lookTarget);
+        void onMaidMoveToward(Entity maid, Vec3 standPos);
         void onMaidStopMove(Entity maid);
         void onMaidSwingArm(Entity maid);
         void onMaidRelease(Entity maid);
     }
 
     public static MaidBridge maidBridge = new MaidBridge() {
-        @Override public Entity findAvailableMaid(ServerWorld world, BlockPos pos, ServerPlayerEntity req) { return null; }
+        @Override public Entity findAvailableMaid(ServerLevel world, BlockPos pos, ServerPlayer req) { return null; }
         @Override public int getMaidDifficulty(Entity maid) { return 2; }
         @Override public boolean isMaidEntity(Entity entity) { return false; }
         @Override public boolean isMaidValidForGame(Entity maid) { return false; }
-        @Override public void onMaidPrepare(Entity maid, Vec3d standPos, Vec3d lookTarget) {}
-        @Override public void onMaidMoveToward(Entity maid, Vec3d standPos) {}
+        @Override public void onMaidPrepare(Entity maid, Vec3 standPos, Vec3 lookTarget) {}
+        @Override public void onMaidMoveToward(Entity maid, Vec3 standPos) {}
         @Override public void onMaidStopMove(Entity maid) {}
         @Override public void onMaidSwingArm(Entity maid) {}
         @Override public void onMaidRelease(Entity maid) {}
@@ -78,13 +78,13 @@ public final class WhacAMoleServer {
         return false;
     }
 
-    public static WhacAMoleMachineBlockEntity findMachineForMaid(ServerWorld world, UUID maidId) {
+    public static WhacAMoleMachineBlockEntity findMachineForMaid(ServerLevel world, UUID maidId) {
         if (world == null || maidId == null) {
             return null;
         }
         synchronized (ACTIVE) {
             for (WhacAMoleMachineBlockEntity be : ACTIVE) {
-                if (be != null && !be.isRemoved() && be.getWorld() == world
+                if (be != null && !be.isRemoved() && be.getLevel() == world
                         && be.isRunning() && maidId.equals(be.getMaidId())) {
                     return be;
                 }
@@ -103,18 +103,17 @@ public final class WhacAMoleServer {
             final BlockPos pos = buf.readBlockPos();
             final int holeIndex = buf.readByte();
             final int action = buf.readByte();
-            final boolean goldHint = buf.readBoolean();
-            server.execute(() -> handleAction(player, pos, holeIndex, action, goldHint));
+            buf.readBoolean(); // Legacy hammer hint. Both hands are checked on the server.
+            return () -> handleAction(player, pos, holeIndex, action);
         });
 
         BallSportsServices.PLATFORM.registerServerPlayerDisconnect((server, player) -> {
-            UUID pid = player.getUuid();
+            UUID pid = player.getUUID();
             synchronized (ACTIVE) {
-                Iterator<WhacAMoleMachineBlockEntity> it = ACTIVE.iterator();
-                while (it.hasNext()) {
-                    WhacAMoleMachineBlockEntity be = it.next();
+                // Aborting a match removes both lanes from ACTIVE.
+                for (WhacAMoleMachineBlockEntity be : ACTIVE.toArray(new WhacAMoleMachineBlockEntity[0])) {
                     if (be == null || be.isRemoved()) {
-                        it.remove();
+                        ACTIVE.remove(be);
                         continue;
                     }
                     if (be.hasParticipant(pid)) {
@@ -125,42 +124,47 @@ public final class WhacAMoleServer {
         });
     }
 
-    private static void handleAction(ServerPlayerEntity player, BlockPos pos, int holeIndex, int action, boolean goldHint) {
+    static boolean hasEnabledGoldenHammer(ServerPlayer player) {
+        return (ToyHammerItem.isGoldenHammer(player.getMainHandItem())
+                || ToyHammerItem.isGoldenHammer(player.getOffhandItem()))
+                && BallSportsServerConfig.isItemEnabled("toy_hammer_gold");
+    }
+
+    private static void handleAction(ServerPlayer player, BlockPos pos, int holeIndex, int action) {
         if (player == null || player.isSpectator() || player.isRemoved()) {
             return;
         }
-        if (player.getWorld() == null || !player.getWorld().isChunkLoaded(pos)) {
+        if (player.level() == null || !player.level().hasChunkAt(pos)) {
             return;
         }
-        double distSq = player.squaredDistanceTo(Vec3d.ofCenter(pos));
+        double distSq = player.distanceToSqr(Vec3.atCenterOf(pos));
         if (distSq > 36.0) {
             return;
         }
-        BlockEntity be = player.getWorld().getBlockEntity(pos);
-        if (!(be instanceof WhacAMoleMachineBlockEntity)) {
+        BlockEntity be = player.level().getBlockEntity(pos);
+        if (!(be instanceof WhacAMoleMachineBlockEntity) || !BallSportsServerConfig.isBlockEnabled(be.getBlockState())) {
             return;
         }
         WhacAMoleMachineBlockEntity machine = (WhacAMoleMachineBlockEntity) be;
-        boolean holdingGold = ToyHammerItem.isGoldenHammer(player.getMainHandStack())
-                || ToyHammerItem.isGoldenHammer(player.getOffHandStack());
+        if (ToyHammerItem.isToyHammer(player.getMainHandItem())
+                && !BallSportsServerConfig.isItemEnabled(player.getMainHandItem()) && action != WhacAMoleNet.ACTION_STOP) return;
 
         if (action == WhacAMoleNet.ACTION_CYCLE_MODE) {
             machine.cycleMode(player);
             return;
         }
         if (action == WhacAMoleNet.ACTION_STOP) {
-            if (machine.hasParticipant(player.getUuid())) {
+            if (machine.hasParticipant(player.getUUID())) {
                 machine.abortGame("message.ballsports.whac.aborted");
             }
             return;
         }
+        if (action != WhacAMoleNet.ACTION_WHACK_OR_START) return;
         if (!machine.isRunning()) {
             machine.tryStartGame(player);
             return;
         }
-        // Server authoritatively checks actual held item rather than trusting goldHint.
-        boolean useGold = holdingGold && (goldHint || holdingGold);
-        machine.handlePlayerWhack(player, holeIndex, useGold);
-        player.swingHand(Hand.MAIN_HAND, true);
+        machine.handlePlayerWhack(player, holeIndex, hasEnabledGoldenHammer(player));
+        player.swing(InteractionHand.MAIN_HAND, true);
     }
 }

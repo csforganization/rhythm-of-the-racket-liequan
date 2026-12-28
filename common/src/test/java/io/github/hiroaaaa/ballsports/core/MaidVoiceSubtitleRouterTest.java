@@ -3,8 +3,8 @@ package io.github.hiroaaaa.ballsports.core;
 import io.github.hiroaaaa.ballsports.core.match.MaidVoiceRules;
 import io.github.hiroaaaa.ballsports.core.match.MaidVoiceSubtitleRouter;
 import io.github.hiroaaaa.ballsports.core.match.MaidVoiceSubtitleState;
-import net.minecraft.text.Text;
-import net.minecraft.text.TranslatableTextContent;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
@@ -135,16 +135,16 @@ class MaidVoiceSubtitleRouterTest {
         assertFalse(MaidVoiceSubtitleRouter.isSportVoiceGroup("party"));
         assertFalse(MaidVoiceSubtitleRouter.isSportVoiceGroup("spirit"));
 
-        Text direct = MaidVoiceSubtitleRouter.directChat("Reimu", "voice.ballsports.maid_normal_win_happy_1");
-        assertTrue(direct.getContent() instanceof TranslatableTextContent);
-        assertEquals("voice.ballsports.subtitle_format", ((TranslatableTextContent) direct.getContent()).getKey());
+        Component direct = MaidVoiceSubtitleRouter.directChat("Reimu", "voice.ballsports.maid_normal_win_happy_1");
+        assertTrue(direct.getContents() instanceof TranslatableContents);
+        assertEquals("voice.ballsports.subtitle_format", ((TranslatableContents) direct.getContents()).getKey());
         assertTrue(direct.getSiblings().isEmpty());
 
-        Text spectator = MaidVoiceSubtitleRouter.spectatorChat("Reimu", "air.ballsports.voice_line.air_win");
-        assertTrue(spectator.getContent() instanceof TranslatableTextContent);
-        assertEquals("voice.ballsports.spectator_prefix", ((TranslatableTextContent) spectator.getContent()).getKey());
+        Component spectator = MaidVoiceSubtitleRouter.spectatorChat("Reimu", "air.ballsports.voice_line.air_win");
+        assertTrue(spectator.getContents() instanceof TranslatableContents);
+        assertEquals("voice.ballsports.spectator_prefix", ((TranslatableContents) spectator.getContents()).getKey());
         assertEquals(1, spectator.getSiblings().size());
         assertEquals("voice.ballsports.subtitle_format",
-                ((TranslatableTextContent) spectator.getSiblings().get(0).getContent()).getKey());
+                ((TranslatableContents) spectator.getSiblings().get(0).getContents()).getKey());
     }
 }

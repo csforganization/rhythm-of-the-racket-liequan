@@ -1,7 +1,7 @@
 package io.github.hiroaaaa.ballsports.card;
 
 import com.google.gson.JsonParser;
-import net.minecraft.nbt.NbtCompound;
+import net.minecraft.nbt.CompoundTag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -82,7 +82,7 @@ class CardStageTest {
         }
         r.cycle(6);
         r.cycle(7);
-        NbtCompound tag = new NbtCompound();
+        CompoundTag tag = new CompoundTag();
         r.write(tag);
         assertFalse(tag.contains("morphStartTick"));
         CardRules copy = new CardRules();
@@ -137,7 +137,7 @@ class CardStageTest {
         vault.deposit(a,8,2);
         vault.deposit(b,8,2);
         vault.start(2);
-        NbtCompound tag = new NbtCompound();
+        CompoundTag tag = new CompoundTag();
         vault.write(tag);
         CardVault loaded = new CardVault();
         loaded.read(tag);

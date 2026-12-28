@@ -1,0 +1,32 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_badminton_racket": {
+      "conditions": {
+        "items": [
+          {
+            "items": "ballsports:badminton_racket"
+          }
+        ]
+      },
+      "trigger": "minecraft:inventory_changed"
+    },
+    "has_the_recipe": {
+      "conditions": {
+        "recipe": "ballsports:badminton_racket_dyed"
+      },
+      "trigger": "minecraft:recipe_unlocked"
+    }
+  },
+  "requirements": [
+    [
+      "has_the_recipe",
+      "has_badminton_racket"
+    ]
+  ],
+  "rewards": {
+    "recipes": [
+      "ballsports:badminton_racket_dyed"
+    ]
+  }
+}

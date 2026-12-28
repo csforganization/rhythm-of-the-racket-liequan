@@ -15,17 +15,17 @@ import io.github.hiroaaaa.ballsports.core.registry.ModItems;
 import io.github.hiroaaaa.ballsports.sport.badminton.item.BadmintonRacketItem;
 import io.github.hiroaaaa.ballsports.sport.billiards.item.BilliardsCueItem;
 import io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem;
-import net.minecraft.entity.ai.brain.task.Task;
-import net.minecraft.item.ItemStack;
-import net.minecraft.sound.SoundEvent;
-import net.minecraft.util.Identifier;
+import net.minecraft.world.entity.ai.behavior.BehaviorControl;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.resources.Identifier;
 
 import java.util.List;
 import java.util.function.Predicate;
 
 /**
  * 车万女仆「球类运动」统一工作模式：
- * 根据女仆主手装备的球拍类型（乒乓球拍 / 羽毛球拍 / 台球杆 / 棒球装备）自动分派对应运动 AI，
+ * 根据女仆手持的器材（乒乓球拍 / 羽毛球拍 / 台球杆 / 棒球装备）自动分派对应运动 AI，
  * 共用同一套 5 档难度配置界面与数据存档，便于后续扩展网球、排球等更多球类。
  */
 public class MaidBallSportsTask implements IMaidTask {
@@ -39,7 +39,7 @@ public class MaidBallSportsTask implements IMaidTask {
 
 	@Override
 	public ItemStack getIcon() {
-		return ModItems.PINGPONG_GUIDEBOOK.getDefaultStack();
+		return ModItems.PINGPONG_GUIDEBOOK.getDefaultInstance();
 	}
 
 	@Override
@@ -50,10 +50,14 @@ public class MaidBallSportsTask implements IMaidTask {
 	@Override
 	public List<Pair<String, Predicate<EntityMaid>>> getConditionDescription(EntityMaid maid) {
 		return Lists.newArrayList(
-				Pair.of("hold_ball_sports_racket", m -> m != null && (isAnySportsRacket(m.getMainHandStack())
-                        || MaidSportsMovement.atVolley(m) || m.getMainHandStack().isOf(ModItems.VOLLEYBALL)
+				Pair.of("hold_ball_sports_racket", m -> m != null && (hasSportsGear(m)
+                        || MaidSportsMovement.atVolley(m) || m.getMainHandItem().is(ModItems.VOLLEYBALL)
                         || MaidSeatHeight.atTable(m)))
 		);
+	}
+
+	static boolean hasSportsGear(EntityMaid maid) {
+		return isAnySportsRacket(maid.getMainHandItem()) || Baseball.holdsPitch(maid);
 	}
 
 	public static boolean isAnySportsRacket(ItemStack stack) {
@@ -61,7 +65,7 @@ public class MaidBallSportsTask implements IMaidTask {
 				&& (PingPongPaddleItem.isPingPongPaddle(stack)
 				|| stack.getItem() instanceof BadmintonRacketItem
 				|| stack.getItem() instanceof BilliardsCueItem
-				|| stack.isOf(Baseball.BAT) || stack.isOf(Baseball.BALL));
+				|| stack.is(Baseball.BAT) || stack.is(Baseball.BALL));
 	}
 
 	@Override
@@ -70,7 +74,7 @@ public class MaidBallSportsTask implements IMaidTask {
 	}
 
 	@Override
-	public List<Pair<Integer, Task<? super EntityMaid>>> createBrainTasks(EntityMaid maid) {
+	public List<Pair<Integer, BehaviorControl<? super EntityMaid>>> createBrainTasks(EntityMaid maid) {
 		return Lists.newArrayList(
 				Pair.of(4, new MaidCardBehavior()),
 				Pair.of(4, new MaidXiangqiBehavior()),
@@ -79,6 +83,11 @@ public class MaidBallSportsTask implements IMaidTask {
 				Pair.of(5, new MaidBilliardsBehavior()),
 				Pair.of(5, new MaidBaseballBehavior())
 		);
+	}
+
+	@Override
+	public net.minecraft.world.MenuProvider getTaskConfigGuiProvider(EntityMaid maid) {
+		return MaidPingPongCompat.createTaskConfigProvider(maid);
 	}
 
 	@Override

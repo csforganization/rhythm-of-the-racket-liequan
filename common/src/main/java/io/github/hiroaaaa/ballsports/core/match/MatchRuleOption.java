@@ -1,9 +1,9 @@
 package io.github.hiroaaaa.ballsports.core.match;
 
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.network.PacketByteBuf;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.chat.Component;
+import net.minecraft.ChatFormatting;
 
 import java.util.function.BiConsumer;
 import java.util.function.Function;
@@ -188,7 +188,7 @@ public final class MatchRuleOption {
 		this.boolSetter.accept(settings, Boolean.valueOf(value));
 	}
 
-	public void writeNbt(NbtCompound nbt, MatchRuleSettings settings) {
+	public void writeNbt(CompoundTag nbt, MatchRuleSettings settings) {
 		if (isIntKind()) {
 			nbt.putInt(this.nbtKey, getInt(settings));
 		} else {
@@ -197,19 +197,19 @@ public final class MatchRuleOption {
 	}
 
 	/** 读取 NBT 时若缺失对应键（如旧版本存档），自动回落到全局默认配置 {@code fallbackDefaults}。 */
-	public void readNbt(NbtCompound nbt, MatchRuleSettings settings, MatchRuleSettings fallbackDefaults) {
+	public void readNbt(CompoundTag nbt, MatchRuleSettings settings, MatchRuleSettings fallbackDefaults) {
 		if (isIntKind()) {
 			int fallback = fallbackDefaults != null ? getInt(fallbackDefaults) : this.defaultInt;
-			int raw = nbt.contains(this.nbtKey) ? nbt.getInt(this.nbtKey) : fallback;
+			int raw = nbt.contains(this.nbtKey) ? nbt.getIntOr(this.nbtKey, 0) : fallback;
 			setInt(settings, raw);
 		} else {
 			boolean fallback = fallbackDefaults != null ? getBoolean(fallbackDefaults) : this.defaultBool;
-			boolean raw = nbt.contains(this.nbtKey) ? nbt.getBoolean(this.nbtKey) : fallback;
+			boolean raw = nbt.contains(this.nbtKey) ? nbt.getBooleanOr(this.nbtKey, false) : fallback;
 			setBoolean(settings, raw);
 		}
 	}
 
-	public void writeBuf(PacketByteBuf buf, MatchRuleSettings settings) {
+	public void writeBuf(FriendlyByteBuf buf, MatchRuleSettings settings) {
 		if (isIntKind()) {
 			buf.writeVarInt(getInt(settings));
 		} else {
@@ -217,7 +217,7 @@ public final class MatchRuleOption {
 		}
 	}
 
-	public void readBuf(PacketByteBuf buf, MatchRuleSettings settings) {
+	public void readBuf(FriendlyByteBuf buf, MatchRuleSettings settings) {
 		if (isIntKind()) {
 			setInt(settings, buf.readVarInt());
 		} else {
@@ -225,30 +225,30 @@ public final class MatchRuleOption {
 		}
 	}
 
-	public Text formatValueText(MatchRuleSettings settings) {
+	public Component formatValueText(MatchRuleSettings settings) {
 		if (this.kind == ValueKind.INT_SECONDS) {
 			int sec = getInt(settings);
 			if (sec <= 0) {
-				return Text.translatable("gui.ballsports.rule.seconds_off").formatted(Formatting.GRAY);
+				return Component.translatable("gui.ballsports.rule.seconds_off").withStyle(ChatFormatting.GRAY);
 			}
-			return Text.translatable("gui.ballsports.rule.seconds_val", sec).formatted(Formatting.AQUA);
+			return Component.translatable("gui.ballsports.rule.seconds_val", sec).withStyle(ChatFormatting.AQUA);
 		}
 		if (this.kind == ValueKind.INT_PERCENT) {
 			int pct = getInt(settings);
-			Formatting color = pct < 100 ? Formatting.GREEN : (pct > 100 ? Formatting.GOLD : Formatting.AQUA);
-			return Text.translatable("gui.ballsports.rule.percent_val", pct).formatted(color);
+			ChatFormatting color = pct < 100 ? ChatFormatting.GREEN : (pct > 100 ? ChatFormatting.GOLD : ChatFormatting.AQUA);
+			return Component.translatable("gui.ballsports.rule.percent_val", pct).withStyle(color);
 		}
 		if (this.kind == ValueKind.INT_POINTS) {
 			int pts = getInt(settings);
-			return Text.translatable("gui.ballsports.rule.points_val", pts).formatted(Formatting.AQUA);
+			return Component.translatable("gui.ballsports.rule.points_val", pts).withStyle(ChatFormatting.AQUA);
 		}
 		if (this.kind == ValueKind.INT_BEST_OF) {
 			int bo = getInt(settings);
-			return Text.translatable("gui.ballsports.rule.best_of_val", bo).formatted(Formatting.GOLD);
+			return Component.translatable("gui.ballsports.rule.best_of_val", bo).withStyle(ChatFormatting.GOLD);
 		}
 		boolean on = getBoolean(settings);
-		return Text.translatable(on ? "hud.ballsports.short.on" : "hud.ballsports.short.off")
-				.formatted(on ? Formatting.GREEN : Formatting.RED);
+		return Component.translatable(on ? "hud.ballsports.short.on" : "hud.ballsports.short.off")
+				.withStyle(on ? ChatFormatting.GREEN : ChatFormatting.RED);
 	}
 
 	public String stepDeltaLabel(int direction) {
@@ -264,7 +264,7 @@ public final class MatchRuleOption {
 		return direction >= 0 ? "+" : "-";
 	}
 
-	public Text formatRowLabel(MatchRuleSettings settings) {
-		return Text.translatable(this.translationKey, formatValueText(settings));
+	public Component formatRowLabel(MatchRuleSettings settings) {
+		return Component.translatable(this.translationKey, formatValueText(settings));
 	}
 }

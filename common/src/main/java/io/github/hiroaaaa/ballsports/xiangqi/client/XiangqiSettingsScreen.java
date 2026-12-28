@@ -1,5 +1,8 @@
 package io.github.hiroaaaa.ballsports.xiangqi.client;
 
+import io.github.hiroaaaa.ballsports.core.client.WagerNotice;
+import io.github.hiroaaaa.ballsports.core.match.ParticipantNames;
+import io.github.hiroaaaa.ballsports.core.util.WagerItems;
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongDifficulty;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiRules;
@@ -8,14 +11,14 @@ import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiTableBlockEntity;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.widget.ButtonWidget;
-import net.minecraft.item.ItemStack;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.network.chat.Component;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
 
 /**
  * Shift+Right-click settings screen for the Xiangqi table:
@@ -40,15 +43,17 @@ public final class XiangqiSettingsScreen extends Screen {
     }
 
     private final XiangqiTableBlockEntity table;
+    public final WagerNotice wagerNotice = new WagerNotice();
     private int x0;
     private int y0;
     private int revision;
+    private int hotbarMask;
     private boolean maidPanel;
     private final io.github.hiroaaaa.ballsports.core.util.ForceEndConfirmState stopConfirm =
             new io.github.hiroaaaa.ballsports.core.util.ForceEndConfirmState();
     private Dropdown openDropdown = Dropdown.NONE;
-    private ButtonWidget diffButton;
-    private ButtonWidget speedButton;
+    private Button diffButton;
+    private Button speedButton;
 
     private final List<UUID> maidIds = new ArrayList<UUID>();
     private final List<String> maidLabels = new ArrayList<String>();
@@ -56,7 +61,7 @@ public final class XiangqiSettingsScreen extends Screen {
     private int maidPage;
 
     public XiangqiSettingsScreen(XiangqiTableBlockEntity table) {
-        super(Text.translatable("xiangqi.ballsports.settings.title"));
+        super(Component.translatable("xiangqi.ballsports.settings.title"));
         this.table = table;
     }
 
@@ -67,34 +72,35 @@ public final class XiangqiSettingsScreen extends Screen {
             List<UUID> ids = new ArrayList<UUID>();
             List<String> names = new ArrayList<String>();
             for (int i = 0; i < count; i++) {
-                ids.add(buf.readUuid());
-                String n = buf.readString();
+                ids.add(buf.readUUID());
+                String n = ParticipantNames.display(buf.readUtf());
                 int tier = buf.readByte();
                 names.add(MaidPingPongDifficulty.byId(tier).label().getString() + " · " + n);
             }
-            MinecraftClient mc = MinecraftClient.getInstance();
+            Minecraft mc = Minecraft.getInstance();
             mc.execute(() -> {
-                if (!(mc.currentScreen instanceof XiangqiSettingsScreen)) return;
-                XiangqiSettingsScreen sc = (XiangqiSettingsScreen) mc.currentScreen;
-                if (!sc.table.getPos().equals(pos)) return;
+                if (!(mc.gui.screen() instanceof XiangqiSettingsScreen)) return;
+                XiangqiSettingsScreen sc = (XiangqiSettingsScreen) mc.gui.screen();
+                if (!sc.table.getBlockPos().equals(pos)) return;
                 sc.maidIds.clear();
                 sc.maidLabels.clear();
                 sc.maidIds.addAll(ids);
                 sc.maidLabels.addAll(names);
                 sc.selectedMaid = 0;
                 sc.maidPage = 0;
-                sc.clearAndInit();
+                sc.rebuildWidgets();
             });
         });
     }
 
-    private static Text txt(String key, Object... args) {
-        return Text.translatable("xiangqi.ballsports." + key, args);
+    private static Component txt(String key, Object... args) {
+        return Component.translatable("xiangqi.ballsports." + key, args);
     }
 
     private void sendAction(int action, int a, int b) {
+        wagerNotice.clear();
         BallSportsServices.PLATFORM.sendToServer(XiangqiTableBlockEntity.ACTION, buf -> {
-            buf.writeBlockPos(table.getPos());
+            buf.writeBlockPos(table.getBlockPos());
             buf.writeInt(revision);
             buf.writeByte(action);
             buf.writeInt(a);
@@ -106,24 +112,24 @@ public final class XiangqiSettingsScreen extends Screen {
 
     private void sendBindMaid(int seat, UUID id) {
         BallSportsServices.PLATFORM.sendToServer(XiangqiTableBlockEntity.ACTION, buf -> {
-            buf.writeBlockPos(table.getPos());
+            buf.writeBlockPos(table.getBlockPos());
             buf.writeInt(revision);
             buf.writeByte(XiangqiTableBlockEntity.ACT_BIND_MAID);
             buf.writeInt(seat);
             buf.writeInt(0);
             buf.writeInt(0);
             buf.writeInt(0);
-            buf.writeUuid(id);
+            buf.writeUUID(id);
         });
     }
 
-    private ButtonWidget addBtn(int rx, int ry, int w, Text label, boolean active, Runnable action) {
-        ButtonWidget btn = ButtonWidget.builder(
-                Text.literal(textRenderer.trimToWidth(label.getString(), w - 6)), b -> action.run())
-                .dimensions(x0 + rx, y0 + ry, w, 18)
+    private Button addBtn(int rx, int ry, int w, Component label, boolean active, Runnable action) {
+        Button btn = Button.builder(
+                Component.literal(font.plainSubstrByWidth(label.getString(), w - 6)), b -> action.run())
+                .bounds(x0 + rx, y0 + ry, w, 18)
                 .build();
         btn.active = active;
-        return addDrawableChild(btn);
+        return addRenderableWidget(btn);
     }
 
     private boolean canEditRules() {
@@ -131,9 +137,9 @@ public final class XiangqiSettingsScreen extends Screen {
     }
 
     private boolean canEditAi() {
-        UUID local = client != null && client.player != null ? client.player.getUuid() : null;
+        UUID local = minecraft != null && minecraft.player != null ? minecraft.player.getUUID() : null;
         return !table.playing() || (local != null && table.seatOf(local) >= 0)
-                || table.allMaids() || (client != null && client.player != null && client.player.hasPermissionLevel(2));
+                || table.allMaids() || (minecraft != null && minecraft.player != null && minecraft.player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER));
     }
 
     @Override
@@ -161,17 +167,17 @@ public final class XiangqiSettingsScreen extends Screen {
 
         // Left column: AI Dropdowns + Game Rules + Wagering
         String diffArrow = openDropdown == Dropdown.DIFFICULTY ? " ▴" : " ▾";
-        diffButton = addBtn(8, 28, 150, Text.literal(txt("settings.difficulty", r.maidDifficulty().label()).getString() + diffArrow),
+        diffButton = addBtn(8, 28, 150, Component.literal(txt("settings.difficulty", r.maidDifficulty().label()).getString() + diffArrow),
                 aiEdit, () -> {
                     openDropdown = openDropdown == Dropdown.DIFFICULTY ? Dropdown.NONE : Dropdown.DIFFICULTY;
-                    clearAndInit();
+                    rebuildWidgets();
                 });
 
         String speedArrow = openDropdown == Dropdown.SPEED ? " ▴" : " ▾";
-        speedButton = addBtn(8, 49, 150, Text.literal(txt("settings.speed", txt("speed." + r.maidSpeed().name().toLowerCase())).getString() + speedArrow),
+        speedButton = addBtn(8, 49, 150, Component.literal(txt("settings.speed", txt("speed." + r.maidSpeed().name().toLowerCase())).getString() + speedArrow),
                 aiEdit, () -> {
                     openDropdown = openDropdown == Dropdown.SPEED ? Dropdown.NONE : Dropdown.SPEED;
-                    clearAndInit();
+                    rebuildWidgets();
                 });
 
         addBtn(8, 70, 73, txt("settings.undo", txt(r.isUndoEnabled() ? "on" : "off")), edit,
@@ -180,7 +186,7 @@ public final class XiangqiSettingsScreen extends Screen {
                 () -> sendAction(XiangqiTableBlockEntity.ACT_TOGGLE_PERPETUAL_CHECK, 0, 0));
 
         int tSec = r.getTurnTimeSeconds();
-        Text timeText = tSec <= 0 ? txt("settings.time_unlimited") : txt("settings.time_sec", tSec);
+        Component timeText = tSec <= 0 ? txt("settings.time_unlimited") : txt("settings.time_sec", tSec);
         addBtn(8, 91, 73, timeText, edit,
                 () -> sendAction(XiangqiTableBlockEntity.ACT_CYCLE_TURN_TIME, 0, 0));
         addBtn(85, 91, 73, txt("settings.natural", r.getNaturalLimitMoves()), edit,
@@ -189,36 +195,48 @@ public final class XiangqiSettingsScreen extends Screen {
         // Wagering row
         addBtn(8, 114, 96, txt("settings.wagering", txt(r.isWagering() ? "on" : "off")), edit,
                 () -> sendAction(XiangqiTableBlockEntity.ACT_TOGGLE_WAGERING, 0, 0));
-        addBtn(108, 114, 50, Text.literal("×" + r.getStakeMultiplier()), edit,
+        addBtn(108, 114, 50, Component.literal("×" + r.getStakeMultiplier()), edit,
                 () -> sendAction(XiangqiTableBlockEntity.ACT_CYCLE_MULTIPLIER, 0, 0));
 
         // 9 Hotbar stake item selectors (drawn as icons below in render)
+        hotbarMask = WagerItems.hotbarMask(minecraft.player);
         for (int i = 0; i < 9; i++) {
             final int slot = i;
-            boolean hasStack = client != null && client.player != null
-                    && !client.player.getInventory().getStack(slot).isEmpty();
-            addBtn(8 + slot * 17, 154, 16, Text.empty(), edit && hasStack,
+            boolean hasStack = (hotbarMask & (1 << slot)) != 0;
+            addBtn(8 + slot * 17, 154, 16, Component.empty(), edit && hasStack,
                     () -> sendAction(XiangqiTableBlockEntity.ACT_SET_STAKE_BASE + slot, 0, 0));
         }
 
-        // Bottom-left action: Stop/Refund or Ready/Join
-        UUID local = client != null && client.player != null ? client.player.getUuid() : null;
+        // A locked price must not hide the other player's ready button.
+        UUID local = minecraft != null && minecraft.player != null ? minecraft.player.getUUID() : null;
         int mySeat = local != null ? table.seatOf(local) : -1;
         boolean spectatorMgr = table.canManageAsSpectator(local);
-        boolean isAdmin = client != null && client.player != null
-                && (client.player.isCreative() || client.player.hasPermissionLevel(2));
+        boolean isAdmin = minecraft != null && minecraft.player != null
+                && (minecraft.player.isCreative() || minecraft.player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER));
         boolean hostNow = table.isHost(local);
         boolean canStop = spectatorMgr || hostNow || (mySeat >= 0 && table.host() == null) || isAdmin;
-        if (table.playing() || table.locked() || table.virtualAiMask() != 0) {
+        boolean waiting = !table.playing() && table.locked();
+        boolean showReady = waiting && (mySeat >= 0 || table.occupant(0) == null || table.occupant(1) == null);
+        if (showReady) {
+            int action = mySeat >= 0 ? XiangqiTableBlockEntity.ACT_READY : XiangqiTableBlockEntity.ACT_JOIN;
+            addBtn(8, 180, canStop ? 72 : 150, txt(mySeat < 0 ? "btn.join"
+                    : table.isReady(mySeat) ? "btn.unready" : "btn.ready"), true,
+                    () -> sendAction(action, 0, 0));
+        }
+        if (showReady && !canStop) {
+            stopConfirm.reset();
+        } else if (table.playing() || table.locked() || table.virtualAiMask() != 0) {
             boolean armed = stopConfirm.isArmed(System.currentTimeMillis());
-            addBtn(8, 180, 150, txt(armed ? "settings.confirm_stop" : "settings.stop"), canStop, () -> {
+            Component stop = showReady ? txt(armed ? "settings.confirm_refund" : "settings.refund")
+                    : txt(armed ? "settings.confirm_stop" : "settings.stop");
+            addBtn(showReady ? 84 : 8, 180, showReady ? 74 : 150, stop, canStop, () -> {
                 if (stopConfirm.press(System.currentTimeMillis())) {
                     sendAction(XiangqiTableBlockEntity.ACT_STOP, 0, 0);
                 } else {
-                    if (client != null && client.player != null) {
-                        client.player.sendMessage(txt("settings.confirm_stop_hint"), true);
+                    if (minecraft != null && minecraft.player != null) {
+                        minecraft.player.sendOverlayMessage(txt("settings.confirm_stop_hint"));
                     }
-                    clearAndInit();
+                    rebuildWidgets();
                 }
             });
         } else if (mySeat >= 0) {
@@ -229,7 +247,7 @@ public final class XiangqiSettingsScreen extends Screen {
             stopConfirm.reset();
             addBtn(8, 180, 150, txt(table.allMaids() ? "btn.start_all_maids" : "btn.start_with_ai"), true, () -> {
                 sendAction(XiangqiTableBlockEntity.ACT_START, 0, 0);
-                close();
+                onClose();
             });
         } else {
             stopConfirm.reset();
@@ -241,10 +259,10 @@ public final class XiangqiSettingsScreen extends Screen {
         boolean host = hostNow || spectatorMgr;
         for (int s = 0; s < 2; s++) {
             final int seatIdx = s;
-            int ry = 50 + s * 42;
+            int ry = 28 + s * 42;
             boolean canKick = !table.playing() && host && table.occupant(seatIdx) != null
                     && (local == null || !local.equals(table.owner(seatIdx)));
-            addBtn(266, ry + 16, 48, txt("btn.remove"), canKick,
+            addBtn(266, ry + 10, 46, txt("btn.remove"), canKick,
                     () -> sendAction(XiangqiTableBlockEntity.ACT_REMOVE_SEAT, seatIdx, 0));
         }
 
@@ -254,41 +272,44 @@ public final class XiangqiSettingsScreen extends Screen {
         addBtn(243, 134, 73, txt("settings.swap_start", txt(r.isSwapSides() ? "on" : "off")), edit,
                 () -> sendAction(XiangqiTableBlockEntity.ACT_TOGGLE_SWAP_SIDES, 0, 0));
 
-        addBtn(166, 180, 96, txt("settings.maid_panel"), true, () -> {
-            openDropdown = Dropdown.NONE;
-            maidPanel = true;
-            clearAndInit();
-            sendAction(XiangqiTableBlockEntity.ACT_SCAN_MAIDS, 0, 0);
-        });
-        addBtn(266, 180, 50, Text.translatable("gui.done"), true, this::close);
+        boolean roster = BallSportsServices.hasMaidMod() || table.hasAnyMaid();
+        if (roster) {
+            addBtn(166, 180, 96, txt("settings.maid_panel"), true, () -> {
+                openDropdown = Dropdown.NONE;
+                maidPanel = true;
+                rebuildWidgets();
+                sendAction(XiangqiTableBlockEntity.ACT_SCAN_MAIDS, 0, 0);
+            });
+        }
+        addBtn(roster ? 266 : 166, 180, roster ? 50 : 150, Component.translatable("gui.done"), true, this::onClose);
 
         if (mySeat >= 0 || table.allMaids()) {
-            addBtn(8, 204, 150, txt("btn.open_round"), true, () -> client.setScreen(new XiangqiRoundScreen(table)));
+            addBtn(8, 204, 150, txt("btn.open_round"), true, () -> minecraft.gui.setScreen(new XiangqiRoundScreen(table)));
         }
     }
 
     private void buildMaidRosterPanel() {
         addBtn(8, 30, 112, txt("roster.scan"), true, () -> sendAction(XiangqiTableBlockEntity.ACT_SCAN_MAIDS, 0, 0));
-        addBtn(124, 30, 22, Text.literal("‹"), maidPage > 0, () -> {
+        addBtn(124, 30, 22, Component.literal("‹"), maidPage > 0, () -> {
             maidPage--;
-            clearAndInit();
+            rebuildWidgets();
         });
-        addBtn(148, 30, 22, Text.literal("›"), (maidPage + 1) * 7 < maidIds.size(), () -> {
+        addBtn(148, 30, 22, Component.literal("›"), (maidPage + 1) * 7 < maidIds.size(), () -> {
             maidPage++;
-            clearAndInit();
+            rebuildWidgets();
         });
         addBtn(208, 30, 108, txt("roster.back"), true, () -> {
             maidPanel = false;
-            clearAndInit();
+            rebuildWidgets();
         });
 
         for (int i = 0; i < 7; i++) {
             final int entry = maidPage * 7 + i;
             if (entry < maidIds.size()) {
                 String lbl = (selectedMaid == entry ? "▶ " : "") + maidLabels.get(entry);
-                addBtn(8, 54 + i * 21, 162, Text.literal(lbl), true, () -> {
+                addBtn(8, 54 + i * 21, 162, Component.literal(lbl), true, () -> {
                     selectedMaid = entry;
-                    clearAndInit();
+                    rebuildWidgets();
                 });
             }
         }
@@ -301,7 +322,7 @@ public final class XiangqiSettingsScreen extends Screen {
             boolean empty = table.occupant(seatIdx) == null;
             String sideName = txt("side.short." + (seatIdx == 0 ? "red" : "black")).getString();
             String occText = isMaid ? table.maidName(seatIdx) : (empty ? txt("seat.vacant").getString() : txt("seat.human").getString());
-            addBtn(180, ry, 136, Text.literal(sideName + " · " + occText), false, () -> {});
+            addBtn(180, ry, 136, Component.literal(sideName + " · " + occText), false, () -> {});
             addBtn(180, ry + 20, 136, txt(isMaid ? "roster.unbind" : "roster.bind"),
                     canModify && (isMaid || (empty && !maidIds.isEmpty() && selectedMaid < maidIds.size())),
                     () -> {
@@ -316,38 +337,44 @@ public final class XiangqiSettingsScreen extends Screen {
 
     @Override
     public void tick() {
-        if (client == null || client.player == null) return;
-        BlockPos p = table.getPos();
+        if (minecraft == null || minecraft.player == null) return;
+        BlockPos p = table.getBlockPos();
         if (table.isRemoved()
-                || client.player.squaredDistanceTo(p.getX() + 0.5D, p.getY() + 0.5D, p.getZ() + 0.5D) > 64.0D) {
-            close();
+                || minecraft.player.distanceToSqr(p.getX() + 0.5D, p.getY() + 0.5D, p.getZ() + 0.5D) > 64.0D) {
+            onClose();
             return;
         }
-        if (stopConfirm.expireIfNeeded(System.currentTimeMillis()) || revision != table.revision()) {
-            clearAndInit();
+        if (stopConfirm.expireIfNeeded(System.currentTimeMillis()) || revision != table.revision()
+                || !maidPanel && hotbarMask != WagerItems.hotbarMask(minecraft.player)) {
+            rebuildWidgets();
+        }
+        if (!maidPanel && !table.playing() && table.rules.isWagering() && table.seatOf(minecraft.player.getUUID()) >= 0) {
+            wagerNotice.checkSlots(XiangqiTableBlockEntity.ACTION, p, table.revision(),
+                    minecraft.player.getInventory(), table.stakeItem());
         }
     }
 
     @Override
-    public boolean shouldPause() {
+    public boolean isPauseScreen() {
         return false;
     }
 
     @Override
-    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+    public boolean keyPressed(net.minecraft.client.input.KeyEvent event) {
+        int keyCode = event.key(), scanCode = event.scancode(), modifiers = event.modifiers();
         if (keyCode == 256) {
             if (openDropdown != Dropdown.NONE) {
                 openDropdown = Dropdown.NONE;
-                clearAndInit();
+                rebuildWidgets();
                 return true;
             }
             if (maidPanel) {
                 maidPanel = false;
-                clearAndInit();
+                rebuildWidgets();
                 return true;
             }
         }
-        return super.keyPressed(keyCode, scanCode, modifiers);
+        return super.keyPressed(event);
     }
 
     private int dropdownX() {
@@ -367,7 +394,9 @@ public final class XiangqiSettingsScreen extends Screen {
     }
 
     @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+    public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event, boolean doubleClick) {
+        double mouseX = event.x(), mouseY = event.y();
+        int button = event.button();
         if (!maidPanel && openDropdown != Dropdown.NONE) {
             int dx = dropdownX();
             int dy = dropdownY();
@@ -383,91 +412,110 @@ public final class XiangqiSettingsScreen extends Screen {
                         sendAction(XiangqiTableBlockEntity.ACT_SET_SPEED, idx, 0);
                     }
                     openDropdown = Dropdown.NONE;
-                    clearAndInit();
+                    rebuildWidgets();
                     return true;
                 }
             }
             openDropdown = Dropdown.NONE;
-            clearAndInit();
+            rebuildWidgets();
             return true;
         }
-        return super.mouseClicked(mouseX, mouseY, button);
+        return super.mouseClicked(new net.minecraft.client.input.MouseButtonEvent(mouseX, mouseY, event.buttonInfo()), doubleClick);
     }
 
     @Override
-    public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void extractBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
     }
 
     @Override
-    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
         context.fillGradient(0, 0, width, height, 0x900B110E, 0xA80B110E);
         context.fill(x0, y0, x0 + WIN_W, y0 + WIN_H, BG_DARK);
-        context.drawBorder(x0, y0, WIN_W, WIN_H, GOLD);
-        context.drawBorder(x0 + 2, y0 + 2, WIN_W - 4, WIN_H - 4, 0x559E7B3D);
+        context.outline(x0, y0, WIN_W, WIN_H, GOLD);
+        context.outline(x0 + 2, y0 + 2, WIN_W - 4, WIN_H - 4, 0x559E7B3D);
 
-        context.drawTextWithShadow(textRenderer,
-                Text.translatable("xiangqi.ballsports.settings.title").formatted(Formatting.BOLD),
+        context.text(font,
+                Component.translatable("xiangqi.ballsports.settings.title").withStyle(ChatFormatting.BOLD),
                 x0 + 10, y0 + 11, GOLD);
 
         if (!maidPanel) {
+            wagerNotice.render(context, font, mouseX, mouseY);
             renderStakeAndSeatPanels(context, mouseX, mouseY);
         }
 
-        super.render(context, mouseX, mouseY, delta);
+        super.extractRenderState(context, mouseX, mouseY, delta);
 
         if (!maidPanel) {
-            renderHotbarIcons(context);
+            renderHotbarIcons(context, mouseX, mouseY);
             renderDropdownOverlay(context, mouseX, mouseY);
         }
     }
 
-    private void renderStakeAndSeatPanels(DrawContext context, int mouseX, int mouseY) {
+    private void renderStakeAndSeatPanels(GuiGraphicsExtractor context, int mouseX, int mouseY) {
         // Current stake label & icon
         ItemStack st = table.stakeItem();
-        String stakeLine = txt("settings.stake_item", st.getName().getString()).getString();
-        context.drawText(textRenderer, textRenderer.trimToWidth(stakeLine, 134), x0 + 28, y0 + 139, 0xFFEADBC0, false);
-        context.drawItem(st, x0 + 8, y0 + 135);
+        String stakeLine = table.rules.isWagering() && !table.playing()
+                ? XiangqiHudOverlay.lobbyStatus(minecraft, table)
+                : txt("settings.stake_item", st.getHoverName()).getString();
+        String shown = font.width(stakeLine) <= 132 ? stakeLine : font.plainSubstrByWidth(stakeLine, 122) + "…";
+        context.text(font, shown, x0 + 28, y0 + 139, 0xFFEADBC0, false);
+        context.item(st, x0 + 8, y0 + 135);
+        if (table.rules.isWagering()) context.outline(x0 + 7, y0 + 134, 18, 18, GOLD);
+        if (openDropdown == Dropdown.NONE && mouseX >= x0 + 8 && mouseX < x0 + 161
+                && mouseY >= y0 + 135 && mouseY < y0 + 153) {
+            WagerNotice.tooltip(context, font, Component.literal(stakeLine), mouseX, mouseY);
+        }
 
         // Seat cards on right side
         for (int s = 0; s < 2; s++) {
             int ry = y0 + 28 + s * 42;
             context.fill(x0 + 166, ry, x0 + 316, ry + 38, PANEL_BG);
-            context.drawBorder(x0 + 166, ry, 150, 38, GOLD_BORDER);
+            context.outline(x0 + 166, ry, 150, 38, GOLD_BORDER);
             String sideTitle = txt("side.short." + (s == 0 ? "red" : "black")).getString();
             UUID occ = table.occupant(s);
             String occName = table.isVirtualAiSeat(s)
-                    ? Text.translatable("ballsports.virtual_ai.name", s + 1).getString()
+                    ? Component.translatable("ballsports.virtual_ai.name", s + 1).getString()
                     : occ == null ? txt("seat.vacant").getString() : table.seatDisplayName(s);
             boolean host = table.owner(s) != null && table.isHost(table.owner(s));
             String role = host ? " [" + txt("seat.host").getString() + "]"
                     : (table.isMaidSeat(s) ? " [" + txt("seat.maid").getString() + "]" : "");
-            context.drawText(textRenderer, sideTitle, x0 + 172, ry + 5, s == 0 ? CRIMSON : 0xFF8CD0E3, false);
-            context.drawText(textRenderer, textRenderer.trimToWidth(occName + role, 140),
-                    x0 + 172, ry + 16, 0xFFF3E9D2, false);
+            context.text(font, sideTitle, x0 + 172, ry + 5, s == 0 ? CRIMSON : 0xFF8CD0E3, false);
+            String ready = !table.playing() && table.isReady(s) ? " ✔" : "";
+            context.text(font, font.plainSubstrByWidth(occName + role, 90 - font.width(ready)) + ready,
+                    x0 + 172, ry + 21, 0xFFF3E9D2, false);
         }
     }
 
-    private void renderHotbarIcons(DrawContext context) {
-        if (client == null || client.player == null) return;
+    private void renderHotbarIcons(GuiGraphicsExtractor context, int mouseX, int mouseY) {
+        if (minecraft == null || minecraft.player == null) return;
         for (int i = 0; i < 9; i++) {
-            ItemStack st = client.player.getInventory().getStack(i);
+            ItemStack st = minecraft.player.getInventory().getItem(i);
             if (!st.isEmpty()) {
-                context.drawItem(st, x0 + 8 + i * 17, y0 + 155);
+                int x = x0 + 8 + i * 17;
+                context.item(st, x, y0 + 155);
+                if (table.rules.isWagering() && wagerNotice.matches(i, st, table.stakeItem(), table.revision())) {
+                    context.outline(x, y0 + 154, 16, 18, GOLD);
+                }
+                if (openDropdown == Dropdown.NONE && mouseX >= x && mouseX < x + 16
+                        && mouseY >= y0 + 154 && mouseY < y0 + 172) {
+                    WagerNotice.tooltip(context, font, Component.translatable(canEditRules()
+                            ? "message.ballsports.wager.select" : "message.ballsports.wager.locked", st.getHoverName()), mouseX, mouseY);
+                }
             }
         }
     }
 
-    private void renderDropdownOverlay(DrawContext context, int mouseX, int mouseY) {
+    private void renderDropdownOverlay(GuiGraphicsExtractor context, int mouseX, int mouseY) {
         if (openDropdown == Dropdown.NONE) return;
         int dx = dropdownX();
         int dy = dropdownY();
         int dw = dropdownW();
         int dh = dropdownH();
 
-        context.getMatrices().push();
-        context.getMatrices().translate(0.0F, 0.0F, 260.0F);
+        context.pose().pushMatrix();
+        context.nextStratum();
         context.fill(dx, dy, dx + dw, dy + dh, 0xF5121D19);
-        context.drawBorder(dx, dy, dw, dh, GOLD);
+        context.outline(dx, dy, dw, dh, GOLD);
 
         for (int i = 0; i < 5; i++) {
             int iy = dy + 3 + i * 18;
@@ -480,8 +528,8 @@ public final class XiangqiSettingsScreen extends Screen {
             String label = openDropdown == Dropdown.DIFFICULTY
                     ? MaidPingPongDifficulty.values()[i].label().getString()
                     : txt("speed." + XiangqiRules.MaidSpeed.values()[i].name().toLowerCase()).getString();
-            context.drawText(textRenderer, label, dx + 8, iy + 5, active ? GOLD : 0xFFF2E9D5, false);
+            context.text(font, label, dx + 8, iy + 5, active ? GOLD : 0xFFF2E9D5, false);
         }
-        context.getMatrices().pop();
+        context.pose().popMatrix();
     }
 }

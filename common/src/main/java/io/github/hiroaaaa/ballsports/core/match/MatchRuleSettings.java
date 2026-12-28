@@ -1,7 +1,7 @@
 package io.github.hiroaaaa.ballsports.core.match;
 
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.network.PacketByteBuf;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.FriendlyByteBuf;
 
 import java.util.List;
 
@@ -227,28 +227,28 @@ public final class MatchRuleSettings {
 		return true;
 	}
 
-	public void writeToNbt(NbtCompound nbt) {
+	public void writeToNbt(CompoundTag nbt) {
 		List<MatchRuleOption> all = MatchRuleRegistry.allOptions();
 		for (int i = 0; i < all.size(); i++) {
 			all.get(i).writeNbt(nbt, this);
 		}
 	}
 
-	public void readFromNbt(NbtCompound nbt, MatchRuleSettings fallbackDefaults) {
+	public void readFromNbt(CompoundTag nbt, MatchRuleSettings fallbackDefaults) {
 		List<MatchRuleOption> all = MatchRuleRegistry.allOptions();
 		for (int i = 0; i < all.size(); i++) {
 			all.get(i).readNbt(nbt, this, fallbackDefaults);
 		}
 	}
 
-	public void writeToBuf(PacketByteBuf buf) {
+	public void writeToBuf(FriendlyByteBuf buf) {
 		List<MatchRuleOption> all = MatchRuleRegistry.allOptions();
 		for (int i = 0; i < all.size(); i++) {
 			all.get(i).writeBuf(buf, this);
 		}
 	}
 
-	public void readFromBuf(PacketByteBuf buf) {
+	public void readFromBuf(FriendlyByteBuf buf) {
 		List<MatchRuleOption> all = MatchRuleRegistry.allOptions();
 		for (int i = 0; i < all.size(); i++) {
 			all.get(i).readBuf(buf, this);

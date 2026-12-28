@@ -1,10 +1,10 @@
 package io.github.hiroaaaa.ballsports.compat.maid;
 
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.screen.NamedScreenHandlerFactory;
-import net.minecraft.sound.SoundEvent;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.MenuProvider;
+import net.minecraft.sounds.SoundEvent;
 
 import java.util.function.Predicate;
 
@@ -51,5 +51,5 @@ public interface MaidLoaderBridge {
 		return 0;
 	}
 
-	NamedScreenHandlerFactory createTaskConfigProvider(EntityMaid maid);
+	MenuProvider createTaskConfigProvider(EntityMaid maid);
 }

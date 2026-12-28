@@ -1,6 +1,6 @@
 package io.github.hiroaaaa.ballsports.compat.maid;
 
-import net.minecraft.text.Text;
+import net.minecraft.network.chat.Component;
 
 /**
  * 女仆乒乓球陪练模式：支持实战对抗与三种专项多球训练喂球模式。
@@ -32,7 +32,7 @@ public enum MaidPingPongDrillMode {
 		return values[(this.id + 1) % values.length];
 	}
 
-	public Text label() {
-		return Text.translatable("gui.ballsports.maid.drill." + this.key);
+	public Component label() {
+		return Component.translatable("gui.ballsports.maid.drill." + this.key);
 	}
 }

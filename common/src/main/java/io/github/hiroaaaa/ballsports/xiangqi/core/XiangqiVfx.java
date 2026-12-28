@@ -1,6 +1,6 @@
 package io.github.hiroaaaa.ballsports.xiangqi.core;
 
-import net.minecraft.util.math.Direction;
+import net.minecraft.core.Direction;
 
 /**
  * Pure-logic Xiangqi event particle presets, transition routing, and exact world-space
@@ -20,6 +20,8 @@ public final class XiangqiVfx {
     public static final double BOARD_SURFACE_Y = 0.535D;
     public static final double BOARD_GRID_Y = 0.537D;
     public static final double BOARD_TOP_Y = 0.539D;
+    public static final double PIECE_HEIGHT = 0.032D;
+    public static final double PIECE_RADIUS = Math.min(CELL_STEP_X, CELL_STEP_Z) * 0.46D;
 
     public enum Preset {
         CAPTURE(10, 18, 0xE8B454),
@@ -109,8 +111,8 @@ public final class XiangqiVfx {
         Direction front = facing == null ? Direction.SOUTH : facing;
         double lx = (col - 4.0D) * CELL_STEP_X;
         double lz = (4.5D - row) * CELL_STEP_Z;
-        double cosTheta = -front.getOffsetZ();
-        double sinTheta = -front.getOffsetX();
+        double cosTheta = -front.getStepZ();
+        double sinTheta = -front.getStepX();
         double wx = tableX + 0.5D + lx * cosTheta + lz * sinTheta;
         double wy = tableY + BOARD_TOP_Y;
         double wz = tableZ + 0.5D - lx * sinTheta + lz * cosTheta;

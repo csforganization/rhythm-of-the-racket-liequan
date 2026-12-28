@@ -6,15 +6,9 @@
 		" W "
 	],
 	"key": {
-		"F": {
-			"item": "minecraft:feather"
-		},
-		"S": {
-			"item": "minecraft:slime_ball"
-		},
-		"W": {
-			"item": "minecraft:white_wool"
-		}
+		"F": "minecraft:feather",
+		"S": "minecraft:slime_ball",
+		"W": "minecraft:white_wool"
 	},
 	"result": {
 		"id": "ballsports:shuttlecock",

@@ -4,7 +4,7 @@ import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiBoard;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiMove;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiPiece;
 import java.util.List;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.core.BlockPos;
 
 /**
  * Shared client-side selection & legal destination cache for the active Xiangqi table,

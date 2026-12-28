@@ -1,6 +1,6 @@
 package io.github.hiroaaaa.ballsports.core.match;
 
-import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.Mth;
 
 /**
  * 比赛模式通用体力机制（0.0 ~ 100.0，服务端权威计算）。
@@ -34,7 +34,7 @@ public final class MatchStamina {
 		if (Float.isNaN(stamina)) {
 			return MAX_STAMINA;
 		}
-		return MathHelper.clamp(stamina, 0.0F, MAX_STAMINA);
+		return Mth.clamp(stamina, 0.0F, MAX_STAMINA);
 	}
 
 	public static float drain(float current, float amount) {
@@ -53,7 +53,7 @@ public final class MatchStamina {
 
 	/** 缩放比赛体力消耗系数（25%~200%，默认 100%）。 */
 	public static float drainMultiplier(int drainPercent) {
-		int clamped = MathHelper.clamp(drainPercent, 25, 200);
+		int clamped = Mth.clamp(drainPercent, 25, 200);
 		return clamped / 100.0F;
 	}
 
@@ -73,7 +73,7 @@ public final class MatchStamina {
 		if (power < 0.42) {
 			return 0.85F;
 		}
-		return (float) (1.1 + 2.6 * MathHelper.clamp(power, 0.0, 1.0));
+		return (float) (1.1 + 2.6 * Mth.clamp(power, 0.0, 1.0));
 	}
 
 	/** 羽毛球击球体力消耗：放网/轻吊极低，高远/重杀与跳杀消耗较高。 */
@@ -87,7 +87,7 @@ public final class MatchStamina {
 		if (power < 0.35) {
 			return 1.0F;
 		}
-		return (float) (1.4 + 3.6 * MathHelper.clamp(power, 0.0, 1.0));
+		return (float) (1.4 + 3.6 * Mth.clamp(power, 0.0, 1.0));
 	}
 
 	/** 疲劳时的出球初速软惩罚系数（体力 >= 20 时为 1.0，归零时降至 0.72，不锁死挥拍）。 */
@@ -95,8 +95,8 @@ public final class MatchStamina {
 		if (stamina >= EXHAUSTED_THRESHOLD) {
 			return 1.0;
 		}
-		float ratio = MathHelper.clamp(stamina / EXHAUSTED_THRESHOLD, 0.0F, 1.0F);
-		return MathHelper.lerp(ratio, 0.72, 1.0);
+		float ratio = Mth.clamp(stamina / EXHAUSTED_THRESHOLD, 0.0F, 1.0F);
+		return Mth.lerp(ratio, 0.72, 1.0);
 	}
 
 	/** 疲劳时的扣杀/必杀威力软惩罚系数（归零时降至 0.75）。 */
@@ -104,8 +104,8 @@ public final class MatchStamina {
 		if (stamina >= EXHAUSTED_THRESHOLD) {
 			return 1.0;
 		}
-		float ratio = MathHelper.clamp(stamina / EXHAUSTED_THRESHOLD, 0.0F, 1.0F);
-		return MathHelper.lerp(ratio, 0.75, 1.0);
+		float ratio = Mth.clamp(stamina / EXHAUSTED_THRESHOLD, 0.0F, 1.0F);
+		return Mth.lerp(ratio, 0.75, 1.0);
 	}
 
 	/** 疲劳时的起跳高度软惩罚系数（归零时降至 0.84）。 */
@@ -113,7 +113,7 @@ public final class MatchStamina {
 		if (stamina >= EXHAUSTED_THRESHOLD) {
 			return 1.0;
 		}
-		float ratio = MathHelper.clamp(stamina / EXHAUSTED_THRESHOLD, 0.0F, 1.0F);
-		return MathHelper.lerp(ratio, 0.84, 1.0);
+		float ratio = Mth.clamp(stamina / EXHAUSTED_THRESHOLD, 0.0F, 1.0F);
+		return Mth.lerp(ratio, 0.84, 1.0);
 	}
 }

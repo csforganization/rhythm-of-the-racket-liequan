@@ -1,8 +1,8 @@
 package io.github.hiroaaaa.ballsports.mahjong.world;
 
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.core.BlockPos;
 
 /**
  * 麻将桌车万女仆软依赖抽象桥接接口：
@@ -31,7 +31,7 @@ public interface MahjongMaidBridge {
 
     boolean isMaidEntity(Entity entity);
 
-    boolean canInviteMaid(Entity entity, PlayerEntity requester);
+    boolean canInviteMaid(Entity entity, Player requester);
 
     String getMaidDisplayName(Entity entity);
 
@@ -70,7 +70,7 @@ public interface MahjongMaidBridge {
         return b != null && entity != null && b.isAvailable() && b.isMaidEntity(entity);
     }
 
-    static boolean tryCanInvite(Entity entity, PlayerEntity requester) {
+    static boolean tryCanInvite(Entity entity, Player requester) {
         MahjongMaidBridge b = Registry.bridge;
         return b != null && entity != null && b.isAvailable() && b.canInviteMaid(entity, requester);
     }

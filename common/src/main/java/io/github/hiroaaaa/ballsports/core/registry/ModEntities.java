@@ -9,8 +9,8 @@ import io.github.hiroaaaa.ballsports.core.registry.Registrar;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity;
 import io.github.hiroaaaa.ballsports.card.CardSeatEntity;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiSeatEntity;
-import net.minecraft.entity.EntityType;
-import net.minecraft.entity.SpawnGroup;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.MobCategory;
 
 /** 实体类型注册（跨 Fabric / Forge 通用）。 */
 public final class ModEntities {
@@ -40,36 +40,36 @@ public final class ModEntities {
 	public static EntityType<VolleyballEntity> VOLLEYBALL;
 
 	public static void register() {
-		Registrar.entityType("volleyball", () -> BallSportsServices.PLATFORM.createEntityType(
-				VolleyballEntity::new, SpawnGroup.MISC, .26F, .26F, 128, 1), e -> VOLLEYBALL = e);
+		Registrar.entityType("volleyball", path -> BallSportsServices.PLATFORM.createEntityType(path,
+				VolleyballEntity::new, MobCategory.MISC, .26F, .26F, 128, 1), e -> VOLLEYBALL = e);
 		Registrar.entityType(
 				"pingpong_ball",
-				() -> BallSportsServices.PLATFORM.createEntityType(
-						PingPongBallEntity::new, SpawnGroup.MISC, 0.20F, 0.20F, 192, 1),
+				path -> BallSportsServices.PLATFORM.createEntityType(path,
+						PingPongBallEntity::new, MobCategory.MISC, 0.20F, 0.20F, 192, 1),
 				v -> PINGPONG_BALL = v
 		);
 		Registrar.entityType(
 				"shuttlecock",
-				() -> BallSportsServices.PLATFORM.createEntityType(
-						ShuttlecockEntity::new, SpawnGroup.MISC, 0.24F, 0.24F, 192, 1),
+				path -> BallSportsServices.PLATFORM.createEntityType(path,
+						ShuttlecockEntity::new, MobCategory.MISC, 0.24F, 0.24F, 192, 1),
 				v -> SHUTTLECOCK = v
 		);
 		Registrar.entityType(
 				"card_seat",
-				() -> BallSportsServices.PLATFORM.createEntityType(
-						CardSeatEntity::new, SpawnGroup.MISC, .15F, .04F, 64, 1),
+				path -> BallSportsServices.PLATFORM.createEntityType(path,
+						CardSeatEntity::new, MobCategory.MISC, .15F, .04F, 64, 1),
 				v -> CARD_SEAT = v
 		);
 		Registrar.entityType(
 				"mahjong_seat",
-				() -> BallSportsServices.PLATFORM.createEntityType(
-						MahjongSeatEntity::new, SpawnGroup.MISC, 0.20F, 0.05F, 64, 10),
+				path -> BallSportsServices.PLATFORM.createEntityType(path,
+						MahjongSeatEntity::new, MobCategory.MISC, 0.20F, 0.05F, 64, 10),
 				v -> MAHJONG_SEAT = v
 		);
 		Registrar.entityType(
 				"xiangqi_seat",
-				() -> BallSportsServices.PLATFORM.createEntityType(
-						XiangqiSeatEntity::new, SpawnGroup.MISC, 0.20F, 0.05F, 64, 10),
+				path -> BallSportsServices.PLATFORM.createEntityType(path,
+						XiangqiSeatEntity::new, MobCategory.MISC, 0.20F, 0.05F, 64, 10),
 				v -> XIANGQI_SEAT = v
 		);
 	}

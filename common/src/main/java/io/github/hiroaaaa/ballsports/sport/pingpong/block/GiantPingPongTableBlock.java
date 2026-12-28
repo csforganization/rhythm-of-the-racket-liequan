@@ -1,28 +1,29 @@
 package io.github.hiroaaaa.ballsports.sport.pingpong.block;
 
 
+import net.minecraft.server.level.ServerLevel;
 import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
 import io.github.hiroaaaa.ballsports.core.util.BallSportsAdvancements;
+import io.github.hiroaaaa.ballsports.core.util.StructureBuilderHelper;
 import io.github.hiroaaaa.ballsports.sport.pingpong.physics.TableGeometry;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.ShapeContext;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.ItemPlacementContext;
-import net.minecraft.item.ItemStack;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.state.StateManager;
-import net.minecraft.state.property.BooleanProperty;
-import net.minecraft.state.property.IntProperty;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
-import net.minecraft.world.BlockView;
-import net.minecraft.world.World;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
+import net.minecraft.world.level.block.state.properties.IntegerProperty;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
 
 /**
  * 巨型乒乓球台 —— <b>19 宽 × 31 长真实多方块结构</b>（由紧凑分块角色拼接渲染，杜绝单方块超大模型远景剔除闪烁）。
@@ -39,54 +40,54 @@ public class GiantPingPongTableBlock extends Block {
 	public static final double TOP_Y = 1.0;
 	public static final double NET_HEIGHT = 0.90;
 
-	public static final BooleanProperty ALONG_X = BooleanProperty.of("along_x");
+	public static final BooleanProperty ALONG_X = BooleanProperty.create("along_x");
 	/** 沿长边分区：0=负端线(u=0), 1=负半台内(1..14), 2=中线(u=15), 3=正半台内(16..29), 4=正端线(u=30) */
-	public static final IntProperty U_BAND = IntProperty.of("u_band", 0, 4);
+	public static final IntegerProperty U_BAND = IntegerProperty.create("u_band", 0, 4);
 	/** 沿宽边分区：0=左侧线(v=0), 1=台内(1..17), 2=右侧线(v=18) */
-	public static final IntProperty V_BAND = IntProperty.of("v_band", 0, 2);
+	public static final IntegerProperty V_BAND = IntegerProperty.create("v_band", 0, 2);
 	/** 仅四角与沿 31 格长边均匀分布的支撑位启用台腿，其余底部完全镂空。 */
-	public static final BooleanProperty HAS_LEG = BooleanProperty.of("has_leg");
+	public static final BooleanProperty HAS_LEG = BooleanProperty.create("has_leg");
 
-	private static final VoxelShape TOP_SLAB_SHAPE = Block.createCuboidShape(0.0, 12.0, 0.0, 16.0, 16.0, 16.0);
-	private static final VoxelShape LEG_PILLAR_SHAPE = VoxelShapes.union(
-			TOP_SLAB_SHAPE, Block.createCuboidShape(2.0, 0.0, 2.0, 14.0, 12.0, 14.0));
+	private static final VoxelShape TOP_SLAB_SHAPE = Block.box(0.0, 12.0, 0.0, 16.0, 16.0, 16.0);
+	private static final VoxelShape LEG_PILLAR_SHAPE = Shapes.or(
+			TOP_SLAB_SHAPE, Block.box(2.0, 0.0, 2.0, 14.0, 12.0, 14.0));
 	private static final ThreadLocal<Boolean> CLEARING = ThreadLocal.withInitial(() -> Boolean.FALSE);
 
-	public GiantPingPongTableBlock(Settings settings) {
+	public GiantPingPongTableBlock(Properties settings) {
 		super(settings);
-		this.setDefaultState(this.stateManager.getDefaultState()
-				.with(ALONG_X, true)
-				.with(U_BAND, 2)
-				.with(V_BAND, 1)
-				.with(HAS_LEG, false));
+		this.registerDefaultState(this.stateDefinition.any()
+				.setValue(ALONG_X, true)
+				.setValue(U_BAND, 2)
+				.setValue(V_BAND, 1)
+				.setValue(HAS_LEG, false));
 	}
 
 	@Override
-	protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
+	protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
 		builder.add(ALONG_X, U_BAND, V_BAND, HAS_LEG);
 	}
 
 	@Override
-	public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
-		return state.contains(HAS_LEG) && state.get(HAS_LEG) ? LEG_PILLAR_SHAPE : TOP_SLAB_SHAPE;
+	public VoxelShape getShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
+		return state.hasProperty(HAS_LEG) && state.getValue(HAS_LEG) ? LEG_PILLAR_SHAPE : TOP_SLAB_SHAPE;
 	}
 
 	@Override
-	public VoxelShape getCollisionShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
-		return state.contains(HAS_LEG) && state.get(HAS_LEG) ? LEG_PILLAR_SHAPE : TOP_SLAB_SHAPE;
+	public VoxelShape getCollisionShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
+		return state.hasProperty(HAS_LEG) && state.getValue(HAS_LEG) ? LEG_PILLAR_SHAPE : TOP_SLAB_SHAPE;
 	}
 
 	@Override
-	public VoxelShape getCullingShape(BlockState state, BlockView world, BlockPos pos) {
-		return VoxelShapes.empty();
+	public VoxelShape getOcclusionShape(BlockState state) {
+		return Shapes.empty();
 	}
 
 	@Override
-	public boolean isSideInvisible(BlockState state, BlockState adjacentState, Direction direction) {
+	public boolean skipRendering(BlockState state, BlockState adjacentState, Direction direction) {
 		if (direction.getAxis().isHorizontal() && isGiantTablePart(adjacentState)) {
 			return true;
 		}
-		return super.isSideInvisible(state, adjacentState, direction);
+		return super.skipRendering(state, adjacentState, direction);
 	}
 
 	public static boolean hasLegFor(int u, int v) {
@@ -121,18 +122,18 @@ public class GiantPingPongTableBlock extends Block {
 	}
 
 	public static BlockPos posFor(BlockPos origin, boolean alongX, int u, int v) {
-		return alongX ? origin.add(u, 0, v) : origin.add(v, 0, u);
+		return alongX ? origin.offset(u, 0, v) : origin.offset(v, 0, u);
 	}
 
 	public static BlockPos originFromCenter(BlockPos centerPos, boolean alongX) {
-		return alongX ? centerPos.add(-CENTER_U, 0, -CENTER_V) : centerPos.add(-CENTER_V, 0, -CENTER_U);
+		return alongX ? centerPos.offset(-CENTER_U, 0, -CENTER_V) : centerPos.offset(-CENTER_V, 0, -CENTER_U);
 	}
 
-	public static Vec3d centerOfTable(BlockPos corePos, boolean alongX) {
+	public static Vec3 centerOfTable(BlockPos corePos, boolean alongX) {
 		BlockPos origin = originFromCenter(corePos, alongX);
 		return alongX
-				? new Vec3d(origin.getX() + LENGTH * 0.5, origin.getY() + TOP_Y, origin.getZ() + WIDTH * 0.5)
-				: new Vec3d(origin.getX() + WIDTH * 0.5, origin.getY() + TOP_Y, origin.getZ() + LENGTH * 0.5);
+				? new Vec3(origin.getX() + LENGTH * 0.5, origin.getY() + TOP_Y, origin.getZ() + WIDTH * 0.5)
+				: new Vec3(origin.getX() + WIDTH * 0.5, origin.getY() + TOP_Y, origin.getZ() + LENGTH * 0.5);
 	}
 
 	public static TableGeometry.TableSpec createSpec(BlockPos corePos, boolean alongX) {
@@ -140,27 +141,26 @@ public class GiantPingPongTableBlock extends Block {
 	}
 
 	/** 摆放整张 19×31 巨型乒乓球台与上方 0.90 格球网（点击点作为中线核心），使用轻量更新标志减少卡顿。 */
-	public static void placeWholeTable(World world, BlockPos corePos, boolean alongX, int setFlags) {
+	public static void placeWholeTable(Level world, BlockPos corePos, boolean alongX, int setFlags) {
 		BlockPos origin = originFromCenter(corePos, alongX);
 		for (int u = 0; u < LENGTH; u++) {
 			int ub = uBandFor(u);
 			for (int v = 0; v < WIDTH; v++) {
 				int vb = vBandFor(v);
 				BlockPos p = posFor(origin, alongX, u, v);
-				if (!world.isChunkLoaded(p)) continue;
 				Block targetBlock = (u == CENTER_U && v == CENTER_V)
 						? ModBlocks.GIANT_PINGPONG_CORE
 						: ModBlocks.GIANT_PINGPONG_TABLE;
-				world.setBlockState(p, targetBlock.getDefaultState()
-						.with(ALONG_X, alongX)
-						.with(U_BAND, ub)
-						.with(V_BAND, vb)
-						.with(HAS_LEG, hasLegFor(u, v)), setFlags);
+				StructureBuilderHelper.setBlockIfBreakable(world, p, targetBlock.defaultBlockState()
+						.setValue(ALONG_X, alongX)
+						.setValue(U_BAND, ub)
+						.setValue(V_BAND, vb)
+						.setValue(HAS_LEG, hasLegFor(u, v)), setFlags);
 				if (u == CENTER_U) {
 					int post = v == 0 ? 1 : (v == WIDTH - 1 ? 2 : 0);
-					world.setBlockState(p.up(), ModBlocks.GIANT_PINGPONG_NET.getDefaultState()
-							.with(GiantPingPongNetBlock.ALONG_X, alongX)
-							.with(GiantPingPongNetBlock.POST, post), setFlags);
+					StructureBuilderHelper.setBlockIfBreakable(world, p.above(), ModBlocks.GIANT_PINGPONG_NET.defaultBlockState()
+							.setValue(GiantPingPongNetBlock.ALONG_X, alongX)
+							.setValue(GiantPingPongNetBlock.POST, post), setFlags);
 				}
 			}
 		}
@@ -168,92 +168,88 @@ public class GiantPingPongTableBlock extends Block {
 	}
 
 	@Override
-	public BlockState getPlacementState(ItemPlacementContext ctx) {
-		Direction facing = ctx.getHorizontalPlayerFacing();
+	public BlockState getStateForPlacement(BlockPlaceContext ctx) {
+		Direction facing = ctx.getHorizontalDirection();
 		boolean alongX = facing.getAxis() == Direction.Axis.X;
-		BlockPos clicked = ctx.getBlockPos();
+		BlockPos clicked = ctx.getClickedPos();
 		BlockPos origin = originFromCenter(clicked, alongX);
-		World world = ctx.getWorld();
+		Level world = ctx.getLevel();
 
 		for (int u = 0; u < LENGTH; u++) {
 			for (int v = 0; v < WIDTH; v++) {
 				BlockPos p = posFor(origin, alongX, u, v);
-				if (!world.isChunkLoaded(p)) return null;
-				if (!world.isInBuildLimit(p) || !world.getBlockState(p).isReplaceable()) {
+				if (!world.hasChunkAt(p)) return null;
+				if (!world.isInWorldBounds(p) || !world.getBlockState(p).canBeReplaced()) {
 					return null;
 				}
 				if (u == CENTER_U) {
-					BlockPos np = p.up();
-					if (!world.isInBuildLimit(np) || !world.getBlockState(np).isReplaceable()) {
+					BlockPos np = p.above();
+					if (!world.isInWorldBounds(np) || !world.getBlockState(np).canBeReplaced()) {
 						return null;
 					}
 				}
 			}
 		}
 
-		return this.getDefaultState()
-				.with(ALONG_X, alongX)
-				.with(U_BAND, 2)
-				.with(V_BAND, 1);
+		return this.defaultBlockState()
+				.setValue(ALONG_X, alongX)
+				.setValue(U_BAND, 2)
+				.setValue(V_BAND, 1);
 	}
 
 	@Override
-	public void onPlaced(World world, BlockPos pos, BlockState state, LivingEntity placer, ItemStack itemStack) {
-		super.onPlaced(world, pos, state, placer, itemStack);
-		if (world.isClient) {
+	public void setPlacedBy(Level world, BlockPos pos, BlockState state, LivingEntity placer, ItemStack itemStack) {
+		super.setPlacedBy(world, pos, state, placer, itemStack);
+		if (world.isClientSide()) {
 			return;
 		}
-		boolean alongX = state.get(ALONG_X);
-		placeWholeTable(world, pos, alongX, Block.NOTIFY_ALL);
-		if (placer instanceof ServerPlayerEntity) {
-			BallSportsAdvancements.grant((ServerPlayerEntity) placer, "place_table");
+		boolean alongX = state.getValue(ALONG_X);
+		placeWholeTable(world, pos, alongX, Block.UPDATE_ALL);
+		if (placer instanceof ServerPlayer) {
+			BallSportsAdvancements.grant((ServerPlayer) placer, "place_table");
 		}
 	}
 
 	@Override
-	public BlockState onBreak(World world, BlockPos pos, BlockState state, PlayerEntity player) {
-		clearTableParts(world, pos, state);
-		return super.onBreak(world, pos, state, player);
-	}
-
-	@Override
-	public void onStateReplaced(BlockState state, World world, BlockPos pos, BlockState newState, boolean moved) {
+	public void affectNeighborsAfterRemoval(BlockState state, ServerLevel world, BlockPos pos, boolean moved) {
+		BlockState newState = world.getBlockState(pos);
 		if (!isGiantTablePart(newState)) {
-			clearTableParts(world, pos, state);
+			clearTableParts(world, pos, state, pos);
 		}
-		super.onStateReplaced(state, world, pos, newState, moved);
+		super.affectNeighborsAfterRemoval(state, world, pos, moved);
 	}
 
 	public static boolean isGiantTablePart(BlockState state) {
-		return state != null && (state.isOf(ModBlocks.GIANT_PINGPONG_TABLE) || state.isOf(ModBlocks.GIANT_PINGPONG_CORE));
+		return state != null && (state.is(ModBlocks.GIANT_PINGPONG_TABLE) || state.is(ModBlocks.GIANT_PINGPONG_CORE));
 	}
 
-	static void clearTableParts(World world, BlockPos brokenPos, BlockState oldState) {
-		if (world == null || world.isClient || CLEARING.get()) {
+	static void clearTableParts(Level world, BlockPos tablePos, BlockState oldState, BlockPos brokenPos) {
+		if (world == null || world.isClientSide() || CLEARING.get()) {
 			return;
 		}
-		TableGeometry.TableSpec spec = TableGeometry.findGiantTableContaining(world, brokenPos);
-		BlockPos corePos = spec != null ? spec.anchor : findOriginFallbackCore(world, brokenPos, oldState);
-		boolean alongX = spec != null ? spec.alongX : (oldState != null && oldState.contains(ALONG_X) ? oldState.get(ALONG_X) : true);
+		TableGeometry.TableSpec spec = TableGeometry.findGiantTableContaining(world, tablePos);
+		BlockPos corePos = spec != null ? spec.anchor : findOriginFallbackCore(world, tablePos, oldState);
+		boolean alongX = spec != null ? spec.alongX : (oldState != null && oldState.hasProperty(ALONG_X) ? oldState.getValue(ALONG_X) : true);
 		if (corePos == null) {
 			return;
 		}
 		CLEARING.set(Boolean.TRUE);
 		try {
-			Vec3d center = spec != null ? spec.center : Vec3d.ofCenter(corePos);
+			Vec3 center = spec != null ? spec.center : Vec3.atCenterOf(corePos);
+			io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.forgetFreePlayTable(world, corePos);
 			io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.notifyVenueBroken(world, center, 36.0);
 			BlockPos origin = originFromCenter(corePos, alongX);
 			for (int u = 0; u < LENGTH; u++) {
 				for (int v = 0; v < WIDTH; v++) {
 					BlockPos p = posFor(origin, alongX, u, v);
-					if (!world.isChunkLoaded(p)) continue;
+					if (!world.hasChunkAt(p)) continue;
 					if (!p.equals(brokenPos) && isGiantTablePart(world.getBlockState(p))) {
-						world.setBlockState(p, Blocks.AIR.getDefaultState(), Block.NOTIFY_LISTENERS);
+						world.setBlock(p, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
 					}
 					if (u == CENTER_U) {
-						BlockPos np = p.up();
-						if (!np.equals(brokenPos) && world.getBlockState(np).isOf(ModBlocks.GIANT_PINGPONG_NET)) {
-							world.setBlockState(np, Blocks.AIR.getDefaultState(), Block.NOTIFY_LISTENERS);
+						BlockPos np = p.above();
+						if (!np.equals(brokenPos) && world.getBlockState(np).is(ModBlocks.GIANT_PINGPONG_NET)) {
+							world.setBlock(np, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
 						}
 					}
 				}
@@ -264,26 +260,19 @@ public class GiantPingPongTableBlock extends Block {
 		}
 	}
 
-	private static BlockPos findOriginFallbackCore(World world, BlockPos pos, BlockState state) {
-		if (state != null && state.isOf(ModBlocks.GIANT_PINGPONG_CORE)) {
+	private static BlockPos findOriginFallbackCore(Level world, BlockPos pos, BlockState state) {
+		if (state != null && state.is(ModBlocks.GIANT_PINGPONG_CORE)) {
 			return pos;
 		}
-		boolean alongX = state != null && state.contains(ALONG_X) ? state.get(ALONG_X) : true;
-		int minX = pos.getX();
-		for (int i = 1; i < (alongX ? LENGTH : WIDTH); i++) {
-			BlockPos next = new BlockPos(minX - 1, pos.getY(), pos.getZ());
-			if (!world.isChunkLoaded(next)) return null;
-			if (!isGiantTablePart(world.getBlockState(next))) break;
-			minX--;
+		boolean alongX = state != null && state.hasProperty(ALONG_X) ? state.getValue(ALONG_X) : true;
+		for (int du = -CENTER_U; du <= CENTER_U; du++) {
+			for (int dv = -CENTER_V; dv <= CENTER_V; dv++) {
+				BlockPos candidate = posFor(pos, alongX, du, dv);
+				if (!world.hasChunkAt(candidate)) continue;
+				BlockState core = world.getBlockState(candidate);
+				if (core.is(ModBlocks.GIANT_PINGPONG_CORE) && core.getValue(ALONG_X) == alongX) return candidate;
+			}
 		}
-		int minZ = pos.getZ();
-		for (int i = 1; i < (alongX ? WIDTH : LENGTH); i++) {
-			BlockPos next = new BlockPos(pos.getX(), pos.getY(), minZ - 1);
-			if (!world.isChunkLoaded(next)) return null;
-			if (!isGiantTablePart(world.getBlockState(next))) break;
-			minZ--;
-		}
-		BlockPos origin = new BlockPos(minX, pos.getY(), minZ);
-		return posFor(origin, alongX, CENTER_U, CENTER_V);
+		return null;
 	}
 }

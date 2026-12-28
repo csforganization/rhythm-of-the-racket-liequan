@@ -2,25 +2,33 @@
 	"required": true,
 	"minVersion": "0.8",
 	"package": "io.github.hiroaaaa.ballsports.mixin",
-	"compatibilityLevel": "JAVA_21",
+	"compatibilityLevel": "JAVA_25",
 	"mixins": [
 		"ServerPlayerEntityMixin",
+		"SeatPairingMixin",
+		"MatchBallMenuMixin",
+		"WagerPickupMixin",
 		"PlayerManagerMixin"
 	],
 	"client": [
 		"MinecraftClientMixin",
 		"MouseMixin",
-		"VolleyItemMixin",
+		"FirstPersonHandsMixin",
 		"HeldItemRendererMixin",
 		"BaseballHeldItemMixin",
-		"HeldItemRendererInvoker",
+		"AvatarRendererMixin",
+		"AvatarStateMixin",
 		"PlayerEntityModelMixin",
 		"ModelPartAccessor",
 		"ModelPartBendCompatMixin",
 		"KeyboardInputMixin",
 		"BilliardsKeyboardMixin",
+		"KeyMappingAccessor",
 		"CameraMixin",
-		"GameRendererMixin"
+		"TablePassengerVisibilityMixin",
+		"HudAccessor",
+		"HudOverlayMixin",
+		"GuiMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

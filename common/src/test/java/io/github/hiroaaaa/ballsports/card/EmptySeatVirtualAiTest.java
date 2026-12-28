@@ -87,6 +87,9 @@ class EmptySeatVirtualAiTest {
         assertEquals(1, fill);
         int activeMask = fill | (1 << 2);
         CardRound r = CardRound.create(rules, rng, 0, stacks, activeMask);
+        for (int i = 0; i < stacks.length; i++) {
+            assertEquals(i != 0 && i != 2, r.skipsSeat(i));
+        }
         int steps = 0;
         while (!r.done() && steps < 40) {
             int actor = r.actor();
@@ -108,6 +111,15 @@ class EmptySeatVirtualAiTest {
         owners[3] = UUID.randomUUID();
         owners[2] = null;
         assertEquals(0, CardSeats.planVirtualAiFill(CardRules.Game.BLACKJACK, 5, owners, maids));
+    }
+
+    @Test
+    void pokerSeatsWithoutABlindStillCountForWagerAttendance() {
+        CardRules rules = new CardRules();
+        rules.selectGame(CardRules.Game.TEXAS_HOLDEM);
+        rules.resize(4);
+        CardRound poker = CardRound.create(rules, new Random(32L), 0, new int[]{64,64,64,64});
+        for (int i=0;i<4;i++) assertFalse(poker.skipsSeat(i));
     }
 
     @Test

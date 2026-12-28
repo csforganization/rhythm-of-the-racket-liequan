@@ -1,11 +1,26 @@
 package io.github.hiroaaaa.ballsports.xiangqi.world;
 
+import java.util.Random;
 import java.util.UUID;
 
 /**
  * Pure-logic 2-seat host manager and seat-swap / removal validator for Xiangqi tables.
  */
 public final class XiangqiSeats {
+
+    /** A decision belongs to one human move, including the time before and after the AI reply. */
+    public enum UndoReply {
+        NONE, ACCEPTED, DECLINED;
+
+        public UndoReply answer(Random random) {
+            if (this != NONE) return this;
+            return random.nextBoolean() ? ACCEPTED : DECLINED;
+        }
+
+        public UndoReply afterMove(boolean human) {
+            return human ? NONE : this;
+        }
+    }
 
     public enum OpResult {
         MOVED,

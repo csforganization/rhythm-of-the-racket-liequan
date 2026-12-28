@@ -181,4 +181,47 @@ class CardSettingsMenuTest {
             assertTrue(flickRight.tz > hoverRight.tz, "Flick animation should reach forward toward table");
         }
     }
+
+    @Test
+    void cardHandsKeepTheirTargetsWithRoundedGuiHeight() {
+        int width = 480, height = 251;
+        double aspect = 1920.0 / 1001.0;
+        double focal = height * 0.5 / Math.tan(Math.toRadians(CardArmLayout.HAND_FOV * 0.5));
+        for (boolean slim : new boolean[]{false, true}) {
+            CardArmLayout.Pose left = CardArmLayout.leftArm(width, height, aspect, 159, 203, slim);
+            CardArmLayout.Pose idle = CardArmLayout.rightArm(width, height, aspect,
+                    228, 225, 0, 0, 34, false, 0, 0, slim);
+            CardArmLayout.Pose pick = CardArmLayout.rightArm(width, height, aspect,
+                    102, 160, 98, 146, 34, true, 1, 0, slim);
+            assertTrue(left.screenX < 159 && left.screenY > 203);
+            assertTrue(idle.screenX > 312 && idle.screenY < height - 37);
+            assertTrue(pick.screenX > 132 && pick.screenX < idle.screenX);
+            assertEquals(200.8, idle.screenY, 1e-5);
+            assertEquals(158.0, pick.screenX, 1e-5);
+            assertEquals(-1.01, pick.tz, 1e-5);
+            for (CardArmLayout.Pose pose : new CardArmLayout.Pose[]{left, idle, pick}) {
+                assertEquals(pose.screenX, width * 0.5 + focal * pose.tx / -pose.tz, 1);
+                assertEquals(pose.screenY, height * 0.5 - focal * pose.ty / -pose.tz, 1);
+            }
+        }
+    }
+
+    @Test
+    void fullSizeFanKeepsTheWristBelowNeighbouringRanksAtLowGuiScales() {
+        int card = CardArmLayout.MAX_CARD_WIDTH;
+        double projectedWidth = 0;
+        for (int height : new int[]{720, 1001, 1440, 2160}) {
+            int width = height * 16 / 9;
+            int x = width / 3, y = height - 48 - card * 3 / 2;
+            CardArmLayout.Pose hover = CardArmLayout.rightArm(width, height, (double) width / height,
+                    x, y, x, y - 6, card, true, 0, 0, false);
+            double focal = height * 0.5 / Math.tan(Math.toRadians(CardArmLayout.HAND_FOV * 0.5));
+            double handWidth = focal * 0.25 / -hover.tz;
+            if (projectedWidth == 0) projectedWidth = handWidth;
+            assertEquals(projectedWidth, handWidth, 1e-4);
+            assertTrue(hover.screenX - handWidth / 2 > x + card);
+            assertTrue(hover.screenY - handWidth / 2 > y + card / 2);
+            assertEquals(hover.screenY, height * 0.5 - focal * hover.ty / -hover.tz, 1e-3);
+        }
+    }
 }

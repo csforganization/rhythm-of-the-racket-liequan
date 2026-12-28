@@ -13,7 +13,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class MaidFollowOwnerMixin {
 	@Inject(method = "maidStateConditions", at = @At("HEAD"), cancellable = true)
 	private void ballsports$pauseFollowing(EntityMaid maid, CallbackInfoReturnable<Boolean> cir) {
-		if (MaidSportsMovement.controlsMovement(maid)) {
+		if (MaidSportsMovement.pauseReturn(maid)) {
 			cir.setReturnValue(false);
 		}
 	}

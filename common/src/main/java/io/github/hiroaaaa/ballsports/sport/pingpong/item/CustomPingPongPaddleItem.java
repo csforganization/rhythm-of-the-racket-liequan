@@ -1,24 +1,25 @@
 package io.github.hiroaaaa.ballsports.sport.pingpong.item;
 
+import net.minecraft.world.item.component.TooltipDisplay;
 import io.github.hiroaaaa.ballsports.sport.pingpong.equipment.BladeType;
 import io.github.hiroaaaa.ballsports.sport.pingpong.equipment.PaddleConfig;
 import io.github.hiroaaaa.ballsports.sport.pingpong.equipment.PingPongEquipmentRegistry;
 import io.github.hiroaaaa.ballsports.sport.pingpong.equipment.RubberType;
 import io.github.hiroaaaa.ballsports.sport.pingpong.physics.PaddlePhysicsProfile;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.tooltip.TooltipType;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.ChatFormatting;
 
 import java.util.List;
 
 /**
  * Dual-sided custom ping-pong paddle storing blade, red forehand rubber, black backhand rubber,
- * and active face (0 = Forehand Red, 1 = Backhand Black) inside MC 1.21.1 DataComponentType.
+ * and active face (0 = Forehand Red, 1 = Backhand Black) inside a persistent item component.
  */
 public class CustomPingPongPaddleItem extends PingPongPaddleItem {
 
-	public CustomPingPongPaddleItem(Settings settings) {
+	public CustomPingPongPaddleItem(Properties settings) {
 		super(settings);
 	}
 
@@ -97,46 +98,46 @@ public class CustomPingPongPaddleItem extends PingPongPaddleItem {
 	}
 
 	@Override
-	public Text getName(ItemStack stack) {
+	public Component getName(ItemStack stack) {
 		PaddleConfig cfg = getConfig(stack);
-		return Text.translatable("item.ballsports.custom_pingpong_paddle.named",
-				Text.translatable(cfg.blade().translationKey));
+		return Component.translatable("item.ballsports.custom_pingpong_paddle.named",
+				Component.translatable(cfg.blade().translationKey));
 	}
 
 	@Override
-	public void appendTooltip(ItemStack stack, TooltipContext context, List<Text> tooltip, TooltipType type) {
+	public void appendHoverText(ItemStack stack, TooltipContext context, TooltipDisplay display, java.util.function.Consumer<Component> tooltip, TooltipFlag type) {
 		PaddleConfig cfg = getConfig(stack);
 		PaddlePhysicsProfile prof = cfg.resolveBaseProfile();
 
-		tooltip.add(Text.translatable(cfg.blade().passiveKey).formatted(Formatting.AQUA));
-		Text fhName = Text.translatable(cfg.forehandRubber().translationKey);
-		Text bhName = Text.translatable(cfg.backhandRubber().translationKey);
-		tooltip.add(Text.translatable(
+		tooltip.accept(Component.translatable(cfg.blade().passiveKey).withStyle(ChatFormatting.AQUA));
+		Component fhName = Component.translatable(cfg.forehandRubber().translationKey);
+		Component bhName = Component.translatable(cfg.backhandRubber().translationKey);
+		tooltip.accept(Component.translatable(
 				cfg.isBackhandSideActive()
 						? "tooltip.ballsports.paddle.side.inactive"
 						: "tooltip.ballsports.paddle.side.active",
-				Text.translatable("tooltip.ballsports.paddle.face.red"),
-				fhName).formatted(cfg.isBackhandSideActive() ? Formatting.GRAY : Formatting.RED));
-		tooltip.add(Text.translatable(
+				Component.translatable("tooltip.ballsports.paddle.face.red"),
+				fhName).withStyle(cfg.isBackhandSideActive() ? ChatFormatting.GRAY : ChatFormatting.RED));
+		tooltip.accept(Component.translatable(
 				cfg.isBackhandSideActive()
 						? "tooltip.ballsports.paddle.side.active"
 						: "tooltip.ballsports.paddle.side.inactive",
-				Text.translatable("tooltip.ballsports.paddle.face.black"),
-				bhName).formatted(cfg.isBackhandSideActive() ? Formatting.WHITE : Formatting.GRAY));
+				Component.translatable("tooltip.ballsports.paddle.face.black"),
+				bhName).withStyle(cfg.isBackhandSideActive() ? ChatFormatting.WHITE : ChatFormatting.GRAY));
 
-		tooltip.add(Text.translatable("tooltip.ballsports.paddle.profile_line1",
+		tooltip.accept(Component.translatable("tooltip.ballsports.paddle.profile_line1",
 				Math.round(prof.speedMul() * 100.0),
 				Math.round(prof.spinGenMul() * 100.0),
 				Math.round(prof.spinSensitivity() * 100.0),
-				Math.round(prof.hitRadiusMul() * 100.0)).formatted(Formatting.YELLOW));
+				Math.round(prof.hitRadiusMul() * 100.0)).withStyle(ChatFormatting.YELLOW));
 		if (prof.spinReverseFactor() < -0.15 || prof.wobbleOut() >= 0.015
 				|| prof.sinkBiasOut() >= 0.04 || prof.incomingSpeedDamping() >= 0.12) {
-			tooltip.add(Text.translatable("tooltip.ballsports.paddle.profile_line2",
+			tooltip.accept(Component.translatable("tooltip.ballsports.paddle.profile_line2",
 					Math.round(-prof.spinReverseFactor() * 100.0),
 					Math.round(prof.incomingSpeedDamping() * 100.0),
 					Math.round(prof.wobbleOut() * 1000.0),
-					Math.round(prof.sinkBiasOut() * 100.0)).formatted(Formatting.LIGHT_PURPLE));
+					Math.round(prof.sinkBiasOut() * 100.0)).withStyle(ChatFormatting.LIGHT_PURPLE));
 		}
-		tooltip.add(Text.translatable("tooltip.ballsports.paddle.twiddle_hint").formatted(Formatting.DARK_GRAY));
+		tooltip.accept(Component.translatable("tooltip.ballsports.paddle.twiddle_hint").withStyle(ChatFormatting.DARK_GRAY));
 	}
 }

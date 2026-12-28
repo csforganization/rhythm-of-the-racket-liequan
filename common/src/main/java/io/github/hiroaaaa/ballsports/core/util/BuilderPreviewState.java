@@ -2,10 +2,14 @@ package io.github.hiroaaaa.ballsports.core.util;
 
 import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -72,7 +76,7 @@ public final class BuilderPreviewState {
         public Selection(Identifier itemId, BlockPos base, Direction forward, Bounds bounds,
                          int width, int depth, int height, long expireTick) {
             this.itemId = itemId;
-            this.base = base.toImmutable();
+            this.base = base.immutable();
             this.forward = forward;
             this.bounds = bounds;
             this.width = width;
@@ -119,15 +123,35 @@ public final class BuilderPreviewState {
         return playerId == null ? null : SELECTIONS.get(playerId);
     }
 
-    public static synchronized Selection select(ServerPlayerEntity player, Identifier itemId,
+    public static boolean isHoldingBuilder(Player player, Identifier itemId) {
+        return matches(player.getMainHandItem(), itemId) || matches(player.getOffhandItem(), itemId);
+    }
+
+    private static boolean matches(ItemStack stack, Identifier itemId) {
+        return !stack.isEmpty() && itemId.equals(BuiltInRegistries.ITEM.getKey(stack.getItem()));
+    }
+
+    /** A hidden preview must not leave an overwrite operation armed on the server. */
+    public static void tick(ServerPlayer player) {
+        Selection selection = get(player.getUUID());
+        if (selection == null) return;
+        if (selection.isExpired(player.level().getGameTime()) || !player.isAlive() || player.isSpectator()) {
+            clearAndNotify(player);
+        } else if (!isHoldingBuilder(player, selection.itemId)) {
+            clearAndNotify(player);
+            player.sendOverlayMessage(Component.translatable("message.ballsports.builder_cancelled"));
+        }
+    }
+
+    public static synchronized Selection select(ServerPlayer player, Identifier itemId,
                                               BlockPos base, Direction forward,
                                               StructureBuilderHelper.Spec spec, long nowTick) {
-        Direction right = forward.rotateYClockwise();
+        Direction right = forward.getClockWise();
         Bounds bounds = computeBounds(base, forward, right, spec);
         Selection sel = new Selection(itemId, base, forward, bounds,
                 spec.width(), spec.depth(), spec.height(), nowTick + PREVIEW_DURATION_TICKS);
         if (player != null) {
-            SELECTIONS.put(player.getUuid(), sel);
+            SELECTIONS.put(player.getUUID(), sel);
             sendShow(player, sel);
         }
         return sel;
@@ -139,16 +163,16 @@ public final class BuilderPreviewState {
         }
     }
 
-    public static void clearAndNotify(ServerPlayerEntity player) {
-        if (player == null) {
+    public static void clearAndNotify(ServerPlayer player) {
+        if (player == null || get(player.getUUID()) == null) {
             return;
         }
-        clearPlayer(player.getUuid());
+        clearPlayer(player.getUUID());
         sendClear(player);
     }
 
-    public static void sendShow(ServerPlayerEntity player, Selection sel) {
-        if (player == null || player.isDisconnected() || sel == null || sel.itemId == null) {
+    public static void sendShow(ServerPlayer player, Selection sel) {
+        if (player == null || player.hasDisconnected() || sel == null || sel.itemId == null) {
             return;
         }
         BallSportsServices.PLATFORM.sendToPlayer(player, CHANNEL, buf -> {
@@ -164,8 +188,8 @@ public final class BuilderPreviewState {
         });
     }
 
-    public static void sendClear(ServerPlayerEntity player) {
-        if (player == null || player.isDisconnected()) {
+    public static void sendClear(ServerPlayer player) {
+        if (player == null || player.hasDisconnected()) {
             return;
         }
         BallSportsServices.PLATFORM.sendToPlayer(player, CHANNEL, buf -> buf.writeByte(ACTION_CLEAR));

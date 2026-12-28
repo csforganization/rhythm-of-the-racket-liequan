@@ -91,6 +91,9 @@ public abstract class CardRound {
         turn=-1;
     }
     public final boolean done() { return phase==Phase.RESULT; }
+    final boolean skipsSeat(int seat) {
+        return rules.game()==CardRules.Game.BLACKJACK && out[seat];
+    }
     public final int actor() { return turn; }
     public final Set<Action> legal(int seat) {
         Set<Action> moves=EnumSet.noneOf(Action.class);

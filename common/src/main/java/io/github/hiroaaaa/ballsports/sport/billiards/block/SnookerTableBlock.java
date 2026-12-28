@@ -2,11 +2,11 @@ package io.github.hiroaaaa.ballsports.sport.billiards.block;
 
 import com.mojang.serialization.MapCodec;
 import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.BlockWithEntity;
-import net.minecraft.item.Item;
-import net.minecraft.util.math.Direction;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.BaseEntityBlock;
+import net.minecraft.world.item.Item;
+import net.minecraft.core.Direction;
 
 /**
  * 7x5 full-size Snooker tournament table center block:
@@ -14,14 +14,14 @@ import net.minecraft.util.math.Direction;
  */
 public class SnookerTableBlock extends BilliardsTableBlock {
 
-	public static final MapCodec<SnookerTableBlock> CODEC = createCodec(SnookerTableBlock::new);
+	public static final MapCodec<SnookerTableBlock> CODEC = simpleCodec(SnookerTableBlock::new);
 
-	public SnookerTableBlock(Settings settings) {
+	public SnookerTableBlock(Properties settings) {
 		super(settings);
 	}
 
 	@Override
-	protected MapCodec<? extends BlockWithEntity> getCodec() {
+	protected MapCodec<? extends BaseEntityBlock> codec() {
 		return CODEC;
 	}
 
@@ -56,9 +56,9 @@ public class SnookerTableBlock extends BilliardsTableBlock {
 		if (partBlock == null) {
 			return null;
 		}
-		return partBlock.getDefaultState()
-				.with(SnookerTablePartBlock.DX, dx + 3)
-				.with(SnookerTablePartBlock.DZ, dz + 3)
-				.with(SnookerTablePartBlock.FACING, facing);
+		return partBlock.defaultBlockState()
+				.setValue(SnookerTablePartBlock.DX, dx + 3)
+				.setValue(SnookerTablePartBlock.DZ, dz + 3)
+				.setValue(SnookerTablePartBlock.FACING, facing);
 	}
 }

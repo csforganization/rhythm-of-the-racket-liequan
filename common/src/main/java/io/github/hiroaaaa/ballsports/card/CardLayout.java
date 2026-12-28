@@ -3,13 +3,13 @@ package io.github.hiroaaaa.ballsports.card;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import net.minecraft.util.StringIdentifiable;
+import net.minecraft.util.StringRepresentable;
 
-public enum CardLayout implements StringIdentifiable {
+public enum CardLayout implements StringRepresentable {
     SQUARE(0x166954), OVAL(0x184467), PARTY(0x762954), DEALER(0x176d72);
 
     @Override
-    public String asString() {
+    public String getSerializedName() {
         return name().toLowerCase(java.util.Locale.ROOT);
     }
 

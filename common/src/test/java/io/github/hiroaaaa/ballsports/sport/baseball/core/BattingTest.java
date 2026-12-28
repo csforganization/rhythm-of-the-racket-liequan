@@ -77,6 +77,103 @@ class BattingTest {
 	}
 
 	@Test
+	void leftHandedStanceMirrorsReachAndContactWithoutReversingAim() {
+		Batting left = new Batting();
+		left.enter(170, 2, true);
+		assertEquals(90, left.bodyLockYaw);
+		assertEquals(170, left.forwardYaw());
+		assertEquals(178, left.head(-170));
+		assertEquals(4, left.head(-25));
+		for (int x = -1; x <= 1; x++) {
+			left.aimX = x;
+			V target = Batting.pose(x, 0, Batting.CONTACT, 1, true).sweet;
+			assertEquals(left.zoneCenter() + x * Batting.WIDTH, target.x, 1e-8);
+			V start = target.add(new V(0, 0, 0.3));
+			V end = target.add(new V(0, 0, -0.3));
+			assertNotNull(left.sweep(start, end, 2.9, 0.2));
+			assertNull(left.sweep(mirror(start), mirror(end), 2.9, 0.2));
+		}
+		left.enter(170, 2);
+		assertEquals(250, left.bodyLockYaw);
+		assertEquals(Batting.CENTER, left.zoneCenter());
+	}
+
+	private static V mirror(V v) {
+		return new V(-v.x, v.y, v.z);
+	}
+
+	@Test
+	void elbowsFollowTheCorrectHandThroughoutTheMirroredSwing() {
+		for (int i = 0; i <= 2 * Batting.END; i++) {
+			for (double blend : new double[] {0, 0.5, 1}) {
+				Batting.Pose right = Batting.pose(0.6, -0.4, i / 2.0, blend);
+				Batting.Pose left = Batting.pose(-0.6, -0.4, i / 2.0, blend, true);
+				assertEquals(-right.turn, left.turn, 1e-8);
+				assertEquals(0, mirror(right.sweet).add(left.sweet.scale(-1)).length(), 1e-8);
+				for (boolean main : new boolean[] {true, false}) {
+					V[] a = right.arm(main, Math.toRadians(Batting.SIDE), blend);
+					V[] b = left.arm(!main, Math.toRadians(-Batting.SIDE), blend);
+					for (int j = 0; j < a.length; j++) {
+						assertEquals(0, mirror(a[j]).add(b[j].scale(-1)).length(), 1e-8);
+					}
+				}
+			}
+		}
+	}
+
+	@Test
+	void guidedSwingUsesTheVisibleCrossingAtEverySpeedFromEitherSide() {
+		V toward = new V(0,0,-1);
+		for (boolean left : new boolean[]{false,true}) {
+			Batting bat = new Batting();
+			bat.enter(0,0,left);
+			for (int tier=0;tier<4;tier++) for (BaseballPitchType type : BaseballPitchType.values()) {
+				for (int x=-1;x<=1;x++) for (int y=-1;y<=1;y++) {
+					bat.aimX = x * 0.65F;
+					bat.aimY = y * 0.65F;
+					V start = new V(left ? -1 : 1,0.72,17.32);
+					V goal = Batting.pose(bat.aimX,bat.aimY,Batting.CONTACT,1,left).sweet;
+					BaseballPhysics.Flight ball = Practice.aim(goal.add(start.scale(-1)),type,Practice.speed(tier),tier==3);
+					Practice.Crossing crossing = Practice.predict(ball,toward,start.z-Batting.PLATE);
+					assertNotNull(crossing);
+					int contacts = 0;
+					for (int i=0;i<(crossing.ticks+1)*BaseballPhysics.STEPS;i++) {
+						ball = ball.step();
+						V end = start.add(ball.velocity.scale(BaseballPhysics.DT));
+						double phase = i/(double)BaseballPhysics.STEPS - crossing.ticks + Batting.CONTACT;
+						Batting.Contact hit = bat.plateContact(start,end,phase,1.0/BaseballPhysics.STEPS);
+						if (hit != null) {
+							contacts++;
+							assertEquals(0,hit.horizontal,0.015);
+							assertEquals(0,hit.height,0.015);
+							assertEquals(0,hit.timing,1e-8);
+						}
+						start = end;
+					}
+					assertEquals(1,contacts);
+				}
+			}
+		}
+	}
+
+	@Test
+	void guidedContactRejectsBadAimWrongDirectionAndOutOfTimeSwings() {
+		Batting bat = new Batting();
+		V target = Batting.zone(0,0);
+		V incoming = target.add(new V(0,0,0.18));
+		V past = target.add(new V(0,0,-0.18));
+		assertNotNull(bat.plateContact(incoming,target,2.8,0.2));
+		assertNull(bat.plateContact(target,past,3,0.2));
+		assertNull(bat.plateContact(past,incoming,3,0.2));
+		assertNull(bat.plateContact(incoming,past,0.5,0.2));
+		assertNull(bat.plateContact(incoming,past,5,0.2));
+		assertTrue(bat.plateContact(incoming,past,2,0.2).timing>0);
+		assertTrue(bat.plateContact(incoming,past,4,0.2).timing<0);
+		bat.aimY = 1;
+		assertNull(bat.plateContact(incoming,past,3,0.2));
+	}
+
+	@Test
 	void bothViewsShareFiniteGripAndElbowsThroughoutSwing() {
 		for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) {
 			assertEquals(0, Batting.pose(x,y,3,1).sweet.add(Batting.zone(x,y).scale(-1)).length(), 1e-8);

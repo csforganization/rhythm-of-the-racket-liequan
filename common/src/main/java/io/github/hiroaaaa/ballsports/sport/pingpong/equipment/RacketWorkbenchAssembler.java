@@ -4,7 +4,7 @@ import io.github.hiroaaaa.ballsports.sport.pingpong.item.CustomPingPongPaddleIte
 import io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongBladeItem;
 import io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem;
 import io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongRubberItem;
-import net.minecraft.item.ItemStack;
+import net.minecraft.world.item.ItemStack;
 
 /**
  * Pure assembly planner and ItemStack adapter for the Racket Workbench.

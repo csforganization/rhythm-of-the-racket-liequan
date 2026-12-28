@@ -2,21 +2,21 @@ package io.github.hiroaaaa.ballsports.core.match;
 
 import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
-import net.minecraft.entity.Entity;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-import net.minecraft.util.Identifier;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.network.chat.Component;
+import net.minecraft.ChatFormatting;
+import net.minecraft.resources.Identifier;
 
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 /**
  * Routes maid voice subtitles by game category:
@@ -80,19 +80,9 @@ public final class MaidVoiceSubtitleRouter {
             boolean isParticipant = participants != null && participants.contains(id);
             Double distSq = entry.getValue();
             boolean inRange = limitSq > 0.0 && distSq != null && distSq.doubleValue() <= limitSq;
-            if (directChatOnly) {
-                if (isParticipant || inRange) {
-                    chat.add(id);
-                }
-                continue;
-            }
-            if (isParticipant) {
-                ui.add(id);
-                continue;
-            }
-            if (inRange) {
-                chat.add(id);
-            }
+            Destination destination = destination(isParticipant, inRange, directChatOnly);
+            if (destination == Destination.SUBTITLE) ui.add(id);
+            if (destination == Destination.CHAT) chat.add(id);
         }
         return new RouteResult(ui, chat);
     }
@@ -121,74 +111,85 @@ public final class MaidVoiceSubtitleRouter {
         if (maid == null) {
             return "";
         }
-        Text custom = maid.getCustomName();
-        String customStr = custom == null ? null : custom.getString();
-        String defaultStr = maid.getType() != null && maid.getType().getName() != null
-                ? maid.getType().getName().getString()
-                : maid.getName().getString();
-        return resolveMaidDisplayName(customStr, defaultStr);
+        return ParticipantNames.snapshot(maid);
     }
 
-    public static Text directChat(String maidName, String translationKey) {
+    public static Component directChat(String maidName, String translationKey) {
         String safeName = maidName == null ? "" : maidName;
-        return Text.translatable("voice.ballsports.subtitle_format",
-                Text.literal(safeName).formatted(Formatting.LIGHT_PURPLE),
-                Text.translatable(translationKey).formatted(Formatting.WHITE)).formatted(Formatting.LIGHT_PURPLE);
+        return Component.translatable("voice.ballsports.subtitle_format",
+                ParticipantNames.component(safeName).withStyle(ChatFormatting.LIGHT_PURPLE),
+                Component.translatable(translationKey).withStyle(ChatFormatting.WHITE)).withStyle(ChatFormatting.LIGHT_PURPLE);
     }
 
-    public static Text spectatorChat(String maidName, String translationKey) {
-        return Text.translatable("voice.ballsports.spectator_prefix").formatted(Formatting.GOLD)
+    public static Component spectatorChat(String maidName, String translationKey) {
+        return Component.translatable("voice.ballsports.spectator_prefix").withStyle(ChatFormatting.GOLD)
                 .append(directChat(maidName, translationKey));
     }
 
-    public static void sendToParticipant(ServerPlayerEntity player, String speaker, String translationKey) {
-        if (player == null || player.isDisconnected() || translationKey == null || translationKey.isEmpty()) {
+    public static void sendToParticipant(ServerPlayer player, String speaker, String translationKey) {
+        if (player == null || player.hasDisconnected() || translationKey == null || translationKey.isEmpty()) {
             return;
         }
-        final String safeSpeaker = speaker == null ? "" : speaker;
-        final String safeKey = translationKey;
-        BallSportsServices.PLATFORM.sendToPlayer(player, CHANNEL, buf -> {
-            buf.writeString(safeSpeaker, 128);
-            buf.writeString(safeKey, 256);
+        subtitle(speaker, translationKey).accept(player);
+    }
+
+    private static Consumer<ServerPlayer> subtitle(String speaker, String key) {
+        return BallSportsServices.PLATFORM.publicPacket(CHANNEL, buf -> {
+            buf.writeUtf(ParticipantNames.bounded(speaker == null ? "" : speaker), 128);
+            buf.writeUtf(key, 256);
         });
     }
 
-    public static void dispatchSubtitleAndChat(ServerWorld world, Entity maid, String translationKey,
+    private enum Destination { NONE, CHAT, SUBTITLE }
+
+    private static Destination destination(boolean participant, boolean inRange, boolean directChatOnly) {
+        if (participant && !directChatOnly) return Destination.SUBTITLE;
+        return participant || inRange ? Destination.CHAT : Destination.NONE;
+    }
+
+    /** One spoken line. Only eligible participants share the subtitle payload. */
+    static final class Delivery {
+        private final String speaker;
+        private final String key;
+        private final boolean directChatOnly;
+        private Consumer<ServerPlayer> subtitles;
+        private Component chat;
+
+        Delivery(String speaker, String key, boolean directChatOnly) {
+            this.speaker = speaker;
+            this.key = key;
+            this.directChatOnly = directChatOnly;
+        }
+
+        void send(ServerPlayer player, boolean participant, boolean inRange) {
+            Destination target = destination(participant, inRange, directChatOnly);
+            if (target == Destination.SUBTITLE) {
+                if (subtitles == null) subtitles = subtitle(speaker, key);
+                subtitles.accept(player);
+            } else if (target == Destination.CHAT) {
+                if (chat == null) chat = directChatOnly ? directChat(speaker, key) : spectatorChat(speaker, key);
+                player.sendSystemMessage(chat);
+            }
+        }
+    }
+
+    public static void dispatchSubtitleAndChat(ServerLevel world, Entity maid, String translationKey,
                                                Collection<UUID> participants, double radius, boolean virtualAi) {
         dispatchSubtitleAndChat(world, maid, translationKey, participants, radius, virtualAi, false);
     }
 
-    public static void dispatchSubtitleAndChat(ServerWorld world, Entity maid, String translationKey,
+    public static void dispatchSubtitleAndChat(ServerLevel world, Entity maid, String translationKey,
                                                Collection<UUID> participants, double radius, boolean virtualAi,
                                                boolean directChatOnly) {
         if (world == null || maid == null || virtualAi || translationKey == null || translationKey.isEmpty()) {
             return;
         }
-        String speaker = maidDisplayName(maid);
-        Map<UUID, Double> distMap = new HashMap<UUID, Double>();
-        Map<UUID, ServerPlayerEntity> byUuid = new HashMap<UUID, ServerPlayerEntity>();
-        for (ServerPlayerEntity p : world.getPlayers()) {
-            if (p == null || p.isDisconnected()) {
-                continue;
-            }
-            distMap.put(p.getUuid(), Double.valueOf(p.squaredDistanceTo(maid)));
-            byUuid.put(p.getUuid(), p);
-        }
-        Set<UUID> participantSet = toParticipantSet(participants);
-        RouteResult result = route(distMap, participantSet, radius, false, directChatOnly);
-        for (UUID uiId : result.uiRecipients) {
-            sendToParticipant(byUuid.get(uiId), speaker, translationKey);
-        }
-        if (!result.chatRecipients.isEmpty()) {
-            Text chat = directChatOnly
-                    ? directChat(speaker, translationKey)
-                    : spectatorChat(speaker, translationKey);
-            for (UUID chatId : result.chatRecipients) {
-                ServerPlayerEntity sp = byUuid.get(chatId);
-                if (sp != null && !sp.isDisconnected()) {
-                    sp.sendMessage(chat, false);
-                }
-            }
+        Delivery line = new Delivery(maidDisplayName(maid), translationKey, directChatOnly);
+        double limitSq = radius > 0.0 ? radius * radius : -1.0;
+        for (ServerPlayer player : world.players()) {
+            if (player == null || player.hasDisconnected()) continue;
+            boolean participant = participants != null && participants.contains(player.getUUID());
+            line.send(player, participant, limitSq > 0.0 && player.distanceToSqr(maid) <= limitSq);
         }
     }
 }

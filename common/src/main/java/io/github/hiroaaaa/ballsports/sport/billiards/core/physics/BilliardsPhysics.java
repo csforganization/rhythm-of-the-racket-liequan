@@ -368,7 +368,8 @@ public final class BilliardsPhysics {
 
 	private static void resolveTableContacts(List<BallState> balls, TableDimensions dims, TraceRecorder recorder) {
 		double r = dims.ballRadius();
-		for (BallState ball : balls) {
+		for (int i = 0; i < balls.size(); i++) {
+			BallState ball = balls.get(i);
 			if (ball.isPocketed()) {
 				continue;
 			}
@@ -381,6 +382,8 @@ public final class BilliardsPhysics {
 			}
 			// y is the height of the ball bottom. Above the wood there is no cushion normal.
 			double beyond = Math.max(Math.abs(ball.x()) - dims.halfLength(), Math.abs(ball.z()) - dims.halfWidth());
+			// All cushion noses and pocket jaws lie on or outside the bed boundary.
+			if (beyond < -r) continue;
 			if (ball.y() > RAIL_HEIGHT) {
 				if (beyond >= FRAME_DEPTH) {
 					removeOffTable(ball, recorder);
@@ -404,8 +407,9 @@ public final class BilliardsPhysics {
 				}
 			}
 			boolean hitRail = false;
-			for (TableDimensions.Cushion cushion : dims.cushions()) {
-				hitRail |= resolveCushion(ball, cushion, r);
+			List<TableDimensions.Cushion> cushions = dims.cushions();
+			for (int j = 0; j < cushions.size(); j++) {
+				hitRail |= resolveCushion(ball, cushions.get(j), r);
 			}
 			if (hitRail && recorder != null) {
 				recorder.onRailCollision(ball);
@@ -506,6 +510,7 @@ public final class BilliardsPhysics {
 		int count = balls.size();
 
 		for (int iter = 0; iter < 2; iter++) {
+			boolean contact = false;
 			for (int i = 0; i < count; i++) {
 				BallState a = balls.get(i);
 				if (a.isPocketed()) {
@@ -523,6 +528,7 @@ public final class BilliardsPhysics {
 					if (distSq >= minDistSq) {
 						continue;
 					}
+					contact = true;
 					double dist = Math.sqrt(distSq);
 					double nx;
 					double ny;
@@ -572,6 +578,7 @@ public final class BilliardsPhysics {
 					}
 				}
 			}
+			if (!contact) break;
 		}
 	}
 
@@ -585,6 +592,9 @@ public final class BilliardsPhysics {
 		for (int i = 0; i < balls.size(); i++) {
 			BallState b = balls.get(i);
 			if (b.isPocketed() || b.y() > 0.0 || b.vy() > 0.0) {
+				continue;
+			}
+			if (b.vx() == 0.0 && b.vz() == 0.0 && b.spinTop() == 0.0 && b.spinSide() == 0.0 && b.vy() == 0.0) {
 				continue;
 			}
 			double spinX = b.spinTop() * b.spinDirX() * r;

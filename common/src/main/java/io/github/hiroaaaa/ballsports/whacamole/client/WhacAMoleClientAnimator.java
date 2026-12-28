@@ -6,16 +6,16 @@ import io.github.hiroaaaa.ballsports.whacamole.WhacAMoleMachineBlock;
 import io.github.hiroaaaa.ballsports.whacamole.core.MaidActionState;
 import io.github.hiroaaaa.ballsports.whacamole.core.WhacAMoleGeometry;
 import io.github.hiroaaaa.ballsports.whacamole.item.ToyHammerItem;
-import net.minecraft.block.BlockState;
-import net.minecraft.client.render.entity.model.PlayerEntityModel;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.state.property.Properties;
-import net.minecraft.util.Arm;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.RotationAxis;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.client.model.player.PlayerModel;
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.core.BlockPos;
+import net.minecraft.util.Mth;
+import com.mojang.math.Axis;
 
 import java.util.Map;
 import java.util.UUID;
@@ -47,6 +47,13 @@ public final class WhacAMoleClientAnimator {
     public static void clear() {
         MAID_ANIMS.clear();
         PLAYER_SWINGS.clear();
+    }
+
+    static void pruneExpired() {
+        if (MAID_ANIMS.isEmpty() && PLAYER_SWINGS.isEmpty()) return;
+        long now = System.nanoTime();
+        MAID_ANIMS.values().removeIf(entry -> now > entry.expireNanos);
+        PLAYER_SWINGS.values().removeIf(start -> now - start > PLAYER_SWING_NANOS);
     }
 
     public static void triggerPlayerSwing(UUID playerId) {
@@ -94,8 +101,8 @@ public final class WhacAMoleClientAnimator {
     /**
      * First-person dramatic raised overhead slam + bouncy rubber rebound for Toy Hammer.
      */
-    public static void applyFirstPersonHammer(MatrixStack matrices, PlayerEntity player, boolean leftHanded) {
-        float p = playerSwingProgress(player.getUuid());
+    public static void applyFirstPersonHammer(PoseStack matrices, Player player, boolean leftHanded) {
+        float p = playerSwingProgress(player.getUUID());
         if (p < 0.0F) {
             return;
         }
@@ -131,21 +138,21 @@ public final class WhacAMoleClientAnimator {
             zPush = -0.18F * (1.0F - k);
         }
         matrices.translate(0.04F * sign, yLift, zPush);
-        matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(pitchDeg));
+        matrices.mulPose(Axis.XP.rotationDegrees(pitchDeg));
     }
 
     /**
      * Player third-person arm/body smash pose when holding and swinging a Toy Hammer.
      */
-    public static boolean posePlayer(PlayerEntity player, PlayerEntityModel<?> model, float tickDelta) {
+    public static boolean posePlayer(Player player, PlayerModel model, float tickDelta) {
         if (player == null || model == null) {
             return false;
         }
-        boolean holdingHammer = ToyHammerItem.isToyHammer(player.getMainHandStack());
+        boolean holdingHammer = ToyHammerItem.isToyHammer(player.getMainHandItem());
         if (!holdingHammer) {
             return false;
         }
-        float p = playerSwingProgress(player.getUuid());
+        float p = playerSwingProgress(player.getUUID());
         if (p < 0.0F) {
             return false;
         }
@@ -165,14 +172,14 @@ public final class WhacAMoleClientAnimator {
             armX = -24.0F * (1.0F - k) * deg;
             bodyX = 18.0F * (1.0F - k) * deg;
         }
-        if (player.getMainArm() == Arm.LEFT) {
-            model.leftArm.pitch = armX;
-            model.leftArm.yaw = 0.0F;
+        if (player.getMainArm() == HumanoidArm.LEFT) {
+            model.leftArm.xRot = armX;
+            model.leftArm.yRot = 0.0F;
         } else {
-            model.rightArm.pitch = armX;
-            model.rightArm.yaw = 0.0F;
+            model.rightArm.xRot = armX;
+            model.rightArm.yRot = 0.0F;
         }
-        model.body.pitch = bodyX;
+        model.body.xRot = bodyX;
         return true;
     }
 
@@ -195,7 +202,7 @@ public final class WhacAMoleClientAnimator {
         }
         double sec = Math.max(0.0, (now - e.startNanos) * 1.0e-9);
         float durSec = Math.max(0.08F, (e.expireNanos - e.startNanos) * 1.0e-9F);
-        float p = MathHelper.clamp((float) sec / durSec, 0.0F, 1.0F);
+        float p = Mth.clamp((float) sec / durSec, 0.0F, 1.0F);
         float deg = (float) (Math.PI / 180.0);
 
         EntityAnimCache.BonePose out = new EntityAnimCache.BonePose();
@@ -326,14 +333,14 @@ public final class WhacAMoleClientAnimator {
         out.hasHeadOverride = true;
         out.headWorldRotX = basePitchRad;
         out.headWorldRotY = 0.0F;
-        if (e.machinePos == null || e.targetHole < 0 || e.targetHole >= 9 || maid.getWorld() == null) {
+        if (e.machinePos == null || e.targetHole < 0 || e.targetHole >= 9 || maid.level() == null) {
             return;
         }
-        BlockState st = LoadedBlocks.stateOrAir(maid.getWorld(), e.machinePos);
-        if (!st.contains(Properties.HORIZONTAL_FACING)) {
+        BlockState st = LoadedBlocks.stateOrAir(maid.level(), e.machinePos);
+        if (!st.hasProperty(BlockStateProperties.HORIZONTAL_FACING)) {
             return;
         }
-        int yawDeg = WhacAMoleMachineBlock.facingToYawDegrees(st.get(Properties.HORIZONTAL_FACING));
+        int yawDeg = WhacAMoleMachineBlock.facingToYawDegrees(st.getValue(BlockStateProperties.HORIZONTAL_FACING));
         double[] off = WhacAMoleGeometry.localToWorldOffset(
                 WhacAMoleGeometry.holeLocalX(e.targetHole),
                 WhacAMoleGeometry.holeLocalZ(e.targetHole),
@@ -346,15 +353,15 @@ public final class WhacAMoleClientAnimator {
         double dz = tz - maid.getZ();
         double horiz = Math.max(0.15, Math.hypot(dx, dz));
         float worldYaw = (float) (Math.atan2(-dx, dz) * (180.0 / Math.PI));
-        float relYaw = MathHelper.wrapDegrees(worldYaw - maid.bodyYaw);
-        relYaw = MathHelper.clamp(relYaw, -42.0F, 42.0F);
+        float relYaw = Mth.wrapDegrees(worldYaw - maid.yBodyRot);
+        relYaw = Mth.clamp(relYaw, -42.0F, 42.0F);
         float pitch = (float) -Math.atan2(dy, horiz);
-        out.headWorldRotX = MathHelper.clamp(pitch, -0.35F, 0.72F);
+        out.headWorldRotX = Mth.clamp(pitch, -0.35F, 0.72F);
         out.headWorldRotY = relYaw * (float) (Math.PI / 180.0);
     }
 
     private static float smoothstep(float t) {
-        float c = MathHelper.clamp(t, 0.0F, 1.0F);
+        float c = Mth.clamp(t, 0.0F, 1.0F);
         return c * c * (3.0F - 2.0F * c);
     }
 }

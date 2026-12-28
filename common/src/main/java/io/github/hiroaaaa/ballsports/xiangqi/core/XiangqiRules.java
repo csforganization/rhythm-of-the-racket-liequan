@@ -2,8 +2,8 @@ package io.github.hiroaaaa.ballsports.xiangqi.core;
 
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongDifficulty;
 import java.util.Random;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.network.PacketByteBuf;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.FriendlyByteBuf;
 
 /**
  * Persistent Chinese Chess table rules and AI difficulty/speed configuration.
@@ -193,7 +193,7 @@ public final class XiangqiRules {
         this.voices = voices;
     }
 
-    public void write(NbtCompound tag) {
+    public void write(CompoundTag tag) {
         tag.putInt("xqDifficulty", maidDifficulty.id);
         tag.putInt("xqSpeed", maidSpeed.ordinal());
         tag.putBoolean("xqUndo", undoEnabled);
@@ -208,25 +208,25 @@ public final class XiangqiRules {
         tag.putBoolean("xqVoices", voices);
     }
 
-    public void read(NbtCompound tag) {
+    public void read(CompoundTag tag) {
         if (tag == null) {
             return;
         }
-        if (tag.contains("xqDifficulty")) setMaidDifficulty(tag.getInt("xqDifficulty"));
-        if (tag.contains("xqSpeed")) setMaidSpeed(MaidSpeed.byOrdinal(tag.getInt("xqSpeed")));
-        if (tag.contains("xqUndo")) undoEnabled = tag.getBoolean("xqUndo");
-        if (tag.contains("xqNaturalLimit")) naturalLimitEnabled = tag.getBoolean("xqNaturalLimit");
-        if (tag.contains("xqNaturalMoves")) setNaturalLimitMoves(tag.getInt("xqNaturalMoves"));
-        if (tag.contains("xqPerpetualCheckLoss")) perpetualCheckLoss = tag.getBoolean("xqPerpetualCheckLoss");
-        if (tag.contains("xqTurnTime")) setTurnTimeSeconds(tag.getInt("xqTurnTime"));
-        if (tag.contains("xqSwapSides")) swapSides = tag.getBoolean("xqSwapSides");
-        if (tag.contains("xqWagering")) wagering = tag.getBoolean("xqWagering");
-        if (tag.contains("xqMultiplier")) setStakeMultiplier(tag.getInt("xqMultiplier"));
-        if (tag.contains("xqSounds")) sounds = tag.getBoolean("xqSounds");
-        if (tag.contains("xqVoices")) voices = tag.getBoolean("xqVoices");
+        if (tag.contains("xqDifficulty")) setMaidDifficulty(tag.getIntOr("xqDifficulty", 0));
+        if (tag.contains("xqSpeed")) setMaidSpeed(MaidSpeed.byOrdinal(tag.getIntOr("xqSpeed", 0)));
+        if (tag.contains("xqUndo")) undoEnabled = tag.getBooleanOr("xqUndo", false);
+        if (tag.contains("xqNaturalLimit")) naturalLimitEnabled = tag.getBooleanOr("xqNaturalLimit", false);
+        if (tag.contains("xqNaturalMoves")) setNaturalLimitMoves(tag.getIntOr("xqNaturalMoves", 0));
+        if (tag.contains("xqPerpetualCheckLoss")) perpetualCheckLoss = tag.getBooleanOr("xqPerpetualCheckLoss", false);
+        if (tag.contains("xqTurnTime")) setTurnTimeSeconds(tag.getIntOr("xqTurnTime", 0));
+        if (tag.contains("xqSwapSides")) swapSides = tag.getBooleanOr("xqSwapSides", false);
+        if (tag.contains("xqWagering")) wagering = tag.getBooleanOr("xqWagering", false);
+        if (tag.contains("xqMultiplier")) setStakeMultiplier(tag.getIntOr("xqMultiplier", 0));
+        if (tag.contains("xqSounds")) sounds = tag.getBooleanOr("xqSounds", false);
+        if (tag.contains("xqVoices")) voices = tag.getBooleanOr("xqVoices", false);
     }
 
-    public void writeBuf(PacketByteBuf buf) {
+    public void writeBuf(FriendlyByteBuf buf) {
         buf.writeByte(maidDifficulty.id);
         buf.writeByte(maidSpeed.ordinal());
         buf.writeBoolean(undoEnabled);
@@ -241,7 +241,7 @@ public final class XiangqiRules {
         buf.writeBoolean(voices);
     }
 
-    public void readBuf(PacketByteBuf buf) {
+    public void readBuf(FriendlyByteBuf buf) {
         setMaidDifficulty(buf.readUnsignedByte());
         setMaidSpeed(MaidSpeed.byOrdinal(buf.readUnsignedByte()));
         undoEnabled = buf.readBoolean();

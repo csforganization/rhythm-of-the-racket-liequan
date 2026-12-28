@@ -7,7 +7,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
-import net.minecraft.network.PacketByteBuf;
+import net.minecraft.network.FriendlyByteBuf;
 
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
@@ -35,6 +35,7 @@ import java.util.Map;
  */
 public final class BallSportsMatchConfig {
 
+	public static final String RULE_BILLIARDS_MAID_DIFFICULTY = "billiards_maid_difficulty";
 	public static final String RULE_DISABLE_MAID_GUI_DURING_MATCH = "disable_maid_gui_during_match";
 	public static final String RULE_MAHJONG_AI_SPEED_PERCENT = "mahjong_ai_speed_percent";
 	public static final String RULE_MAHJONG_MUTE_MAID_VOICE = "mahjong_mute_maid_voice";
@@ -376,7 +377,7 @@ public final class BallSportsMatchConfig {
 		return stepDefaultRule(SportType.PINGPONG, ruleId, direction);
 	}
 
-	public static synchronized void writeAllToBuf(PacketByteBuf buf) {
+	public static synchronized void writeAllToBuf(FriendlyByteBuf buf) {
 		ensureLoaded();
 		SportType[] sports = SportType.values();
 		buf.writeVarInt(sports.length);
@@ -392,9 +393,10 @@ public final class BallSportsMatchConfig {
 		buf.writeBoolean(mahjongWageringEnabled);
 		buf.writeVarInt(mahjongScoreMultiplierPercent);
 		buf.writeBoolean(mahjongMcrEightFanMin);
+		buf.writeVarInt(billiardsMaidDifficulty);
 	}
 
-	public static synchronized void readAllFromBuf(PacketByteBuf buf) {
+	public static synchronized void readAllFromBuf(FriendlyByteBuf buf) {
 		int count = buf.readVarInt();
 		for (int i = 0; i < count; i++) {
 			SportType st = SportType.byId(buf.readVarInt());
@@ -425,6 +427,7 @@ public final class BallSportsMatchConfig {
 		if (buf.isReadable()) {
 			mahjongMcrEightFanMin = buf.readBoolean();
 		}
+		if (buf.isReadable()) billiardsMaidDifficulty = Math.max(0, Math.min(4, buf.readVarInt()));
 		loaded = true;
 	}
 
@@ -511,6 +514,10 @@ public final class BallSportsMatchConfig {
 	 * 统一处理全局扩展配置（比赛中禁开女仆 GUI + 麻将全局默认项）。返回 true 表示已识别并处理。
 	 */
 	public static synchronized boolean applyGlobalExtRule(String ruleId, boolean isStep, int valueOrDir) {
+		if (RULE_BILLIARDS_MAID_DIFFICULTY.equals(ruleId)) {
+			setBilliardsMaidDifficulty(isStep ? (getBilliardsMaidDifficulty() + 1) % 5 : valueOrDir);
+			return true;
+		}
 		if (RULE_DISABLE_MAID_GUI_DURING_MATCH.equals(ruleId)) {
 			ensureLoaded();
 			disableMaidGuiDuringMatch = isStep ? !disableMaidGuiDuringMatch : (valueOrDir != 0);

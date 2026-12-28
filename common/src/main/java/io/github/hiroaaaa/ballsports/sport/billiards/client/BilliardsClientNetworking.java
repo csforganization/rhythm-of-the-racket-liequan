@@ -6,8 +6,8 @@ import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.BilliardsGameMod
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.BilliardsMatchFormat;
 import io.github.hiroaaaa.ballsports.sport.billiards.network.BilliardsMaidBridge;
 import io.github.hiroaaaa.ballsports.sport.billiards.network.BilliardsNetwork;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -23,7 +23,7 @@ public final class BilliardsClientNetworking {
 
 	public static void register() {
 		BallSportsServices.client().registerS2C(BilliardsNetwork.S2C_POSE_CHANNEL, buf -> {
-			UUID actorUuid = buf.readUuid();
+			UUID actorUuid = buf.readUUID();
 			int entityId = buf.readVarInt();
 			BlockPos tablePos = buf.readBlockPos();
 			boolean active = buf.readBoolean();
@@ -43,7 +43,7 @@ public final class BilliardsClientNetworking {
 			int tick = phase == null ? 0 : buf.readUnsignedByte();
 			float feetX = phase == null ? 0 : buf.readFloat();
 			float feetZ = phase == null ? 0 : buf.readFloat();
-			MinecraftClient.getInstance().execute(() ->
+			Minecraft.getInstance().execute(() ->
 					BilliardsClientAnimator.applyRemotePose(
 							actorUuid, entityId, tablePos, active, localYaw, power,
 							usingRestCue, strokeTrigger, tipX, tipY, hasOrigin, originX, originZ, anchorYaw, elevation,
@@ -61,15 +61,15 @@ public final class BilliardsClientNetworking {
 			for (int i = 0; i < 4; i++) {
 				boundNames[i] = "";
 				if (buf.readBoolean()) {
-					boundUuids[i] = buf.readUuid();
-					boundNames[i] = buf.readString(64);
+					boundUuids[i] = buf.readUUID();
+					boundNames[i] = buf.readUtf(64);
 				}
 			}
 			int nearbyCount = buf.readVarInt();
 			List<BilliardsMaidBridge.NearbyMaidInfo> nearby = new ArrayList<BilliardsMaidBridge.NearbyMaidInfo>(Math.max(0, nearbyCount));
 			for (int i = 0; i < nearbyCount; i++) {
-				UUID u = buf.readUuid();
-				String name = buf.readString(64);
+				UUID u = buf.readUUID();
+				String name = buf.readUtf(64);
 				boolean holdingCue = buf.readBoolean();
 				nearby.add(new BilliardsMaidBridge.NearbyMaidInfo(u, name, holdingCue));
 			}
@@ -82,17 +82,17 @@ public final class BilliardsClientNetworking {
 			BilliardsSettingsScreen.TableSnapshot snapshot = new BilliardsSettingsScreen.TableSnapshot(
 					tablePos, snookerTable, gameMode, matchFormat, maidDiff, boundUuids, boundNames, nearby, globalDifficulty, canEditGlobal,
 					seriesLocked, practice, shotClockSeconds);
-			MinecraftClient.getInstance().execute(() -> {
-				MinecraftClient client = MinecraftClient.getInstance();
-				if (client.currentScreen instanceof BilliardsSettingsScreen) {
-					BilliardsSettingsScreen screen = (BilliardsSettingsScreen) client.currentScreen;
+			Minecraft.getInstance().execute(() -> {
+				Minecraft client = Minecraft.getInstance();
+				if (client.gui.screen() instanceof BilliardsSettingsScreen) {
+					BilliardsSettingsScreen screen = (BilliardsSettingsScreen) client.gui.screen();
 					if (screen.matchesTable(tablePos)) {
 						screen.applySnapshot(snapshot);
 						return;
 					}
 				}
 				if (open) {
-					client.setScreen(new BilliardsSettingsScreen(client.currentScreen, snapshot));
+					client.gui.setScreen(new BilliardsSettingsScreen(client.gui.screen(), snapshot));
 				}
 			});
 		});

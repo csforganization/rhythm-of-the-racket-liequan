@@ -6,12 +6,8 @@
 		"TTT"
 	],
 	"key": {
-		"T": {
-			"item": "ballsports:pingpong_table"
-		},
-		"D": {
-			"item": "minecraft:diamond"
-		}
+		"T": "ballsports:pingpong_table",
+		"D": "minecraft:diamond"
 	},
 	"result": {
 		"id": "ballsports:giant_pingpong_table"

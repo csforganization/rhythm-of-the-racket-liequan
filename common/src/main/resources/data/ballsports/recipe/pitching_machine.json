@@ -7,15 +7,9 @@
 		"I I"
 	],
 	"key": {
-		"I": {
-			"item": "minecraft:iron_ingot"
-		},
-		"R": {
-			"item": "minecraft:redstone"
-		},
-		"D": {
-			"item": "minecraft:dispenser"
-		}
+		"I": "minecraft:iron_ingot",
+		"R": "minecraft:redstone",
+		"D": "minecraft:dispenser"
 	},
 	"result": {
 		"id": "ballsports:pitching_machine",

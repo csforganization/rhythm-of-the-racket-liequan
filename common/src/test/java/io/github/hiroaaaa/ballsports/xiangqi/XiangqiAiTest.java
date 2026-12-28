@@ -2,6 +2,7 @@ package io.github.hiroaaaa.ballsports.xiangqi;
 
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongDifficulty;
 import io.github.hiroaaaa.ballsports.xiangqi.ai.XiangqiAi;
+import io.github.hiroaaaa.ballsports.xiangqi.ai.XiangqiEvaluator;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiBoard;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiPiece;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiPieceType;
@@ -13,6 +14,26 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 public class XiangqiAiTest {
+
+    @Test
+    void positionalScoresMirrorRanksAndKeepTheFullDefenseBonus() {
+        XiangqiBoard board = new XiangqiBoard();
+        assertEquals(0, XiangqiEvaluator.evaluate(board, XiangqiSide.RED, true));
+        board.clear();
+        board.setPiece(4, 6, XiangqiPiece.RED_SOLDIER);
+        assertEquals(100, XiangqiEvaluator.evaluate(board, XiangqiSide.RED, false));
+        assertEquals(166, XiangqiEvaluator.evaluate(board, XiangqiSide.RED, true));
+        board.setPiece(4, 3, XiangqiPiece.BLACK_SOLDIER);
+        assertEquals(0, XiangqiEvaluator.evaluate(board, XiangqiSide.BLACK, true));
+        board.setPiece(2, 0, XiangqiPiece.RED_ELEPHANT);
+        board.setPiece(6, 0, XiangqiPiece.RED_ELEPHANT);
+        board.setPiece(3, 0, XiangqiPiece.RED_ADVISOR);
+        board.setPiece(5, 0, XiangqiPiece.RED_ADVISOR);
+        assertEquals(-800, XiangqiEvaluator.evaluate(board, XiangqiSide.BLACK, false));
+        assertEquals(-840, XiangqiEvaluator.evaluate(board, XiangqiSide.BLACK, true));
+        board.setPiece(5, 0, XiangqiPiece.EMPTY);
+        assertEquals(612, XiangqiEvaluator.evaluate(board, XiangqiSide.RED, true));
+    }
 
     @Test
     void allFiveTiersOutputStrictlyLegalMovesWithinBudget() {

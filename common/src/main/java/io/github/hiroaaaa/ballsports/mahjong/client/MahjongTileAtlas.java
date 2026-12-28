@@ -1,8 +1,8 @@
 package io.github.hiroaaaa.ballsports.mahjong.client;
 
 import io.github.hiroaaaa.ballsports.BallSportsMod;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.resources.Identifier;
 
 /**
  * 高清麻将牌面与精修家具图集 UV 映射器（8x8 网格，1024x1024 像素，每格 128x128）。
@@ -71,13 +71,13 @@ public final class MahjongTileAtlas {
         return ((row + 1) * CELL_SIZE) / (float) ATLAS_HEIGHT - UV_EPS_V;
     }
 
-    public static void drawTile2D(DrawContext ctx, int cell, int x, int y, int width, int height) {
+    public static void drawTile2D(GuiGraphicsExtractor ctx, int cell, int x, int y, int width, int height) {
         int col = cell % COLS;
         int row = cell / COLS;
-        ctx.drawTexture(
-            ATLAS_TEXTURE,
-            x, y, width, height,
-            col * CELL_SIZE, row * CELL_SIZE,
+        ctx.blit(
+            net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, ATLAS_TEXTURE,
+            x, y, col * CELL_SIZE, row * CELL_SIZE,
+            width, height,
             CELL_SIZE, CELL_SIZE,
             ATLAS_WIDTH, ATLAS_HEIGHT
         );

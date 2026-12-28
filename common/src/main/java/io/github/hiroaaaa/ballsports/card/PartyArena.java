@@ -88,6 +88,15 @@ public final class PartyArena {
     }
 
     public boolean has(int i) { return (mask>>i&1)!=0; }
+
+    public void copyFrom(PartyArena other) {
+        game=other.game; mask=other.mask; time=other.time; boss=other.boss; angle=other.angle;
+        subPhase=other.subPhase; subTimer=other.subTimer; subRound=other.subRound; target=other.target;
+        beamTarget=other.beamTarget; beamTimer=other.beamTimer; charge=other.charge;
+        auxTimer=other.auxTimer; zoneMode=other.zoneMode; lastBoss=other.lastBoss;
+        for (int i=0;i<rows.length;i++) System.arraycopy(other.rows[i],0,rows[i],0,rows[i].length);
+    }
+
     public int duration() {
         if (game==ICE || game==ORB || game==CROWN) return 440;
         if (game==REDLIGHT || game==RELAY || game==ZONE || game==LASER) return 480;

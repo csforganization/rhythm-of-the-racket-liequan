@@ -1,7 +1,7 @@
 package io.github.hiroaaaa.ballsports.sport.pingpong.physics;
 
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.util.Mth;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * 球拍—球的刚体接触物理模型。
@@ -74,13 +74,13 @@ public final class PingPongContact {
 
 	/** 接触结果（Java 8 兼容：普通不可变类） */
 	public static final class Result {
-		private final Vec3d velocity;
-		private final Vec3d spin;
+		private final Vec3 velocity;
+		private final Vec3 spin;
 		private final double slipSpeed;
 		private final boolean slipping;
 		private final double normalImpulse;
 
-		public Result(Vec3d velocity, Vec3d spin, double slipSpeed, boolean slipping, double normalImpulse) {
+		public Result(Vec3 velocity, Vec3 spin, double slipSpeed, boolean slipping, double normalImpulse) {
 			this.velocity = velocity;
 			this.spin = spin;
 			this.slipSpeed = slipSpeed;
@@ -89,12 +89,12 @@ public final class PingPongContact {
 		}
 
 		/** 出球速度 */
-		public Vec3d velocity() {
+		public Vec3 velocity() {
 			return this.velocity;
 		}
 
 		/** 出球自旋 */
-		public Vec3d spin() {
+		public Vec3 spin() {
 			return this.spin;
 		}
 
@@ -137,13 +137,13 @@ public final class PingPongContact {
 	 * @param surface        胶皮参数
 	 * @return 出球速度与自旋；未接触时原样返回
 	 */
-	public static Result resolve(Vec3d ballVelocity, Vec3d ballSpin,
+	public static Result resolve(Vec3 ballVelocity, Vec3 ballSpin,
 								 double ballRadius, double ballMass, double ballInertia,
-								 Vec3d paddleNormal, Vec3d paddleVelocity,
+								 Vec3 paddleNormal, Vec3 paddleVelocity,
 								 PaddleSurface surface) {
-		Vec3d n = paddleNormal.normalize();
-		Vec3d relative = ballVelocity.subtract(paddleVelocity);
-		double un = relative.dotProduct(n);
+		Vec3 n = paddleNormal.normalize();
+		Vec3 relative = ballVelocity.subtract(paddleVelocity);
+		double un = relative.dot(n);
 		if (un >= 0.0) {
 			// 球相对拍面在朝出击方向走：已经分开了，不接触
 			return new Result(ballVelocity, ballSpin, 0.0, false, 0.0);
@@ -151,29 +151,29 @@ public final class PingPongContact {
 
 		// 接触点相对拍面的滑移：球心相对速度 + 自旋贡献
 		// r = -R·n 是球心指向接触点的向量；ω × r 是那一点因自旋产生的线速度
-		Vec3d contactOffset = n.multiply(-ballRadius);
-		Vec3d contactVelocity = relative.add(ballSpin.crossProduct(contactOffset));
-		Vec3d tangent = contactVelocity.subtract(n.multiply(contactVelocity.dotProduct(n)));
+		Vec3 contactOffset = n.scale(-ballRadius);
+		Vec3 contactVelocity = relative.add(ballSpin.cross(contactOffset));
+		Vec3 tangent = contactVelocity.subtract(n.scale(contactVelocity.dot(n)));
 		double slipSpeed = tangent.length();
 
 		// --- 法向冲量：把「朝拍里钻」的那部分相对速度反弹回来（1 + e 倍）---
 		double normalImpulse = -(1.0 + surface.restitution()) * un * ballMass;
-		Vec3d newVelocity = ballVelocity.add(n.multiply(normalImpulse / ballMass));
+		Vec3 newVelocity = ballVelocity.add(n.scale(normalImpulse / ballMass));
 
 		// --- 切向摩擦冲量 ---
-		Vec3d newSpin = ballSpin;
+		Vec3 newSpin = ballSpin;
 		boolean slipping = false;
 		if (slipSpeed > 1.0e-6) {
-			Vec3d slipDir = tangent.multiply(-1.0 / slipSpeed);   // 摩擦方向：反向于滑移
+			Vec3 slipDir = tangent.scale(-1.0 / slipSpeed);   // 摩擦方向：反向于滑移
 			// 「恰好止滑」所需冲量：|s| / (1/m + R²/I)
 			double stoppingImpulse = slipSpeed / (1.0 / ballMass + (ballRadius * ballRadius) / ballInertia);
 			double frictionLimit = surface.friction() * Math.abs(normalImpulse);
 			double tangentImpulse = Math.min(frictionLimit, stoppingImpulse);
 			slipping = frictionLimit < stoppingImpulse;           // 摩擦不够 = 打滑 = 吃不住球
 
-			Vec3d impulse = slipDir.multiply(tangentImpulse);
-			newVelocity = newVelocity.add(impulse.multiply(1.0 / ballMass));
-			newSpin = newSpin.add(contactOffset.crossProduct(impulse).multiply(1.0 / ballInertia));
+			Vec3 impulse = slipDir.scale(tangentImpulse);
+			newVelocity = newVelocity.add(impulse.scale(1.0 / ballMass));
+			newSpin = newSpin.add(contactOffset.cross(impulse).scale(1.0 / ballInertia));
 		}
 
 		return new Result(newVelocity, newSpin, slipSpeed, slipping, normalImpulse);
@@ -193,7 +193,7 @@ public final class PingPongContact {
 
 	/** 力度 → 挥拍速度倍率 */
 	public static double swingScale(double power) {
-		return SWING_POWER_FLOOR + SWING_POWER_RANGE * MathHelper.clamp(power, 0.0, 1.0);
+		return SWING_POWER_FLOOR + SWING_POWER_RANGE * Mth.clamp(power, 0.0, 1.0);
 	}
 
 	/**
@@ -208,24 +208,24 @@ public final class PingPongContact {
 	 *
 	 * @param power 力度 0~1
 	 */
-	public static Result hit(Vec3d ballVelocity, Vec3d ballSpin,
+	public static Result hit(Vec3 ballVelocity, Vec3 ballSpin,
 							 double ballRadius, double ballMass, double ballInertia,
-							 Vec3d paddleNormal, Vec3d swingDirection, double swingSpeed, double power,
+							 Vec3 paddleNormal, Vec3 swingDirection, double swingSpeed, double power,
 							 PaddleSurface surface) {
-		Vec3d n = paddleNormal.normalize();
-		Vec3d swing = swingDirection.normalize().multiply(swingSpeed * swingScale(power));
+		Vec3 n = paddleNormal.normalize();
+		Vec3 swing = swingDirection.normalize().scale(swingSpeed * swingScale(power));
 
 		// 法向分量不许为负（负 = 把球往拍面里压）。削到 0 即可，不要整段去掉。
-		double alongNormal = swing.dotProduct(n);
+		double alongNormal = swing.dot(n);
 		if (alongNormal < 0.0) {
-			swing = swing.subtract(n.multiply(alongNormal));
+			swing = swing.subtract(n.scale(alongNormal));
 		}
 
 		return resolve(ballVelocity, ballSpin, ballRadius, ballMass, ballInertia, n, swing, surface);
 	}
 
 	/** 出球速度的竖直分量是否足以让球离台（用于离线自检）。 */
-	public static boolean isUpward(Vec3d velocity) {
+	public static boolean isUpward(Vec3 velocity) {
 		return velocity.y > 0.0;
 	}
 }

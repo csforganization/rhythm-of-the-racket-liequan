@@ -2,8 +2,8 @@
   "credit": "3D Squeaky Toy Hammer (Red) - zero Z-fighting",
   "textures": {
     "hammer": "ballsports:item/toy_hammer_red",
-    "wood": "ballsports:block/whac_machine_cabinet",
-    "trim": "ballsports:block/whac_machine_trim",
+    "wood": "ballsports:item/whac_machine_cabinet",
+    "trim": "ballsports:item/whac_machine_trim",
     "particle": "ballsports:item/toy_hammer_red"
   },
   "elements": [

@@ -22,10 +22,20 @@ public final class BoardMotion {
         boolean moving=g.turn==p && (g.phase==Monopoly.MOVE || g.phase==Monopoly.JAIL);
         boolean jump=moving && g.phase==Monopoly.JAIL;
         double step=moving?min(g.duration(),max(0,age))/(jump?22:5):0;
-        int a=moving?g.from+(jump?0:(int)step):g.pos[p],b=jump?8:a+1;
+        int cell=jump?0:(int)step;
+        int a=moving?g.from+cell:g.pos[p],b=jump?8:a+1;
         double t=jump?step:step-floor(step),u=ease(t);
+        if (moving && !jump) {
+            // Match the horizontal velocity on both sides of an intermediate tile.
+            // A corner or endpoint needs a zero tangent to stay on the track.
+            double in=cell>0 && (a&7)!=0?.8:0;
+            double out=cell+1<g.steps && (b&7)!=0?.8:0;
+            u+=t*(1-t)*((1-t)*in-t*out);
+        }
+        double yaw=PI/2*floor(a/8.);
+        if (jump) yaw+=IEEEremainder(PI/2-yaw,2*PI)*u;
+        else if ((a&7)==7) yaw+=PI/2*ease(t);
         return new double[]{x(a)+(x(b)-x(a))*u+(p%2==0?-.046:.046),
-                arc(t)*(jump?.65:.095),z(a)+(z(b)-z(a))*u+(p<2?-.046:.046),
-                PI/2*(floor(a/8.)+(a%8==7?u:0))};
+                arc(t)*(jump?.65:.095),z(a)+(z(b)-z(a))*u+(p<2?-.046:.046),yaw};
     }
 }

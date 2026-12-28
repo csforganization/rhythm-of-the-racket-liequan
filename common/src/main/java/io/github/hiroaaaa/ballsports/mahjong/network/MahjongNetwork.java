@@ -1,13 +1,14 @@
 package io.github.hiroaaaa.ballsports.mahjong.network;
 
+import io.github.hiroaaaa.ballsports.core.config.BallSportsServerConfig;
 import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableBlockEntity;
-import net.minecraft.block.entity.BlockEntity;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
 
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -41,16 +42,16 @@ public final class MahjongNetwork {
     public static void registerCommon() {
         BallSportsServices.PLATFORM.registerC2S(MAHJONG_ACTION_CHANNEL, (server, player, buf) -> {
             C2SMahjongActionPacket pkt = C2SMahjongActionPacket.read(buf);
-            server.execute(() -> {
+            return () -> {
                 BlockPos pos = pkt.getTablePos();
-                if (player.getWorld().isChunkLoaded(pos)
-                    && player.squaredDistanceTo(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) <= SYNC_RANGE_SQ) {
-                    BlockEntity be = player.getWorld().getBlockEntity(pos);
-                    if (be instanceof MahjongTableBlockEntity) {
+                if (player.level().hasChunkAt(pos)
+                    && player.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) <= SYNC_RANGE_SQ) {
+                    BlockEntity be = player.level().getBlockEntity(pos);
+                    if (be instanceof MahjongTableBlockEntity && BallSportsServerConfig.isBlockEnabled(be.getBlockState())) {
                         ((MahjongTableBlockEntity) be).handleClientAction(player, pkt);
                     }
                 }
-            });
+            };
         });
     }
 
@@ -67,6 +68,10 @@ public final class MahjongNetwork {
         }
     }
 
+    public static void forgetClientTable(BlockPos pos) {
+        CLIENT_VIEWS.remove(pos);
+    }
+
     public static void clearClientCache() {
         CLIENT_VIEWS.clear();
     }
@@ -80,26 +85,26 @@ public final class MahjongNetwork {
     }
 
     public static void broadcastTableSync(MahjongTableBlockEntity table) {
-        if (table == null || !(table.getWorld() instanceof ServerWorld)) {
+        if (table == null || !(table.getLevel() instanceof ServerLevel)) {
             return;
         }
-        ServerWorld sw = (ServerWorld) table.getWorld();
-        BlockPos pos = table.getPos();
-        for (ServerPlayerEntity player : sw.getPlayers()) {
-            if (player.squaredDistanceTo(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) <= SYNC_RANGE_SQ) {
+        ServerLevel sw = (ServerLevel) table.getLevel();
+        BlockPos pos = table.getBlockPos();
+        for (ServerPlayer player : sw.players()) {
+            if (player.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) <= SYNC_RANGE_SQ) {
                 sendSyncToPlayer(table, player, false);
             }
         }
     }
 
-    public static void sendSyncToPlayer(MahjongTableBlockEntity table, ServerPlayerEntity player, boolean openScreen) {
+    public static void sendSyncToPlayer(MahjongTableBlockEntity table, ServerPlayer player, boolean openScreen) {
         if (table == null || player == null) {
             return;
         }
         if (!BallSportsServices.PLATFORM.canSendToPlayer(player, MAHJONG_SYNC_CHANNEL)) {
             return;
         }
-        int viewerSeat = table.findSeatOf(player.getUuid());
+        int viewerSeat = table.findSeatOf(player.getUUID());
         boolean[] occupied = new boolean[4];
         boolean[] isHuman = new boolean[4];
         String[] names = new String[4];
@@ -109,11 +114,11 @@ public final class MahjongNetwork {
             names[s] = table.getSeatDisplayName(s);
         }
         java.util.List<io.github.hiroaaaa.ballsports.mahjong.core.wagering.WageringItemEntry> viewerDebts =
-            (player.getServer() != null)
-                ? io.github.hiroaaaa.ballsports.mahjong.world.MahjongLoanState.get(player.getServer()).getDebts(player.getUuid())
+            (player.level().getServer() != null)
+                ? io.github.hiroaaaa.ballsports.mahjong.world.MahjongLoanState.get(player.level().getServer()).getDebts(player.getUUID())
                 : java.util.Collections.emptyList();
         S2CMahjongTableSyncPacket pkt = S2CMahjongTableSyncPacket.createForSeat(
-            table.getPos(),
+            table.getBlockPos(),
             table.getGame(),
             viewerSeat,
             table.getHkMinFan(),
@@ -145,7 +150,7 @@ public final class MahjongNetwork {
         if (pkt.getView().selectionTicks() > 0) pkt.getView().selectionHost = table.canControlTable(player);
         int sentVersion = table.getSyncStateVersion();
         BallSportsServices.PLATFORM.sendToPlayer(player, MAHJONG_SYNC_CHANNEL, pkt::write);
-        table.markPlayerSynced(player.getUuid(), sentVersion);
+        table.markPlayerSynced(player.getUUID(), sentVersion);
     }
 
     public static void pruneDistantClientViews(double px, double pz) {

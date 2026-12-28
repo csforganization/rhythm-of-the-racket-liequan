@@ -2,7 +2,7 @@ package io.github.hiroaaaa.ballsports.card;
 
 import java.util.Arrays;
 import java.util.Random;
-import net.minecraft.nbt.NbtCompound;
+import net.minecraft.nbt.CompoundTag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -14,7 +14,7 @@ class CardDisplayTest {
     @Test void preferences() {
         Random rng=new Random(21);
         CardRules rules=new CardRules();
-        rules.read(new NbtCompound());
+        rules.read(new CompoundTag());
         assertEquals(CardRules.MaidPlaySpeed.NORMAL,rules.speed());
         assertTrue(rules.sounds());
         assertEquals(14,rules.soundRadius(3));
@@ -29,7 +29,7 @@ class CardDisplayTest {
                 int delay=speed.delay(rng);
                 assertTrue(delay>=speed.min && delay<=speed.max);
             }
-            NbtCompound tag=new NbtCompound();
+            CompoundTag tag=new CompoundTag();
             rules.write(tag);
             CardRules copy=new CardRules();
             copy.read(tag);

@@ -1,16 +1,17 @@
 package io.github.hiroaaaa.ballsports.core.item;
 
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.tooltip.TooltipType;
-import net.minecraft.sound.SoundCategory;
-import net.minecraft.sound.SoundEvents;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-import net.minecraft.util.Hand;
-import net.minecraft.util.TypedActionResult;
-import net.minecraft.world.World;
+import net.minecraft.world.item.component.TooltipDisplay;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.network.chat.Component;
+import net.minecraft.ChatFormatting;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.level.Level;
 
 import java.util.List;
 
@@ -22,7 +23,7 @@ public class BallSportsGuidebookItem extends Item {
 
 	private static volatile Runnable clientOpener;
 
-	public BallSportsGuidebookItem(Settings settings) {
+	public BallSportsGuidebookItem(Properties settings) {
 		super(settings);
 	}
 
@@ -31,22 +32,22 @@ public class BallSportsGuidebookItem extends Item {
 	}
 
 	@Override
-	public void appendTooltip(ItemStack stack, TooltipContext context, List<Text> tooltip, TooltipType type) {
-		tooltip.add(Text.translatable("item.ballsports.pingpong_guidebook.tooltip").formatted(Formatting.GRAY));
-		tooltip.add(Text.translatable("item.ballsports.pingpong_guidebook.hint").formatted(Formatting.GOLD));
+	public void appendHoverText(ItemStack stack, TooltipContext context, TooltipDisplay display, java.util.function.Consumer<Component> tooltip, TooltipFlag type) {
+		tooltip.accept(Component.translatable("item.ballsports.pingpong_guidebook.tooltip").withStyle(ChatFormatting.GRAY));
+		tooltip.accept(Component.translatable("item.ballsports.pingpong_guidebook.hint").withStyle(ChatFormatting.GOLD));
 	}
 
 	@Override
-	public TypedActionResult<ItemStack> use(World world, PlayerEntity user, Hand hand) {
-		ItemStack stack = user.getStackInHand(hand);
-		if (world.isClient) {
+	public InteractionResult use(Level world, Player user, InteractionHand hand) {
+		ItemStack stack = user.getItemInHand(hand);
+		if (world.isClientSide()) {
 			Runnable opener = clientOpener;
 			if (opener != null) {
 				opener.run();
 			}
 			world.playSound(user, user.getX(), user.getY(), user.getZ(),
-					SoundEvents.ITEM_BOOK_PAGE_TURN, SoundCategory.PLAYERS, 0.85F, 1.0F);
+					SoundEvents.BOOK_PAGE_TURN, SoundSource.PLAYERS, 0.85F, 1.0F);
 		}
-		return TypedActionResult.success(stack, world.isClient());
+		return InteractionResult.SUCCESS;
 	}
 }

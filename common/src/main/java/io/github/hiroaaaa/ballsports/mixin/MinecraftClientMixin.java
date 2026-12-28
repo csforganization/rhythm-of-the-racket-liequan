@@ -5,8 +5,8 @@ import io.github.hiroaaaa.ballsports.sport.baseball.client.BattingClient;
 import io.github.hiroaaaa.ballsports.core.client.BallSportsClient;
 import io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsAimController;
 import io.github.hiroaaaa.ballsports.sport.billiards.item.BilliardsCueItem;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.item.ItemStack;
+import net.minecraft.client.Minecraft;
+import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -25,35 +25,28 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  *       出球逻辑（{@code BallSportsClient.handleSwing}）仅读取按键状态。</li>
  * </ul>
  */
-@Mixin(MinecraftClient.class)
+@Mixin(Minecraft.class)
 public class MinecraftClientMixin {
-	@Inject(method = "hasOutline", at = @At("HEAD"), cancellable = true)
-	private void ballsports$volleyOutline(net.minecraft.entity.Entity entity, CallbackInfoReturnable<Boolean> cir) {
+	@Inject(method = "shouldEntityAppearGlowing", at = @At("HEAD"), cancellable = true)
+	private void ballsports$volleyOutline(net.minecraft.world.entity.Entity entity, CallbackInfoReturnable<Boolean> cir) {
 		if (entity instanceof io.github.hiroaaaa.ballsports.sport.volleyball.VolleyballEntity)
 			cir.setReturnValue(io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings.volleyballGlow());
 	}
 
 
-	@Inject(method = "handleInputEvents", at = @At("HEAD"))
+	@Inject(method = "handleKeybinds", at = @At("HEAD"))
 	private void ballsports$handleBadmintonTierHotkeys(CallbackInfo ci) {
-		MinecraftClient client = (MinecraftClient) (Object) this;
-		if (VolleyClient.keys(client)) return;
-		if (client.player == null || client.currentScreen != null || client.player.isSneaking()) {
-			return;
-		}
-		if (!(client.player.getMainHandStack().getItem() instanceof io.github.hiroaaaa.ballsports.sport.badminton.item.BadmintonRacketItem)) {
-			return;
-		}
-		BallSportsClient.processBadmintonTierHotkeys(client);
+		Minecraft client = (Minecraft) (Object) this;
+		BallSportsClient.processTierHotkeys(client);
 	}
 
-	@Inject(method = "doAttack", at = @At("HEAD"), cancellable = true)
+	@Inject(method = "startAttack", at = @At("HEAD"), cancellable = true)
 	private void ballsports$onAttack(CallbackInfoReturnable<Boolean> cir) {
-		MinecraftClient client = (MinecraftClient) (Object) this;
-		if (client.player == null || client.currentScreen != null) {
+		Minecraft client = (Minecraft) (Object) this;
+		if (client.player == null || client.gui.screen() != null) {
 			return;
 		}
-		ItemStack stack = client.player.getMainHandStack();
+		ItemStack stack = client.player.getMainHandItem();
 		if (io.github.hiroaaaa.ballsports.card.client.AirClient.attack(client) || VolleyClient.attack() || BattingClient.attack(client) || BilliardsAimController.tryConsumeLeftClick(client)) {
 			cir.setReturnValue(false);
 			cir.cancel();
@@ -64,68 +57,60 @@ public class MinecraftClientMixin {
 		if (!holdingPingPong && !holdingBadminton) {
 			return;
 		}
-		if (holdingPingPong) {
-			BallSportsClient.onAttackPressed();
-		}
+		BallSportsClient.onRacketClick(client, false);
 		// 取消原版攻击：不做攻击判定、不播原版挥手动画。返回 false 表示"这一下没有攻击"。
 		cir.setReturnValue(false);
 		cir.cancel();
 	}
 
-	/**
-	 * 手持球拍时禁止破坏方块（避免蓄力挥拍误伤球台）。
-	 *
-	 * <p>仅取消 {@code doAttack()} 无法阻止持续挖掘进度：原版在按住左键时由
-	 * {@code handleBlockBreaking(true)} 每 tick 推进 {@code updateBlockBreakingProgress}。</p>
-	 *
-	 * <p>{@code handleBlockBreaking(false)} 为松手清理分支（重置 {@code attackCooldown} 并调用
-	 * {@code cancelBlockBreaking()}），必须放行以免卡住挖掘状态；{@code true} 分支则取消并清除进度。</p>
-	 */
-	@Inject(method = "doItemUse", at = @At("HEAD"), cancellable = true)
+	@Inject(method = "startUseItem", at = @At("HEAD"), cancellable = true)
 	private void ballsports$onMahjongItemUse(CallbackInfo ci) {
-		MinecraftClient client = (MinecraftClient) (Object) this;
-		if (io.github.hiroaaaa.ballsports.card.client.AirClient.menu(client) || VolleyClient.use(client) || BattingClient.use(client) || BilliardsAimController.tryConsumeRightClick(client)
+		Minecraft client = (Minecraft) (Object) this;
+		BallSportsClient.checkRacketSelection(client);
+		if (BallSportsClient.waitingForRelease(true) || io.github.hiroaaaa.ballsports.card.client.AirClient.menu(client) || VolleyClient.use(client) || BattingClient.use(client) || BilliardsAimController.tryConsumeRightClick(client)
 				|| io.github.hiroaaaa.ballsports.mahjong.client.MahjongCrosshairController.tryConsumeRightClick(client)
 				|| io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiCrosshairController.tryConsumeRightClick(client)) {
 			ci.cancel();
 		}
 	}
 
-	@Inject(method = "setScreen", at = @At("HEAD"))
-	private void ballsports$discardMachineRequest(net.minecraft.client.gui.screen.Screen screen, CallbackInfo ci) {
-		if (screen != null) io.github.hiroaaaa.ballsports.sport.baseball.client.PitchingScreen.cancelRequest();
+	// Only a use that passed both hands reaches the tail. Containers and tosses return earlier.
+	@Inject(method = "startUseItem", at = @At("TAIL"))
+	private void ballsports$onUnusedClick(CallbackInfo ci) {
+		BallSportsClient.onRacketClick((Minecraft) (Object) this, true);
 	}
 
-	@Inject(method = "openGameMenu", at = @At("HEAD"), cancellable = true)
+	@Inject(method = "pauseGame", at = @At("HEAD"), cancellable = true)
 	private void ballsports$onOpenGameMenu(boolean pauseOnly, CallbackInfo ci) {
-		MinecraftClient client = (MinecraftClient) (Object) this;
-		if (client.currentScreen == null && client.player != null
+		Minecraft client = (Minecraft) (Object) this;
+		if (client.gui.screen() == null && client.player != null
 				&& io.github.hiroaaaa.ballsports.sport.billiards.item.BilliardsCueItem.isHoldingCue(client.player)
 				&& BilliardsAimController.tryConsumeEscape(client)) {
 			ci.cancel();
 		}
 	}
 
-	@Inject(method = "handleBlockBreaking", at = @At("HEAD"), cancellable = true)
+	// Block mining while charging, but let vanilla clean up mining on release.
+	@Inject(method = "continueAttack", at = @At("HEAD"), cancellable = true)
 	private void ballsports$blockBreaking(boolean breaking, CallbackInfo ci) {
-		if (breaking && (io.github.hiroaaaa.ballsports.card.client.AirClient.seated((MinecraftClient)(Object)this)!=null || VolleyClient.active() || BattingClient.active())) {
+		if (breaking && (BallSportsClient.waitingForRelease(false) || io.github.hiroaaaa.ballsports.card.client.AirClient.seated((Minecraft)(Object)this)!=null || VolleyClient.active() || BattingClient.active())) {
 			ci.cancel();
 			return;
 		}
 		if (!breaking) {
 			return;
 		}
-		MinecraftClient client = (MinecraftClient) (Object) this;
-		if (client.player == null || client.interactionManager == null) {
+		Minecraft client = (Minecraft) (Object) this;
+		if (client.player == null || client.gameMode == null) {
 			return;
 		}
 		if (!io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem.isHoldingAnyPaddle(client.player)
-				&& !io.github.hiroaaaa.ballsports.sport.badminton.item.BadmintonRacketItem.isHoldingAnyRacket(client.player)
+				&& !io.github.hiroaaaa.ballsports.sport.badminton.item.BadmintonRacketItem.isAnyRacket(client.player.getMainHandItem())
 				&& !BilliardsCueItem.isHoldingCue(client.player)) {
 			return;
 		}
 		// 清掉可能残留的挖掘进度（cancelBlockBreaking 只在真在挖时发包，不会每 tick 刷包）
-		client.interactionManager.cancelBlockBreaking();
+		client.gameMode.stopDestroyBlock();
 		ci.cancel();
 	}
 }

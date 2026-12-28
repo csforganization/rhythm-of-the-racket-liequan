@@ -2,6 +2,7 @@ package io.github.hiroaaaa.ballsports.compat.maid;
 import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
 import io.github.hiroaaaa.ballsports.sport.volleyball.VolleySession;
 
+import io.github.hiroaaaa.ballsports.core.match.ParticipantNames;
 import com.github.tartaricacid.touhoulittlemaid.api.event.MaidPlaySoundEvent;
 import com.github.tartaricacid.touhoulittlemaid.network.NetworkHandler;
 import com.github.tartaricacid.touhoulittlemaid.network.message.PlayMaidSoundPackage;
@@ -9,6 +10,7 @@ import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.MaidSchedule;
 import com.github.tartaricacid.touhoulittlemaid.entity.chatbubble.IChatBubbleData;
 import com.github.tartaricacid.touhoulittlemaid.entity.chatbubble.implement.TextChatBubbleData;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
+import com.github.tartaricacid.touhoulittlemaid.api.event.MaidAndItemTransformEvent;
 import io.github.hiroaaaa.ballsports.core.match.MaidNewVoice;
 import com.github.tartaricacid.touhoulittlemaid.entity.task.TaskManager;
 import com.github.tartaricacid.touhoulittlemaid.util.ItemsUtil;
@@ -22,7 +24,6 @@ import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiVoice;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiBindings;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiSeatEntity;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiTableBlockEntity;
-import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import io.github.hiroaaaa.ballsports.compat.maid.badminton.BadmintonPredictionCache;
 import io.github.hiroaaaa.ballsports.compat.maid.badminton.MaidBadmintonBehavior;
 import io.github.hiroaaaa.ballsports.compat.maid.pingpong.ArenaBallPredictionCache;
@@ -36,31 +37,29 @@ import io.github.hiroaaaa.ballsports.core.registry.ModItems;
 import io.github.hiroaaaa.ballsports.sport.pingpong.item.PingPongPaddleItem;
 import io.github.hiroaaaa.ballsports.core.match.MaidSpeech;
 import io.github.hiroaaaa.ballsports.core.match.MaidVoiceRules;
-import net.neoforged.bus.api.EventPriority;
-import net.neoforged.neoforge.common.NeoForge;
 import java.util.function.Consumer;
 import io.github.hiroaaaa.ballsports.core.match.MatchBallHelper;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardBlockEntity;
 import io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
-import net.minecraft.item.Item;
+import net.minecraft.world.item.Item;
 import io.github.hiroaaaa.ballsports.core.server.BallSportsCommands;
 import io.github.hiroaaaa.ballsports.core.registry.Registrar;
 import io.github.hiroaaaa.ballsports.sport.pingpong.physics.TableGeometry;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.SpawnReason;
-import net.minecraft.item.ItemStack;
-import net.minecraft.screen.NamedScreenHandlerFactory;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.sound.SoundEvent;
-import net.minecraft.util.Hand;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.MenuProvider;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.util.Mth;
+import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -89,24 +88,28 @@ public final class MaidPingPongCompat {
 	private static void registerWhacAMoleBridge() {
 		io.github.hiroaaaa.ballsports.whacamole.WhacAMoleServer.maidBridge =
 				new io.github.hiroaaaa.ballsports.whacamole.WhacAMoleServer.MaidBridge() {
+					private final java.util.Map<EntityMaid, Boolean> sitting = new java.util.WeakHashMap<>();
+
 					@Override
-					public Entity findAvailableMaid(ServerWorld world, BlockPos machinePos, ServerPlayerEntity requester) {
-						Vec3d center = Vec3d.ofCenter(machinePos);
-						Box box = new Box(center.x - 16.0, center.y - 8.0, center.z - 16.0,
+					public Entity findAvailableMaid(ServerLevel world, BlockPos machinePos, ServerPlayer requester) {
+						Vec3 center = Vec3.atCenterOf(machinePos);
+						AABB box = new AABB(center.x - 16.0, center.y - 8.0, center.z - 16.0,
 								center.x + 16.0, center.y + 8.0, center.z + 16.0);
 						List<EntityMaid> found = LoadedArea.entities(world, EntityMaid.class, box, maid ->
-								maid != null && maid.isAlive() && maid.isTamed() && !maid.hasVehicle()
+								maid != null && maid.isAlive() && maid.isTame() && !maid.isPassenger()
+										&& !maid.isLeashed() && !maid.isSleeping() && maid.getTarget() == null
+										&& ScoreboardMatchRegistry.findActiveMatchForParticipant(world, maid.getUUID()) == null
 										&& !MaidSportsMovement.atCards(maid)
 										&& !MaidSportsMovement.atXiangqi(maid)
 										&& !MaidSportsMovement.atVolley(maid)
 										&& !MaidSportsMovement.atWhacAMole(maid)
 										&& MaidSportsMovement.hasSportsTask(maid)
 										&& (requester == null || requester.isCreative()
-										|| requester.getUuid().equals(maid.getOwnerUuid())));
+										|| requester.getUUID().equals(MaidSportsMovement.ownerId(maid))));
 						if (found.isEmpty()) {
 							return null;
 						}
-						found.sort((a, b) -> Double.compare(a.squaredDistanceTo(center), b.squaredDistanceTo(center)));
+						found.sort((a, b) -> Double.compare(a.distanceToSqr(center), b.distanceToSqr(center)));
 						return found.get(0);
 					}
 
@@ -125,37 +128,40 @@ public final class MaidPingPongCompat {
 
 					@Override
 					public boolean isMaidValidForGame(Entity maid) {
-						return maid instanceof EntityMaid && maid.isAlive() && !maid.hasVehicle()
+						return maid instanceof EntityMaid && maid.isAlive() && !maid.isPassenger()
+								&& !((EntityMaid) maid).isSleeping() && !((EntityMaid) maid).isLeashed()
+								&& ScoreboardMatchRegistry.findActiveMatchForParticipant(maid.level(), maid.getUUID()) == null
 								&& MaidSportsMovement.hasSportsTask((EntityMaid) maid);
 					}
 
 					@Override
-					public void onMaidPrepare(Entity maid, Vec3d standPos, Vec3d lookTarget) {
+					public void onMaidPrepare(Entity maid, Vec3 standPos, Vec3 lookTarget) {
 						if (!(maid instanceof EntityMaid)) {
 							return;
 						}
 						EntityMaid m = (EntityMaid) maid;
+						sitting.putIfAbsent(m, m.isMaidInSittingPose());
 						if (m.isMaidInSittingPose()) {
 							m.setInSittingPose(false);
 						}
 						m.getNavigation().stop();
-						m.getBrain().forget(net.minecraft.entity.ai.brain.MemoryModuleType.WALK_TARGET);
-						m.getBrain().forget(net.minecraft.entity.ai.brain.MemoryModuleType.LOOK_TARGET);
+						m.getBrain().eraseMemory(net.minecraft.world.entity.ai.memory.MemoryModuleType.WALK_TARGET);
+						m.getBrain().eraseMemory(net.minecraft.world.entity.ai.memory.MemoryModuleType.LOOK_TARGET);
 						MaidSportsMovement.playing(m);
 						if (standPos != null) {
-							m.getNavigation().startMovingTo(standPos.x, standPos.y, standPos.z, 0.92);
+							m.getNavigation().moveTo(standPos.x, standPos.y, standPos.z, 0.92);
 						}
 					}
 
 					@Override
-					public void onMaidMoveToward(Entity maid, Vec3d standPos) {
+					public void onMaidMoveToward(Entity maid, Vec3 standPos) {
 						if (!(maid instanceof EntityMaid) || standPos == null) {
 							return;
 						}
 						EntityMaid m = (EntityMaid) maid;
 						MaidSportsMovement.playing(m);
-						if (m.age % 6 == 0 || m.getNavigation().isIdle()) {
-							m.getNavigation().startMovingTo(standPos.x, standPos.y, standPos.z, 0.92);
+						if (m.tickCount % 6 == 0 || m.getNavigation().isDone()) {
+							m.getNavigation().moveTo(standPos.x, standPos.y, standPos.z, 0.92);
 						}
 					}
 
@@ -172,7 +178,7 @@ public final class MaidPingPongCompat {
 					@Override
 					public void onMaidSwingArm(Entity maid) {
 						if (maid instanceof EntityMaid && maid.isAlive()) {
-							((EntityMaid) maid).swingHand(Hand.MAIN_HAND);
+							((EntityMaid) maid).swing(InteractionHand.MAIN_HAND);
 						}
 					}
 
@@ -183,23 +189,26 @@ public final class MaidPingPongCompat {
 						}
 						EntityMaid m = (EntityMaid) maid;
 						m.getNavigation().stop();
-						m.getBrain().forget(net.minecraft.entity.ai.brain.MemoryModuleType.WALK_TARGET);
-						m.getBrain().forget(net.minecraft.entity.ai.brain.MemoryModuleType.LOOK_TARGET);
+						m.getBrain().eraseMemory(net.minecraft.world.entity.ai.memory.MemoryModuleType.WALK_TARGET);
+						m.getBrain().eraseMemory(net.minecraft.world.entity.ai.memory.MemoryModuleType.LOOK_TARGET);
+						if (Boolean.TRUE.equals(sitting.remove(m))) m.setInSittingPose(true);
 						MaidSportsMovement.release(m);
 					}
 				};
 	}
 
 	private static void registerXiangqiBridge() {
-		NeoForge.EVENT_BUS.addListener(EventPriority.NORMAL, false, EntityLeaveLevelEvent.class, event -> {
-			if (event.getLevel() instanceof ServerWorld && event.getEntity() instanceof EntityMaid
-					&& event.getEntity().getRemovalReason() == Entity.RemovalReason.KILLED) {
-				XiangqiBindings.died((ServerWorld) event.getLevel(), event.getEntity().getUuid());
+		net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents.ENTITY_UNLOAD.register((removed, level) -> {
+			if (removed instanceof EntityMaid) {
+				io.github.hiroaaaa.ballsports.core.match.ScoreboardMatchRegistry.forgetParticipant(removed.getUUID());
+				if (removed.getRemovalReason() == Entity.RemovalReason.KILLED) {
+					XiangqiBindings.died(level, removed.getUUID());
+				}
 			}
 		});
 		XiangqiTableBlockEntity.maidBridge = new XiangqiTableBlockEntity.MaidBridge() {
 			@Override
-			public void onMaidRelease(ServerWorld world, UUID maidId) {
+			public void onMaidRelease(ServerLevel world, UUID maidId) {
 				Entity ent = world.getEntity(maidId);
 				if (ent instanceof EntityMaid) {
 					EntityMaid maid = (EntityMaid) ent;
@@ -207,8 +216,8 @@ public final class MaidPingPongCompat {
 						maid.stopRiding();
 					}
 					maid.getNavigation().stop();
-					maid.getBrain().forget(net.minecraft.entity.ai.brain.MemoryModuleType.WALK_TARGET);
-					maid.getBrain().forget(net.minecraft.entity.ai.brain.MemoryModuleType.LOOK_TARGET);
+					maid.getBrain().eraseMemory(net.minecraft.world.entity.ai.memory.MemoryModuleType.WALK_TARGET);
+					maid.getBrain().eraseMemory(net.minecraft.world.entity.ai.memory.MemoryModuleType.LOOK_TARGET);
 					if (maid.isMaidInSittingPose()) {
 						maid.setInSittingPose(false);
 					}
@@ -217,55 +226,57 @@ public final class MaidPingPongCompat {
 			}
 
 			@Override
-			public void onMaidThink(ServerWorld world, UUID maidId, BlockPos tablePos) {
+			public void onMaidThink(ServerLevel world, UUID maidId, BlockPos tablePos) {
 				// Seated maid gaze is stabilized continuously by MaidSeatedLookMixin + TableMaidLook.
 			}
 
 			@Override
-			public void onMaidLiftPiece(ServerWorld world, UUID maidId, BlockPos tablePos, int col, int row) {
+			public void onMaidLiftPiece(ServerLevel world, UUID maidId, BlockPos tablePos, int col, int row) {
 				// Hand/piece reach pose is synced through XiangqiTableBlockEntity selection fields.
 			}
 
 			@Override
-			public void onMaidMoveArm(ServerWorld world, UUID maidId, BlockPos tablePos) {
+			public void onMaidMoveArm(ServerLevel world, UUID maidId, BlockPos tablePos) {
 				Entity ent = world.getEntity(maidId);
 				if (ent instanceof EntityMaid && ent.isAlive()) {
-					((EntityMaid) ent).swingHand(Hand.MAIN_HAND);
+					((EntityMaid) ent).swing(InteractionHand.MAIN_HAND);
 				}
 			}
 
 			@Override
-			public List<XiangqiTableBlockEntity.MaidRosterEntry> scanNearbyMaids(ServerWorld world,
+			public List<XiangqiTableBlockEntity.MaidRosterEntry> scanNearbyMaids(ServerLevel world,
 																				 BlockPos tablePos,
-																				 ServerPlayerEntity requester) {
-				Vec3d center = Vec3d.ofCenter(tablePos);
-				Box box = new Box(center.x - 16.0D, center.y - 8.0D, center.z - 16.0D,
+																				 ServerPlayer requester) {
+				Vec3 center = Vec3.atCenterOf(tablePos);
+				AABB box = new AABB(center.x - 16.0D, center.y - 8.0D, center.z - 16.0D,
 						center.x + 16.0D, center.y + 8.0D, center.z + 16.0D);
 				List<EntityMaid> found = LoadedArea.entities(world, EntityMaid.class, box, maid ->
-						maid != null && maid.isAlive() && maid.isTamed() && !maid.hasVehicle()
+						maid != null && maid.isAlive() && maid.isTame() && !maid.isPassenger()
+								&& !MaidSportsMovement.atWhacAMole(maid)
 								&& MaidSportsMovement.hasSportsTask(maid)
 								&& (requester == null || requester.isCreative()
-								|| requester.getUuid().equals(maid.getOwnerUuid())));
-				found.sort((a, b) -> Double.compare(a.squaredDistanceTo(center), b.squaredDistanceTo(center)));
+								|| requester.getUUID().equals(MaidSportsMovement.ownerId(maid))));
+				found.sort((a, b) -> Double.compare(a.distanceToSqr(center), b.distanceToSqr(center)));
 				List<XiangqiTableBlockEntity.MaidRosterEntry> out = new ArrayList<>();
 				for (EntityMaid m : found) {
 					out.add(new XiangqiTableBlockEntity.MaidRosterEntry(
-							m.getUuid(), m.getDisplayName().getString(), MaidSpeech.difficulty(m)));
+							m.getUUID(), ParticipantNames.snapshot(m), MaidSpeech.difficulty(m)));
 				}
 				return out;
 			}
 
 			@Override
-			public boolean canBindMaid(ServerWorld world, UUID maidId, ServerPlayerEntity requester) {
+			public boolean canBindMaid(ServerLevel world, UUID maidId, ServerPlayer requester) {
 				Entity ent = world.getEntity(maidId);
 				if (!(ent instanceof EntityMaid)) {
 					return false;
 				}
 				EntityMaid maid = (EntityMaid) ent;
-				return maid.isAlive() && maid.isTamed() && !maid.hasVehicle()
+				return maid.isAlive() && maid.isTame() && !maid.isPassenger()
+						&& !MaidSportsMovement.atWhacAMole(maid)
 						&& MaidSportsMovement.hasSportsTask(maid)
 						&& (requester == null || requester.isCreative()
-						|| requester.getUuid().equals(maid.getOwnerUuid()));
+						|| requester.getUUID().equals(MaidSportsMovement.ownerId(maid)));
 			}
 
 			@Override
@@ -284,13 +295,13 @@ public final class MaidPingPongCompat {
 			}
 
 			@Override
-			public void prepareMaidForSeat(ServerWorld world, UUID maidId) {
+			public void prepareMaidForSeat(ServerLevel world, UUID maidId) {
 				Entity ent = world.getEntity(maidId);
 				if (ent instanceof EntityMaid) {
 					EntityMaid maid = (EntityMaid) ent;
 					maid.getNavigation().stop();
-					maid.getBrain().forget(net.minecraft.entity.ai.brain.MemoryModuleType.WALK_TARGET);
-					maid.getBrain().forget(net.minecraft.entity.ai.brain.MemoryModuleType.LOOK_TARGET);
+					maid.getBrain().eraseMemory(net.minecraft.world.entity.ai.memory.MemoryModuleType.WALK_TARGET);
+					maid.getBrain().eraseMemory(net.minecraft.world.entity.ai.memory.MemoryModuleType.LOOK_TARGET);
 					if (maid.isMaidInSittingPose()) {
 						maid.setInSittingPose(false);
 					}
@@ -302,13 +313,14 @@ public final class MaidPingPongCompat {
 
 	public static void setBridge(MaidLoaderBridge loaderBridge) {
 		bridge = loaderBridge;
+		ParticipantNames.registerMaidModels(e -> e instanceof EntityMaid ? ((EntityMaid) e).getModelId() : null);
 	}
 
 	public static MaidPingPongData safePingPongData(EntityMaid maid) {
 		if (maid == null || MaidPingPongExtension.PINGPONG_DATA == null) {
 			return MaidPingPongData.DEFAULT;
 		}
-		MaidPingPongData data = maid.getOrCreateData(MaidPingPongExtension.PINGPONG_DATA, MaidPingPongData.DEFAULT);
+		MaidPingPongData data = maid.getAttachedOrElse(MaidPingPongExtension.PINGPONG_DATA, MaidPingPongData.DEFAULT);
 		return data != null ? data : MaidPingPongData.DEFAULT;
 	}
 
@@ -318,10 +330,10 @@ public final class MaidPingPongCompat {
 		if (vehicle instanceof CardSeatEntity || vehicle instanceof MahjongSeatEntity || vehicle instanceof XiangqiSeatEntity) {
 			return true;
 		}
-		if (entity.getWorld() instanceof ServerWorld) {
-			ServerWorld sw = (ServerWorld) entity.getWorld();
-			return CardBindings.find(sw, entity.getUuid()) != null
-					|| XiangqiBindings.find(sw, entity.getUuid()) != null;
+		if (entity.level() instanceof ServerLevel) {
+			ServerLevel sw = (ServerLevel) entity.level();
+			return CardBindings.find(sw, entity.getUUID()) != null
+					|| XiangqiBindings.find(sw, entity.getUUID()) != null;
 		}
 		return false;
 	}
@@ -337,8 +349,8 @@ public final class MaidPingPongCompat {
 			CardTableBlockEntity table = ((CardSeatEntity) entity.getVehicle()).table();
 			if (table != null && table.playing()) return true;
 		}
-		if (entity.getWorld() instanceof ServerWorld) {
-			CardTableBlockEntity table = CardBindings.find((ServerWorld) entity.getWorld(), entity.getUuid());
+		if (entity.level() instanceof ServerLevel) {
+			CardTableBlockEntity table = CardBindings.find((ServerLevel) entity.level(), entity.getUUID());
 			if (table != null && table.playing()) return true;
 		}
 		return false;
@@ -348,39 +360,39 @@ public final class MaidPingPongCompat {
 		if (!(entity instanceof EntityMaid)) return false;
 		if (entity.getVehicle() instanceof XiangqiSeatEntity) {
 			XiangqiSeatEntity seat = (XiangqiSeatEntity) entity.getVehicle();
-			net.minecraft.block.entity.BlockEntity be = seat.getTablePos() != null && entity.getWorld().isChunkLoaded(seat.getTablePos()) ? entity.getWorld().getBlockEntity(seat.getTablePos()) : null;
+			net.minecraft.world.level.block.entity.BlockEntity be = seat.getTablePos() != null && entity.level().hasChunkAt(seat.getTablePos()) ? entity.level().getBlockEntity(seat.getTablePos()) : null;
 			if (be instanceof XiangqiTableBlockEntity && ((XiangqiTableBlockEntity) be).playing()) {
 				return true;
 			}
 		}
-		if (entity.getWorld() instanceof ServerWorld) {
-			XiangqiTableBlockEntity table = XiangqiBindings.find((ServerWorld) entity.getWorld(), entity.getUuid());
+		if (entity.level() instanceof ServerLevel) {
+			XiangqiTableBlockEntity table = XiangqiBindings.find((ServerLevel) entity.level(), entity.getUUID());
 			if (table != null && table.playing()) return true;
 		}
 		return false;
 	}
 
-	private static boolean playNewVoiceWithBubble(ServerWorld world, Entity entity, SoundEvent sound,
+	private static boolean playNewVoiceWithBubble(ServerLevel world, Entity entity, SoundEvent sound,
 												  String bubbleKey, int bubbleTicks, boolean type2,
 												  int priority, int radius) {
-		if (!(entity instanceof EntityMaid) || sound == null || sound.getId() == null || !entity.isAlive()) {
+		if (!(entity instanceof EntityMaid) || sound == null || sound.location() == null || !entity.isAlive()) {
 			return false;
 		}
 		boolean allowMahjongSilent = entity.getVehicle() instanceof MahjongSeatEntity
-				&& MaidNewVoice.isWhitelistedSound(sound.getId())
-				&& sound.getId().getPath().startsWith("spirit.");
+				&& MaidNewVoice.isWhitelistedSound(sound.location())
+				&& sound.location().getPath().startsWith("spirit.");
 		if (entity.isSilent() && !allowMahjongSilent) {
 			return false;
 		}
 		EntityMaid maid = (EntityMaid) entity;
-		net.minecraft.entity.mob.MobEntity mob = maid;
-		mob.ambientSoundChance = MaidVoiceRules.postponeAmbient(mob.ambientSoundChance);
-		PlayMaidSoundPackage packet = new PlayMaidSoundPackage(sound.getId(), "", maid.getId());
+		net.minecraft.world.entity.Mob mob = maid;
+		mob.ambientSoundTime = MaidVoiceRules.postponeAmbient(mob.ambientSoundTime);
+		PlayMaidSoundPackage packet = new PlayMaidSoundPackage(sound.location(), "", maid.getId());
 		NetworkHandler.sendToNearby(maid, packet, radius);
 		if (bubbleKey != null && !bubbleKey.isEmpty()) {
 			try {
 				int ticks = Math.max(MaidNewVoice.MIN_BUBBLE_TICKS, Math.min(MaidNewVoice.MAX_BUBBLE_TICKS, bubbleTicks));
-				net.minecraft.text.Text msg = net.minecraft.text.Text.translatable(bubbleKey);
+				net.minecraft.network.chat.Component msg = net.minecraft.network.chat.Component.translatable(bubbleKey);
 				Identifier bg = type2 ? IChatBubbleData.TYPE_2 : IChatBubbleData.TYPE_1;
 				maid.getChatBubbleManager().addChatBubble(TextChatBubbleData.create(ticks, msg, bg, priority));
 			} catch (Throwable err) {
@@ -390,24 +402,25 @@ public final class MaidPingPongCompat {
 		return true;
 	}
 
-	private static boolean playCardVoice(ServerWorld world, Entity entity, SoundEvent sound, int radius) {
+	private static boolean playCardVoice(ServerLevel world, Entity entity, SoundEvent sound, int radius) {
 		if (!(entity instanceof EntityMaid) || sound == null || !entity.isAlive() || entity.isSilent()) {
 			return false;
 		}
 		EntityMaid maid = (EntityMaid) entity;
-		net.minecraft.entity.mob.MobEntity mob = maid;
-		mob.ambientSoundChance = MaidVoiceRules.postponeAmbient(mob.ambientSoundChance);
-		PlayMaidSoundPackage packet = new PlayMaidSoundPackage(sound.getId(), "", maid.getId());
+		net.minecraft.world.entity.Mob mob = maid;
+		mob.ambientSoundTime = MaidVoiceRules.postponeAmbient(mob.ambientSoundTime);
+		PlayMaidSoundPackage packet = new PlayMaidSoundPackage(sound.location(), "", maid.getId());
 		NetworkHandler.sendToNearby(maid, packet, radius);
 		return true;
 	}
 
-	private static Consumer<ServerPlayerEntity> prepareVoice(Entity entity, SoundEvent line) {
-		if (!(entity instanceof EntityMaid) || line == null || line.getId() == null || !entity.isAlive()) return null;
+	private static Consumer<ServerPlayer> prepareVoice(Entity entity, SoundEvent line) {
+		if (!(entity instanceof EntityMaid) || line == null || line.location() == null || !entity.isAlive()) return null;
 		if (!isMaidEligibleForModVoice(entity)) return null;
 		if (isMaidInActiveCardRound(entity) || isMaidInActiveXiangqiRound(entity)) return null;
 		EntityMaid maid = (EntityMaid) entity;
-		MaidPlaySoundEvent event = NeoForge.EVENT_BUS.post(new MaidPlaySoundEvent(maid));
+		MaidPlaySoundEvent event = new MaidPlaySoundEvent(maid);
+		MaidPlaySoundEvent.CALLBACK.invoker().post(event);
 		float soundFreq = maid.getConfigManager() != null ? maid.getConfigManager().getSoundFreq() : 0.0F;
 		if (!MaidVoiceRules.canSpeak(entity.isSilent(), soundFreq, event.isCanceled())) {
 			return null;
@@ -415,18 +428,22 @@ public final class MaidPingPongCompat {
 		String packId = maid.getSoundPackId();
 		if (packId == null) packId = "";
 		// EntityMaid.playSound broadcasts within 16 blocks. Use its native payload for each eligible listener.
-		PlayMaidSoundPackage packet = new PlayMaidSoundPackage(line.getId(), packId, entity.getId());
-		net.minecraft.entity.mob.MobEntity mob = maid;
-		mob.ambientSoundChance = MaidVoiceRules.postponeAmbient(mob.ambientSoundChance);
+		PlayMaidSoundPackage packet = new PlayMaidSoundPackage(line.location(), packId, entity.getId());
+		net.minecraft.world.entity.Mob mob = maid;
+		mob.ambientSoundTime = MaidVoiceRules.postponeAmbient(mob.ambientSoundTime);
 		return player -> {
-			if (player != null && !player.isDisconnected()) {
+			if (player != null && !player.hasDisconnected()) {
 				NetworkHandler.sendToClientPlayer(packet, player);
 			}
 		};
 	}
 
 	public static void registerCommon(MaidLoaderBridge loaderBridge) {
-		bridge = loaderBridge;
+		setBridge(loaderBridge);
+		MaidAndItemTransformEvent.AFTER_RECALL.register((maid, carrier) ->
+				ScoreboardMatchRegistry.removeMaidFromMatches(maid.level(), maid.getUUID()));
+		MaidAndItemTransformEvent.AFTER_RELEASE.register((maid, carrier) ->
+				MaidSportsMovement.resumeSeatedSportsMaid(maid));
 		Registrar.screenHandlerType("maid_pingpong_config", MaidPingPongConfigContainer.TYPE);
 		MaidCardBehavior.register();
 		CardVoice.registerBridge(MaidPingPongCompat::playCardVoice);
@@ -434,7 +451,7 @@ public final class MaidPingPongCompat {
 		MaidNewVoice.registerBridge(MaidPingPongCompat::playNewVoiceWithBubble);
 		registerXiangqiBridge();
 		registerWhacAMoleBridge();
-		NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, false, MaidPlaySoundEvent.class, event -> {
+		MaidPlaySoundEvent.CALLBACK.register(cn.sh1rocu.touhoulittlemaid.TouhouLittleMaidFabric.HIGHEST, event -> {
 			if (isMaidInActiveCardRound(event.getMaid()) || isMaidInActiveXiangqiRound(event.getMaid())) {
 				event.setCanceled(true);
 			}
@@ -445,31 +462,39 @@ public final class MaidPingPongCompat {
 			return new MaidSpeech.MaidVoiceProfile(data.business(), data.difficulty().id, isMaidEligibleForModVoice(entity));
 		}, MaidPingPongCompat::prepareVoice);
 		BallSportsServices.PLATFORM.registerEndServerTick(MaidSpeech::tick);
+		BallSportsServices.PLATFORM.registerServerStopping(server -> {
+			ArenaBallPredictionCache.clear();
+			BadmintonPredictionCache.clear();
+		});
 		BallSportsServices.PLATFORM.registerC2S(OPEN_SPORTS, (server, player, buf) -> {
 			int id = buf.readInt();
-			server.execute(() -> {
-				Entity entity = player.getWorld().getEntityById(id);
-				if (!(entity instanceof EntityMaid) || !entity.isAlive() || entity.squaredDistanceTo(player) > 100) return;
+			int containerId = buf.readVarInt();
+			return () -> {
+				Entity entity = player.level().getEntity(id);
+				if (!(entity instanceof EntityMaid) || !entity.isAlive() || entity.distanceToSqr(player) > 100) return;
 				EntityMaid maid = (EntityMaid) entity;
-				if (!maid.isOwner(player) || maid.isSleeping()) return;
-				BallSportsServices.PLATFORM.openExtendedScreen(player, createTaskConfigProvider(maid), data -> data.writeInt(id));
-			});
+				if (!maid.isOwnedBy(player) || maid.isSleeping()) return;
+				if (player.containerMenu instanceof com.github.tartaricacid.touhoulittlemaid.inventory.container.AbstractMaidContainer
+						&& ((com.github.tartaricacid.touhoulittlemaid.inventory.container.AbstractMaidContainer) player.containerMenu).isValidFor(player, id, containerId)) {
+					player.openMenu(createTaskConfigProvider(maid));
+				}
+			};
 		});
 		BallSportsServices.PLATFORM.registerEndServerTick(io.github.hiroaaaa.ballsports.sport.volleyball.VolleyPractice::tick);
 		VolleySession.maids = new VolleySession.MaidBridge() {
 			private final java.util.Map<EntityMaid,Boolean> sitting = new java.util.WeakHashMap<>();
 
 			public boolean eligible(LivingEntity e) {
-				return e instanceof EntityMaid && MaidSportsMovement.hasSportsTask((EntityMaid)e) && !e.hasVehicle();
+				return e instanceof EntityMaid && MaidSportsMovement.hasSportsTask((EntityMaid)e) && !e.isPassenger();
 			}
 
 			public boolean available(LivingEntity e, boolean controlled) {
 				if (!(e instanceof EntityMaid)) return false;
 				EntityMaid m = (EntityMaid)e;
 				return io.github.hiroaaaa.ballsports.sport.volleyball.core.VolleyPracticeRules.eligible(
-						MaidSportsMovement.hasSportsTask(m), m.hasVehicle() || MaidSeatHeight.atTable(m)
-						|| MaidSportsMovement.atCards(m) || MaidSportsMovement.atXiangqi(m),
-						m.getTarget() != null || ScoreboardMatchRegistry.findActiveMatchForParticipant(m.getWorld(),m.getUuid()) != null,
+						MaidSportsMovement.hasSportsTask(m), m.isPassenger() || MaidSeatHeight.atTable(m)
+						|| MaidSportsMovement.atCards(m) || MaidSportsMovement.atXiangqi(m) || MaidSportsMovement.atWhacAMole(m),
+						m.getTarget() != null || ScoreboardMatchRegistry.findActiveMatchForParticipant(m.level(),m.getUUID()) != null,
 						m.isAlive(), controlled && m.isMaidInSittingPose());
 			}
 
@@ -490,24 +515,24 @@ public final class MaidPingPongCompat {
 			}
 
 			public ItemStack serveBall(LivingEntity e, java.util.function.Predicate<ItemStack> filter) {
-				ItemStack main = e.getMainHandStack();
-				if (main.isOf(ModItems.VOLLEYBALL) && filter.test(main)) return main;
-				ItemStack off = e.getOffHandStack();
-				if (off.isOf(ModItems.VOLLEYBALL) && MatchBallHelper.isMatchBall(off) && filter.test(off)) return off;
+				ItemStack main = e.getMainHandItem();
+				if (main.is(ModItems.VOLLEYBALL) && filter.test(main)) return main;
+				ItemStack off = e.getOffhandItem();
+				if (off.is(ModItems.VOLLEYBALL) && MatchBallHelper.isMatchBall(off) && filter.test(off)) return off;
 				return bridge == null ? ItemStack.EMPTY : bridge.findVolleyBall((EntityMaid)e, filter,false);
 			}
 
 			public ItemStack takeRealBall(LivingEntity e) {
-				ItemStack main = e.getMainHandStack();
-				if (main.isOf(ModItems.VOLLEYBALL) && !MatchBallHelper.isMatchBall(main)) return main.split(1);
+				ItemStack main = e.getMainHandItem();
+				if (main.is(ModItems.VOLLEYBALL) && !MatchBallHelper.isMatchBall(main)) return main.split(1);
 				return bridge == null ? ItemStack.EMPTY : bridge.findVolleyBall((EntityMaid)e,
 						stack -> !MatchBallHelper.isMatchBall(stack),true);
 			}
 
 			public boolean give(LivingEntity e, ItemStack stack) {
 				if (!(e instanceof EntityMaid)) return false;
-				if (e.getMainHandStack().isEmpty() || MatchBallHelper.isMatchBall(stack) && e.getOffHandStack().isEmpty()) {
-					e.setStackInHand(e.getMainHandStack().isEmpty() ? Hand.MAIN_HAND : Hand.OFF_HAND, stack);
+				if (e.getMainHandItem().isEmpty() || MatchBallHelper.isMatchBall(stack) && e.getOffhandItem().isEmpty()) {
+					e.setItemInHand(e.getMainHandItem().isEmpty() ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND, stack);
 					return true;
 				}
 				return bridge != null && bridge.storeVolleyBall((EntityMaid)e, stack);
@@ -577,9 +602,9 @@ public final class MaidPingPongCompat {
 					return false;
 				}
 				EntityMaid maid = (EntityMaid) entity;
-				if (matchBall.isOf(ModItems.VOLLEYBALL)) return VolleySession.maids.give(maid, matchBall);
-				if (maid.getOffHandStack().isEmpty()) {
-					maid.setStackInHand(Hand.OFF_HAND, matchBall);
+				if (matchBall.is(ModItems.VOLLEYBALL)) return VolleySession.maids.give(maid, matchBall);
+				if (maid.getOffhandItem().isEmpty()) {
+					maid.setItemInHand(InteractionHand.OFF_HAND, matchBall);
 					return true;
 				}
 				ItemsUtil.giveItemToMaid(maid, matchBall);
@@ -597,7 +622,7 @@ public final class MaidPingPongCompat {
 			}
 
 			@Override
-			public void reclaimNearbyMaids(ServerWorld world, Box venueBox, BlockPos filterBoardPos,
+			public void reclaimNearbyMaids(ServerLevel world, AABB venueBox, BlockPos filterBoardPos,
 										   UUID filterSessionUuid, boolean removeOnlyInvalid, UUID exemptUuid) {
 				if (world == null || venueBox == null) {
 					return;
@@ -605,7 +630,7 @@ public final class MaidPingPongCompat {
 				List<EntityMaid> maids = LoadedArea.entities(world, EntityMaid.class, venueBox, m -> m != null && m.isAlive());
 				for (int i = 0; i < maids.size(); i++) {
 					EntityMaid m = maids.get(i);
-					int keep = (exemptUuid != null && exemptUuid.equals(m.getUuid()) && !removeOnlyInvalid) ? 1 : 0;
+					int keep = (exemptUuid != null && exemptUuid.equals(m.getUUID()) && !removeOnlyInvalid) ? 1 : 0;
 					reclaimMatchBallsOnMaid(m, filterBoardPos, filterSessionUuid, removeOnlyInvalid, keep);
 				}
 			}
@@ -614,7 +639,7 @@ public final class MaidPingPongCompat {
 			if (world == null || venueCenter == null) {
 				return;
 			}
-			Box box = new Box(BlockPos.ofFloored(venueCenter)).expand(radius + 8.0, 8.0, radius + 8.0);
+			AABB box = new AABB(BlockPos.containing(venueCenter)).inflate(radius + 8.0, 8.0, radius + 8.0);
 			List<EntityMaid> maids = LoadedArea.entities(world, EntityMaid.class, box, m -> m != null && m.isAlive());
 			for (int i = 0; i < maids.size(); i++) {
 				EntityMaid maid = maids.get(i);
@@ -626,81 +651,86 @@ public final class MaidPingPongCompat {
 		});
 		BallSportsServices.PLATFORM.registerC2S(MAID_DIFFICULTY_CHANNEL, (server, player, buf) -> {
 			int maidId = buf.readInt();
+			int containerId = buf.readVarInt();
 			int difficultyId = buf.readVarInt();
-			int drillModeId = buf.readableBytes() > 0 ? buf.readVarInt() : MaidPingPongDrillMode.VERSUS.id;
-			boolean business = buf.isReadable() && buf.readBoolean();
-			server.execute(() -> {
-				Entity target = player.getWorld().getEntityById(maidId);
+			int drillModeId = buf.readVarInt();
+			boolean business = buf.readBoolean();
+			if (difficultyId < -1 || difficultyId >= MaidPingPongDifficulty.values().length
+					|| drillModeId < 0 || drillModeId >= MaidPingPongDrillMode.values().length) return null;
+			return () -> {
+				Entity target = player.level().getEntity(maidId);
 				if (target instanceof EntityMaid) {
 					EntityMaid maid = (EntityMaid) target;
-					if (maid.isOwner(player)) {
+					if (player.containerMenu instanceof MaidPingPongConfigContainer
+							&& ((MaidPingPongConfigContainer) player.containerMenu).isValidFor(player, maidId, containerId)) {
 						MaidPingPongDifficulty diff = MaidPingPongDifficulty.byId(difficultyId);
 						MaidPingPongDrillMode drill = MaidPingPongDrillMode.byId(drillModeId);
-						maid.setAndSyncData(MaidPingPongExtension.PINGPONG_DATA,
+						maid.setAttached(MaidPingPongExtension.PINGPONG_DATA,
 								(difficultyId == -1 ? MaidPingPongData.inherited(drill) : new MaidPingPongData(diff, drill)).withBusiness(business));
 					}
 				}
-			});
+			};
 		});
 
 		BallSportsCommands.registerArenaMaidHandler(new BallSportsCommands.ArenaMaidHandler() {
 			@Override
-			public int spawnArenaTeams(ServerWorld world, ServerPlayerEntity actor, TableGeometry.TableSpec table,
+			public int spawnArenaTeams(ServerLevel world, ServerPlayer actor, TableGeometry.TableSpec table,
 									   ScoreboardBlockEntity board, int perSide, MaidPingPongDifficulty difficulty) {
 				return MaidPingPongCompat.spawnArenaTeams(world, actor, table, board, perSide, difficulty);
 			}
 
 			@Override
-			public int clearArenaMaids(ServerWorld world, TableGeometry.TableSpec table) {
+			public int clearArenaMaids(ServerLevel world, TableGeometry.TableSpec table) {
 				return discardArenaMaids(world, table);
 			}
 
 			@Override
-			public int setArenaSkins(ServerWorld world, TableGeometry.TableSpec table, ScoreboardBlockEntity board,
+			public int setArenaSkins(ServerLevel world, TableGeometry.TableSpec table, ScoreboardBlockEntity board,
 									 String teamTarget, String modelId) {
 				return applyArenaSkins(world, table, board, teamTarget, modelId);
 			}
 
 			@Override
-			public String diagnoseArenaMaids(ServerWorld world, TableGeometry.TableSpec table, ScoreboardBlockEntity board) {
+			public String diagnoseArenaMaids(ServerLevel world, TableGeometry.TableSpec table, ScoreboardBlockEntity board) {
 				return buildArenaDiagnostics(world, table, board);
 			}
 
 			@Override
-			public int spawnBadmintonTeams(ServerWorld world, ServerPlayerEntity actor, BadmintonCourtGeometry.CourtSpec court,
+			public int spawnBadmintonTeams(ServerLevel world, ServerPlayer actor, BadmintonCourtGeometry.CourtSpec court,
 										   ScoreboardBlockEntity board, int perSide, MaidPingPongDifficulty difficulty) {
 				return MaidPingPongCompat.spawnBadmintonTeams(world, actor, court, board, perSide, difficulty);
 			}
 
 			@Override
-			public int clearBadmintonMaids(ServerWorld world, BadmintonCourtGeometry.CourtSpec court) {
+			public int clearBadmintonMaids(ServerLevel world, BadmintonCourtGeometry.CourtSpec court) {
 				return discardBadmintonMaids(world, court);
 			}
 
 			@Override
-			public int setBadmintonSkins(ServerWorld world, BadmintonCourtGeometry.CourtSpec court, ScoreboardBlockEntity board,
+			public int setBadmintonSkins(ServerLevel world, BadmintonCourtGeometry.CourtSpec court, ScoreboardBlockEntity board,
 										 String teamTarget, String modelId) {
 				return applyBadmintonSkins(world, court, board, teamTarget, modelId);
 			}
 
 			@Override
-			public String diagnoseBadmintonMaids(ServerWorld world, BadmintonCourtGeometry.CourtSpec court, ScoreboardBlockEntity board) {
+			public String diagnoseBadmintonMaids(ServerLevel world, BadmintonCourtGeometry.CourtSpec court, ScoreboardBlockEntity board) {
 				return buildBadmintonDiagnostics(world, court, board);
 			}
 		});
 	}
 
-	public static void openSports(int id) {
-		BallSportsServices.PLATFORM.sendToServer(OPEN_SPORTS, buf -> buf.writeInt(id));
+	public static void openSports(int id, int containerId) {
+		BallSportsServices.PLATFORM.sendToServer(OPEN_SPORTS, buf -> {
+			buf.writeInt(id);
+			buf.writeVarInt(containerId);
+		});
 	}
 
-	public static void sendDifficulty(int maidId, MaidPingPongDifficulty difficulty) {
-		sendConfig(maidId, difficulty, MaidPingPongDrillMode.VERSUS, false);
-	}
-
-	public static void sendConfig(int maidId, MaidPingPongDifficulty difficulty, MaidPingPongDrillMode drillMode, boolean business) {
+	public static void sendConfig(int maidId, int containerId, MaidPingPongDifficulty difficulty,
+			MaidPingPongDrillMode drillMode, boolean business) {
 		BallSportsServices.PLATFORM.sendToServer(MAID_DIFFICULTY_CHANNEL, buf -> {
 			buf.writeInt(maidId);
+			buf.writeVarInt(containerId);
 			buf.writeVarInt(difficulty == null ? -1 : difficulty.id);
 			buf.writeVarInt(drillMode.id);
 			buf.writeBoolean(business);
@@ -711,12 +741,12 @@ public final class MaidPingPongCompat {
 		return bridge != null ? bridge.idleSound() : null;
 	}
 
-	public static NamedScreenHandlerFactory createTaskConfigProvider(EntityMaid maid) {
+	public static MenuProvider createTaskConfigProvider(EntityMaid maid) {
 		return bridge != null ? bridge.createTaskConfigProvider(maid) : null;
 	}
 
 	public static boolean isHoldingMaidPaddle(EntityMaid maid) {
-		return maid != null && PingPongPaddleItem.isPingPongPaddle(maid.getMainHandStack());
+		return maid != null && PingPongPaddleItem.isPingPongPaddle(maid.getMainHandItem());
 	}
 
 	private static ItemStack selectArenaPaddle(int sideIdx, int slotIdx) {
@@ -741,7 +771,7 @@ public final class MaidPingPongCompat {
 		}
 	}
 
-	private static int spawnArenaTeams(ServerWorld world, ServerPlayerEntity actor,
+	private static int spawnArenaTeams(ServerLevel world, ServerPlayer actor,
 									   TableGeometry.TableSpec table, ScoreboardBlockEntity board,
 									   int perSide, MaidPingPongDifficulty difficulty) {
 		if (world == null || actor == null || table == null) {
@@ -752,14 +782,14 @@ public final class MaidPingPongCompat {
 		double radius = table.isGiant ? 64.0 : 20.0;
 		List<PingPongBallEntity> staleBalls = LoadedArea.entities(world,
 				PingPongBallEntity.class,
-				Box.of(table.center, radius * 2.0, 24.0, radius * 2.0),
+				AABB.ofSize(table.center, radius * 2.0, 24.0, radius * 2.0),
 				b -> true);
 		for (int i = 0; i < staleBalls.size(); i++) {
 			staleBalls.get(i).discard();
 		}
 
 		MaidPingPongDifficulty chosenDiff = difficulty != null ? difficulty : MaidPingPongDifficulty.NORMAL;
-		int teamSize = MathHelper.clamp(perSide, 1, 50);
+		int teamSize = Mth.clamp(perSide, 1, 50);
 		List<LivingEntity> teamA = new ArrayList<LivingEntity>(teamSize);
 		List<LivingEntity> teamB = new ArrayList<LivingEntity>(teamSize);
 
@@ -768,31 +798,31 @@ public final class MaidPingPongCompat {
 			List<LivingEntity> list = s == 0 ? teamA : teamB;
 			String factionModelId = sideSign < 0 ? MODEL_WINE_FOX : MODEL_SNOW_FOX;
 			for (int idx = 0; idx < teamSize; idx++) {
-				Vec3d spawnPos = ArenaBallPredictionCache.computeArenaGridSpot(table, sideSign, idx, teamSize);
-				BlockPos spawnBlock = BlockPos.ofFloored(spawnPos);
-				if (!LoadedArea.loaded(world, new net.minecraft.util.math.Box(spawnPos, spawnPos).expand(0.5))) continue;
-				Vec3d toCenter = table.center.subtract(spawnPos);
-				float yaw = (float) (MathHelper.atan2(toCenter.z, toCenter.x) * 57.29577951308232) - 90.0F;
+				Vec3 spawnPos = ArenaBallPredictionCache.computeArenaGridSpot(table, sideSign, idx, teamSize);
+				BlockPos spawnBlock = BlockPos.containing(spawnPos);
+				if (!LoadedArea.loaded(world, new net.minecraft.world.phys.AABB(spawnPos, spawnPos).inflate(0.5))) continue;
+				Vec3 toCenter = table.center.subtract(spawnPos);
+				float yaw = (float) (Mth.atan2(toCenter.z, toCenter.x) * 57.29577951308232) - 90.0F;
 				EntityMaid maid = new EntityMaid(world);
-				maid.refreshPositionAndAngles(spawnPos.x, spawnPos.y, spawnPos.z, yaw, 0.0F);
-				maid.initialize(world, world.getLocalDifficulty(spawnBlock),
-						SpawnReason.COMMAND, null);
+				maid.snapTo(spawnPos.x, spawnPos.y, spawnPos.z, yaw, 0.0F);
+				maid.finalizeSpawn(world, world.getCurrentDifficultyAt(spawnBlock),
+						EntitySpawnReason.COMMAND, null);
 				maid.setModelId(factionModelId);
-				maid.setYaw(yaw);
-				maid.setHeadYaw(yaw);
-				maid.bodyYaw = yaw;
-				maid.setOwner(actor);
+				maid.setYRot(yaw);
+				maid.setYHeadRot(yaw);
+				maid.yBodyRot = yaw;
+				maid.tame(actor);
 				maid.setInSittingPose(false);
 				maid.setSchedule(MaidSchedule.ALL);
-				maid.setStackInHand(Hand.MAIN_HAND, selectArenaPaddle(s, idx));
+				maid.setItemInHand(InteractionHand.MAIN_HAND, selectArenaPaddle(s, idx));
 				if (board == null) {
-					maid.setStackInHand(Hand.OFF_HAND, new ItemStack(ModItems.PINGPONG_BALL, 1));
+					maid.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(ModItems.PINGPONG_BALL, 1));
 				}
 				TaskManager.findTask(MaidBallSportsTask.UID).ifPresent(maid::setTask);
-				maid.setAndSyncData(MaidPingPongExtension.PINGPONG_DATA,
+				maid.setAttached(MaidPingPongExtension.PINGPONG_DATA,
 						new MaidPingPongData(chosenDiff, MaidPingPongDrillMode.VERSUS));
-				maid.addCommandTag(ARENA_MAID_TAG);
-				if (world.spawnEntity(maid)) {
+				maid.addTag(ARENA_MAID_TAG);
+				if (world.addFreshEntity(maid)) {
 					maid.refreshBrain(world);
 					MaidSportsMovement.playing(maid);
 					list.add(maid);
@@ -806,7 +836,7 @@ public final class MaidPingPongCompat {
 		BallSportsMod.LOGGER.info(
 				"[ballsports] {}v{} spawn complete: teamA={} ({}), teamB={} ({}), diff={}, board={}, server={}",
 				teamSize, teamSize, teamA.size(), MODEL_WINE_FOX, teamB.size(), MODEL_SNOW_FOX, chosenDiff.name(),
-				board != null ? board.getPos().toShortString() : "none",
+				board != null ? board.getBlockPos().toShortString() : "none",
 				board != null ? board.getCurrentServerUuid() : "none");
 		return teamA.size() + teamB.size();
 	}
@@ -827,7 +857,7 @@ public final class MaidPingPongCompat {
 		return trimmed;
 	}
 
-	private static int applyArenaSkins(ServerWorld world, TableGeometry.TableSpec table, ScoreboardBlockEntity board,
+	private static int applyArenaSkins(ServerLevel world, TableGeometry.TableSpec table, ScoreboardBlockEntity board,
 									   String teamTarget, String rawModelId) {
 		if (world == null || rawModelId == null || rawModelId.trim().isEmpty()) {
 			return 0;
@@ -846,23 +876,23 @@ public final class MaidPingPongCompat {
 			}
 		}
 
-		Vec3d center = table != null ? table.center : (board != null ? Vec3d.ofCenter(board.getPos()) : null);
+		Vec3 center = table != null ? table.center : (board != null ? Vec3.atCenterOf(board.getBlockPos()) : null);
 		if (center != null) {
 			double radius = (table != null && table.isGiant) ? 72.0 : 28.0;
-			Vec3d uAxis = (table == null || table.alongX) ? new Vec3d(1.0, 0.0, 0.0) : new Vec3d(0.0, 0.0, 1.0);
+			Vec3 uAxis = (table == null || table.alongX) ? new Vec3(1.0, 0.0, 0.0) : new Vec3(0.0, 0.0, 1.0);
 			int sideA = board != null ? board.getSideSignA() : -1;
 			List<EntityMaid> nearby = LoadedArea.entities(world,
 					EntityMaid.class,
-					Box.of(center, radius * 2.0, 24.0, radius * 2.0),
-					m -> m != null && m.isAlive() && (m.getCommandTags().contains(ARENA_MAID_TAG) || isHoldingMaidPaddle(m)));
+					AABB.ofSize(center, radius * 2.0, 24.0, radius * 2.0),
+					m -> m != null && m.isAlive() && (m.entityTags().contains(ARENA_MAID_TAG) || isHoldingMaidPaddle(m)));
 			for (int i = 0; i < nearby.size(); i++) {
 				EntityMaid m = nearby.get(i);
 				if ("all".equals(teamKey)) {
 					targets.add(m);
 				} else {
-					int assigned = board != null ? board.assignedSideSign(m.getUuid()) : 0;
+					int assigned = board != null ? board.assignedSideSign(m.getUUID()) : 0;
 					if (assigned == 0) {
-						double u = m.getPos().subtract(center).dotProduct(uAxis);
+						double u = m.position().subtract(center).dot(uAxis);
 						assigned = u < 0.0 ? -1 : 1;
 					}
 					boolean isA = (assigned == sideA);
@@ -882,7 +912,7 @@ public final class MaidPingPongCompat {
 		return updated;
 	}
 
-	private static void collectTeamMaids(ServerWorld world, List<UUID> uuids, Set<EntityMaid> out) {
+	private static void collectTeamMaids(ServerLevel world, List<UUID> uuids, Set<EntityMaid> out) {
 		for (int i = 0; i < uuids.size(); i++) {
 			Entity e = world.getEntity(uuids.get(i));
 			if (e instanceof EntityMaid && e.isAlive()) {
@@ -891,12 +921,12 @@ public final class MaidPingPongCompat {
 		}
 	}
 
-	private static String buildArenaDiagnostics(ServerWorld world, TableGeometry.TableSpec table, ScoreboardBlockEntity board) {
-		Vec3d center = table != null ? table.center : (board != null ? Vec3d.ofCenter(board.getPos()) : Vec3d.ZERO);
+	private static String buildArenaDiagnostics(ServerLevel world, TableGeometry.TableSpec table, ScoreboardBlockEntity board) {
+		Vec3 center = table != null ? table.center : (board != null ? Vec3.atCenterOf(board.getBlockPos()) : Vec3.ZERO);
 		double radius = (table != null && table.isGiant) ? 72.0 : 28.0;
 		List<EntityMaid> maids = LoadedArea.entities(world,
 				EntityMaid.class,
-				Box.of(center, radius * 2.0, 24.0, radius * 2.0),
+				AABB.ofSize(center, radius * 2.0, 24.0, radius * 2.0),
 				m -> m != null && m.isAlive());
 		int pingTask = 0;
 		int homeCount = 0;
@@ -932,11 +962,11 @@ public final class MaidPingPongCompat {
 			String modelId = m.getModelId();
 			Integer prev = skins.get(modelId);
 			skins.put(modelId, prev == null ? 1 : prev + 1);
-			if (serverUuid != null && serverUuid.equals(m.getUuid())) {
+			if (serverUuid != null && serverUuid.equals(m.getUUID())) {
 				serverInfo = String.format(Locale.ROOT,
 						"pos=(%.1f,%.1f,%.1f),distCenter=%.1f,task=%s,home=%s,sit=%s,ball=%s,workPos=%s",
 						m.getX(), m.getY(), m.getZ(),
-						m.getPos().distanceTo(center),
+						m.position().distanceTo(center),
 						m.getTask() != null ? m.getTask().getUid().toString() : "null",
 						m.isHomeModeEnable(), m.isMaidInSittingPose(), hasPingPongBall(m),
 						m.getSchedulePos().getWorkPos().toShortString());
@@ -944,39 +974,39 @@ public final class MaidPingPongCompat {
 		}
 		List<PingPongBallEntity> balls = LoadedArea.entities(world,
 				PingPongBallEntity.class,
-				Box.of(center, radius * 2.0, 24.0, radius * 2.0),
+				AABB.ofSize(center, radius * 2.0, 24.0, radius * 2.0),
 				b -> !b.isRemoved());
 		String ballInfo = balls.isEmpty() ? "none"
 				: String.format(Locale.ROOT, "pos=(%.1f,%.1f,%.1f),await=%s,age=%d",
 				balls.get(0).getX(), balls.get(0).getY(), balls.get(0).getZ(),
-				balls.get(0).isAwaitingServe(), balls.get(0).age);
+				balls.get(0).isAwaitingServe(), balls.get(0).tickCount);
 		return String.format(Locale.ROOT,
 				"maids=%d, taskPingPong=%d, home=%d, sitting=%d, paddle=%d, hasBall=%d, workAtTableCenter=%d\nskins=%s\nserver=%s\nball=%s",
 				maids.size(), pingTask, homeCount, sittingCount, paddleCount, ballCount, anchorTrapped,
 				skins, serverInfo, ballInfo);
 	}
 
-	private static int discardArenaMaids(ServerWorld world, TableGeometry.TableSpec table) {
+	private static int discardArenaMaids(ServerLevel world, TableGeometry.TableSpec table) {
 		ArenaBallPredictionCache.clear();
-		Vec3d center = table != null ? table.center : Vec3d.ZERO;
+		Vec3 center = table != null ? table.center : Vec3.ZERO;
 		double radius = (table != null && table.isGiant) ? 72.0 : 28.0;
 		List<EntityMaid> maids = LoadedArea.entities(world,
 				EntityMaid.class,
-				Box.of(center, radius * 2.0, 24.0, radius * 2.0),
-				m -> m != null && m.getCommandTags().contains(ARENA_MAID_TAG));
+				AABB.ofSize(center, radius * 2.0, 24.0, radius * 2.0),
+				m -> m != null && m.entityTags().contains(ARENA_MAID_TAG));
 		for (int i = 0; i < maids.size(); i++) {
 			maids.get(i).discard();
 		}
 		return maids.size();
 	}
 
-	public static boolean isPlayerHoldingAnyPaddle(net.minecraft.entity.player.PlayerEntity player) {
-		return player != null && (player.getMainHandStack().getItem() instanceof PingPongPaddleItem
-				|| player.getMainHandStack().getItem() instanceof BadmintonRacketItem);
+	public static boolean isPlayerHoldingAnyPaddle(net.minecraft.world.entity.player.Player player) {
+		return player != null && (player.getMainHandItem().getItem() instanceof PingPongPaddleItem
+				|| player.getMainHandItem().getItem() instanceof BadmintonRacketItem);
 	}
 
 	/** 羽毛球场女仆生成：酒狐 vs 雪狐，自动装备女仆羽毛球拍与羽毛球并绑定 21 分无规则大乱斗/对抗。 */
-	private static int spawnBadmintonTeams(ServerWorld world, ServerPlayerEntity actor,
+	private static int spawnBadmintonTeams(ServerLevel world, ServerPlayer actor,
 										   BadmintonCourtGeometry.CourtSpec court, ScoreboardBlockEntity board,
 										   int perSide, MaidPingPongDifficulty difficulty) {
 		if (world == null || actor == null || court == null) {
@@ -985,13 +1015,13 @@ public final class MaidPingPongCompat {
 		discardBadmintonMaids(world, court);
 		BadmintonPredictionCache.clear();
 		List<ShuttlecockEntity> stale = LoadedArea.entities(world,
-				ShuttlecockEntity.class, Box.of(court.center, 72.0, 256.0, 72.0), s -> true);
+				ShuttlecockEntity.class, AABB.ofSize(court.center, 72.0, 256.0, 72.0), s -> true);
 		for (int i = 0; i < stale.size(); i++) {
 			stale.get(i).discard();
 		}
 
 		MaidPingPongDifficulty chosenDiff = difficulty != null ? difficulty : MaidPingPongDifficulty.NORMAL;
-		int teamSize = MathHelper.clamp(perSide, 1, 20);
+		int teamSize = Mth.clamp(perSide, 1, 20);
 		List<LivingEntity> teamA = new ArrayList<LivingEntity>(teamSize);
 		List<LivingEntity> teamB = new ArrayList<LivingEntity>(teamSize);
 
@@ -1000,30 +1030,30 @@ public final class MaidPingPongCompat {
 			List<LivingEntity> list = s == 0 ? teamA : teamB;
 			String factionModelId = sideSign < 0 ? MODEL_WINE_FOX : MODEL_SNOW_FOX;
 			for (int idx = 0; idx < teamSize; idx++) {
-				Vec3d spawnPos = BadmintonPredictionCache.computeCourtGridSpot(court, sideSign, idx, teamSize);
-				BlockPos spawnBlock = BlockPos.ofFloored(spawnPos);
-				if (!LoadedArea.loaded(world, new net.minecraft.util.math.Box(spawnPos, spawnPos).expand(0.5))) continue;
-				Vec3d toCenter = court.center.subtract(spawnPos);
-				float yaw = (float) (MathHelper.atan2(toCenter.z, toCenter.x) * 57.29577951308232) - 90.0F;
+				Vec3 spawnPos = BadmintonPredictionCache.computeCourtGridSpot(court, sideSign, idx, teamSize);
+				BlockPos spawnBlock = BlockPos.containing(spawnPos);
+				if (!LoadedArea.loaded(world, new net.minecraft.world.phys.AABB(spawnPos, spawnPos).inflate(0.5))) continue;
+				Vec3 toCenter = court.center.subtract(spawnPos);
+				float yaw = (float) (Mth.atan2(toCenter.z, toCenter.x) * 57.29577951308232) - 90.0F;
 				EntityMaid maid = new EntityMaid(world);
-				maid.refreshPositionAndAngles(spawnPos.x, spawnPos.y, spawnPos.z, yaw, 0.0F);
-				maid.initialize(world, world.getLocalDifficulty(spawnBlock), SpawnReason.COMMAND, null);
+				maid.snapTo(spawnPos.x, spawnPos.y, spawnPos.z, yaw, 0.0F);
+				maid.finalizeSpawn(world, world.getCurrentDifficultyAt(spawnBlock), EntitySpawnReason.COMMAND, null);
 				maid.setModelId(factionModelId);
-				maid.setYaw(yaw);
-				maid.setHeadYaw(yaw);
-				maid.bodyYaw = yaw;
-				maid.setOwner(actor);
+				maid.setYRot(yaw);
+				maid.setYHeadRot(yaw);
+				maid.yBodyRot = yaw;
+				maid.tame(actor);
 				maid.setInSittingPose(false);
 				maid.setSchedule(MaidSchedule.ALL);
-				maid.setStackInHand(Hand.MAIN_HAND, new ItemStack(ModItems.BADMINTON_RACKET));
+				maid.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.BADMINTON_RACKET));
 				if (board == null) {
-					maid.setStackInHand(Hand.OFF_HAND, new ItemStack(ModItems.SHUTTLECOCK, 1));
+					maid.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(ModItems.SHUTTLECOCK, 1));
 				}
 				TaskManager.findTask(MaidBallSportsTask.UID).ifPresent(maid::setTask);
-				maid.setAndSyncData(MaidPingPongExtension.PINGPONG_DATA,
+				maid.setAttached(MaidPingPongExtension.PINGPONG_DATA,
 						new MaidPingPongData(chosenDiff, MaidPingPongDrillMode.VERSUS));
-				maid.addCommandTag(ARENA_MAID_TAG);
-				if (world.spawnEntity(maid)) {
+				maid.addTag(ARENA_MAID_TAG);
+				if (world.addFreshEntity(maid)) {
 					maid.refreshBrain(world);
 					MaidSportsMovement.playing(maid);
 					list.add(maid);
@@ -1041,20 +1071,20 @@ public final class MaidPingPongCompat {
 		return teamA.size() + teamB.size();
 	}
 
-	private static int discardBadmintonMaids(ServerWorld world, BadmintonCourtGeometry.CourtSpec court) {
+	private static int discardBadmintonMaids(ServerLevel world, BadmintonCourtGeometry.CourtSpec court) {
 		BadmintonPredictionCache.clear();
-		Vec3d center = court != null ? court.center : Vec3d.ZERO;
+		Vec3 center = court != null ? court.center : Vec3.ZERO;
 		List<EntityMaid> maids = LoadedArea.entities(world,
 				EntityMaid.class,
-				Box.of(center, 72.0, 24.0, 72.0),
-				m -> m != null && m.getCommandTags().contains(ARENA_MAID_TAG));
+				AABB.ofSize(center, 72.0, 24.0, 72.0),
+				m -> m != null && m.entityTags().contains(ARENA_MAID_TAG));
 		for (int i = 0; i < maids.size(); i++) {
 			maids.get(i).discard();
 		}
 		return maids.size();
 	}
 
-	private static int applyBadmintonSkins(ServerWorld world, BadmintonCourtGeometry.CourtSpec court,
+	private static int applyBadmintonSkins(ServerLevel world, BadmintonCourtGeometry.CourtSpec court,
 										 ScoreboardBlockEntity board, String teamTarget, String rawModelId) {
 		if (world == null || rawModelId == null || rawModelId.trim().isEmpty()) {
 			return 0;
@@ -1062,22 +1092,22 @@ public final class MaidPingPongCompat {
 		String resolvedModelId = resolveModelAlias(rawModelId);
 		String teamKey = teamTarget == null ? "all" : teamTarget.trim().toLowerCase(Locale.ROOT);
 		Set<EntityMaid> targets = new LinkedHashSet<EntityMaid>();
-		Vec3d center = court != null ? court.center : (board != null ? Vec3d.ofCenter(board.getPos()) : null);
+		Vec3 center = court != null ? court.center : (board != null ? Vec3.atCenterOf(board.getBlockPos()) : null);
 		if (center != null) {
-			Vec3d uAxis = court != null ? court.uAxis() : new Vec3d(1.0, 0.0, 0.0);
+			Vec3 uAxis = court != null ? court.uAxis() : new Vec3(1.0, 0.0, 0.0);
 			int sideA = board != null ? board.getSideSignA() : -1;
 			List<EntityMaid> nearby = LoadedArea.entities(world,
-					EntityMaid.class, Box.of(center, 72.0, 24.0, 72.0),
-					m -> m != null && m.isAlive() && (m.getCommandTags().contains(ARENA_MAID_TAG)
-							|| m.getMainHandStack().getItem() instanceof BadmintonRacketItem));
+					EntityMaid.class, AABB.ofSize(center, 72.0, 24.0, 72.0),
+					m -> m != null && m.isAlive() && (m.entityTags().contains(ARENA_MAID_TAG)
+							|| m.getMainHandItem().getItem() instanceof BadmintonRacketItem));
 			for (int i = 0; i < nearby.size(); i++) {
 				EntityMaid m = nearby.get(i);
 				if ("all".equals(teamKey)) {
 					targets.add(m);
 				} else {
-					int assigned = board != null ? board.assignedSideSign(m.getUuid()) : 0;
+					int assigned = board != null ? board.assignedSideSign(m.getUUID()) : 0;
 					if (assigned == 0) {
-						assigned = m.getPos().subtract(center).dotProduct(uAxis) < 0.0 ? -1 : 1;
+						assigned = m.position().subtract(center).dot(uAxis) < 0.0 ? -1 : 1;
 					}
 					boolean isA = (assigned == sideA);
 					if (("a".equals(teamKey) && isA) || ("b".equals(teamKey) && !isA)) {
@@ -1094,11 +1124,11 @@ public final class MaidPingPongCompat {
 		return updated;
 	}
 
-	private static String buildBadmintonDiagnostics(ServerWorld world, BadmintonCourtGeometry.CourtSpec court,
+	private static String buildBadmintonDiagnostics(ServerLevel world, BadmintonCourtGeometry.CourtSpec court,
 													ScoreboardBlockEntity board) {
-		Vec3d center = court != null ? court.center : (board != null ? Vec3d.ofCenter(board.getPos()) : Vec3d.ZERO);
+		Vec3 center = court != null ? court.center : (board != null ? Vec3.atCenterOf(board.getBlockPos()) : Vec3.ZERO);
 		List<EntityMaid> maids = LoadedArea.entities(world,
-				EntityMaid.class, Box.of(center, 72.0, 24.0, 72.0), m -> m != null && m.isAlive());
+				EntityMaid.class, AABB.ofSize(center, 72.0, 24.0, 72.0), m -> m != null && m.isAlive());
 		int taskBad = 0;
 		int racket = 0;
 		int shuttle = 0;
@@ -1107,7 +1137,7 @@ public final class MaidPingPongCompat {
 			if (m.getTask() != null && MaidBallSportsTask.UID.equals(m.getTask().getUid())) {
 				taskBad++;
 			}
-			if (m.getMainHandStack().getItem() instanceof BadmintonRacketItem) {
+			if (m.getMainHandItem().getItem() instanceof BadmintonRacketItem) {
 				racket++;
 			}
 			if (hasShuttlecock(m)) {
@@ -1115,11 +1145,11 @@ public final class MaidPingPongCompat {
 			}
 		}
 		List<ShuttlecockEntity> shuttles = LoadedArea.entities(world,
-				ShuttlecockEntity.class, Box.of(center, 72.0, 256.0, 72.0), s -> !s.isRemoved());
+				ShuttlecockEntity.class, AABB.ofSize(center, 72.0, 256.0, 72.0), s -> !s.isRemoved());
 		String sInfo = shuttles.isEmpty() ? "none"
 				: String.format(Locale.ROOT, "pos=(%.1f,%.1f,%.1f),await=%s,age=%d",
 				shuttles.get(0).getX(), shuttles.get(0).getY(), shuttles.get(0).getZ(),
-				shuttles.get(0).isAwaitingServe(), shuttles.get(0).age);
+				shuttles.get(0).isAwaitingServe(), shuttles.get(0).tickCount);
 		return String.format(Locale.ROOT,
 				"maids=%d, taskBadminton=%d, racket=%d, hasShuttle=%d\nshuttle=%s",
 				maids.size(), taskBad, racket, shuttle, sInfo);
@@ -1129,7 +1159,7 @@ public final class MaidPingPongCompat {
 		if (maid == null) {
 			return false;
 		}
-		if (maid.getOffHandStack().isOf(ModItems.SHUTTLECOCK)) {
+		if (maid.getOffhandItem().is(ModItems.SHUTTLECOCK)) {
 			return true;
 		}
 		return bridge != null && bridge.hasShuttlecockInInv(maid);
@@ -1143,11 +1173,11 @@ public final class MaidPingPongCompat {
 		if (maid == null) {
 			return ItemStack.EMPTY;
 		}
-		ItemStack offhand = maid.getOffHandStack();
-		if (offhand.isOf(ModItems.SHUTTLECOCK)) {
+		ItemStack offhand = maid.getOffhandItem();
+		if (offhand.is(ModItems.SHUTTLECOCK)) {
 			ItemStack one = offhand.copy();
 			one.setCount(1);
-			offhand.decrement(1);
+			offhand.shrink(1);
 			return one;
 		}
 		return bridge != null ? bridge.consumeShuttlecockStackInInv(maid) : ItemStack.EMPTY;
@@ -1158,7 +1188,7 @@ public final class MaidPingPongCompat {
 		if (maid == null) {
 			return false;
 		}
-		if (maid.getOffHandStack().isOf(ModItems.PINGPONG_BALL)) {
+		if (maid.getOffhandItem().is(ModItems.PINGPONG_BALL)) {
 			return true;
 		}
 		return bridge != null && bridge.hasPingPongBallInInv(maid);
@@ -1173,11 +1203,11 @@ public final class MaidPingPongCompat {
 		if (maid == null) {
 			return ItemStack.EMPTY;
 		}
-		ItemStack offhand = maid.getOffHandStack();
-		if (offhand.isOf(ModItems.PINGPONG_BALL)) {
+		ItemStack offhand = maid.getOffhandItem();
+		if (offhand.is(ModItems.PINGPONG_BALL)) {
 			ItemStack one = offhand.copy();
 			one.setCount(1);
-			offhand.decrement(1);
+			offhand.shrink(1);
 			return one;
 		}
 		return bridge != null ? bridge.consumePingPongBallStackInInv(maid) : ItemStack.EMPTY;
@@ -1188,11 +1218,11 @@ public final class MaidPingPongCompat {
 			return 0;
 		}
 		int total = 0;
-		ItemStack off = maid.getOffHandStack();
+		ItemStack off = maid.getOffhandItem();
 		if (MatchBallHelper.matchesSession(off, boardPos, sessionUuid)) {
 			total += off.getCount();
 		}
-		ItemStack main = maid.getMainHandStack();
+		ItemStack main = maid.getMainHandItem();
 		if (main != off && MatchBallHelper.matchesSession(main, boardPos, sessionUuid)) {
 			total += main.getCount();
 		}
@@ -1203,7 +1233,7 @@ public final class MaidPingPongCompat {
 	}
 
 	public static void reclaimInvalidMatchBallsForMaid(EntityMaid maid) {
-		if (maid != null && !maid.getWorld().isClient) {
+		if (maid != null && !maid.level().isClientSide()) {
 			reclaimMatchBallsOnMaid(maid, null, null, true, 0);
 		}
 	}
@@ -1218,18 +1248,18 @@ public final class MaidPingPongCompat {
 				return false;
 			}
 			if (removeOnlyInvalid) {
-				return !MatchBallHelper.isValidHeldMatchBall(maid.getWorld(), maid, stack);
+				return !MatchBallHelper.isValidHeldMatchBall(maid.level(), maid, stack);
 			}
 			if (filterBoardPos == null && filterSessionUuid == null) {
 				return true;
 			}
 			return MatchBallHelper.matchesSession(stack, filterBoardPos, filterSessionUuid)
-					|| !MatchBallHelper.isValidHeldMatchBall(maid.getWorld(), maid, stack);
+					|| !MatchBallHelper.isValidHeldMatchBall(maid.level(), maid, stack);
 		};
 		ItemStack preserved = ItemStack.EMPTY;
 		if (maxKeep > 0) {
-			ItemStack off = maid.getOffHandStack();
-			ItemStack main = maid.getMainHandStack();
+			ItemStack off = maid.getOffhandItem();
+			ItemStack main = maid.getMainHandItem();
 			int offCnt = shouldRemove.test(off) ? off.getCount() : 0;
 			int mainCnt = (main != off && shouldRemove.test(main)) ? main.getCount() : 0;
 			int invCnt = bridge != null ? bridge.countMatchingInInv(maid, shouldRemove) : 0;
@@ -1248,20 +1278,20 @@ public final class MaidPingPongCompat {
 		}
 
 		int removed = 0;
-		if (shouldRemove.test(maid.getOffHandStack())) {
-			removed += maid.getOffHandStack().getCount();
-			maid.setStackInHand(Hand.OFF_HAND, ItemStack.EMPTY);
+		if (shouldRemove.test(maid.getOffhandItem())) {
+			removed += maid.getOffhandItem().getCount();
+			maid.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
 		}
-		if (shouldRemove.test(maid.getMainHandStack())) {
-			removed += maid.getMainHandStack().getCount();
-			maid.setStackInHand(Hand.MAIN_HAND, ItemStack.EMPTY);
+		if (shouldRemove.test(maid.getMainHandItem())) {
+			removed += maid.getMainHandItem().getCount();
+			maid.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
 		}
 		if (bridge != null) {
 			removed += bridge.reclaimMatchingInInv(maid, shouldRemove, 0);
 		}
 		if (!preserved.isEmpty()) {
-			if (maid.getOffHandStack().isEmpty()) {
-				maid.setStackInHand(Hand.OFF_HAND, preserved);
+			if (maid.getOffhandItem().isEmpty()) {
+				maid.setItemInHand(InteractionHand.OFF_HAND, preserved);
 			} else {
 				ItemsUtil.giveItemToMaid(maid, preserved);
 			}

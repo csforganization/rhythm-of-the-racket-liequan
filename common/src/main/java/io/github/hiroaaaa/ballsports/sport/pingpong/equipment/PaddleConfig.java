@@ -3,15 +3,15 @@ package io.github.hiroaaaa.ballsports.sport.pingpong.equipment;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import io.github.hiroaaaa.ballsports.sport.pingpong.physics.PaddlePhysicsProfile;
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.codec.PacketCodecs;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.codec.ByteBufCodecs;
 
 import java.util.Objects;
 
 /**
  * Dual-sided custom paddle configuration: blade + red forehand rubber + black backhand rubber + activeSide (0/1).
- * Persisted via MC 1.21.1 DataComponentType.
+ * Persisted via a persistent item component.
  */
 public final class PaddleConfig {
 
@@ -38,11 +38,11 @@ public final class PaddleConfig {
 					side))
 	);
 
-	public static final PacketCodec<RegistryByteBuf, PaddleConfig> PACKET_CODEC = PacketCodec.tuple(
-			PacketCodecs.VAR_INT, cfg -> cfg.blade.id,
-			PacketCodecs.VAR_INT, cfg -> cfg.forehandRubber.id,
-			PacketCodecs.VAR_INT, cfg -> cfg.backhandRubber.id,
-			PacketCodecs.VAR_INT, cfg -> cfg.activeSide,
+	public static final StreamCodec<RegistryFriendlyByteBuf, PaddleConfig> PACKET_CODEC = StreamCodec.composite(
+			ByteBufCodecs.VAR_INT, cfg -> cfg.blade.id,
+			ByteBufCodecs.VAR_INT, cfg -> cfg.forehandRubber.id,
+			ByteBufCodecs.VAR_INT, cfg -> cfg.backhandRubber.id,
+			ByteBufCodecs.VAR_INT, cfg -> cfg.activeSide,
 			(bladeId, fhId, bhId, side) -> new PaddleConfig(
 					BladeType.byId(bladeId),
 					RubberType.byId(fhId),

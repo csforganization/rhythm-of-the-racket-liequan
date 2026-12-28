@@ -1,81 +1,12 @@
 plugins {
-	id 'architectury-plugin' version '3.4.164'
-	id 'dev.architectury.loom' version '1.10.455' apply false
+    id 'base'
 }
 
-architectury {
-	minecraft = rootProject.minecraft_version
+group = maven_group
+version = mod_version
+
+tasks.register('collectReleaseJars') {
+    dependsOn ':fabric:jar'
 }
-
-allprojects {
-	version = rootProject.mod_version
-	group = rootProject.maven_group
-}
-
-subprojects {
-	apply plugin: 'dev.architectury.loom'
-	apply plugin: 'architectury-plugin'
-	apply plugin: 'maven-publish'
-
-	base {
-		archivesName = "${rootProject.archives_base_name}-${project.name}"
-	}
-
-	repositories {
-		mavenCentral()
-		maven { url = 'https://maven.fabricmc.net/' }
-		maven { url = 'https://maven.architectury.dev/' }
-		maven { url = 'https://maven.neoforged.net/releases/' }
-		maven { url = 'https://maven.terraformersmc.com/releases/' }
-	}
-
-	dependencies {
-		minecraft "com.mojang:minecraft:${rootProject.minecraft_version}"
-		mappings loom.layered {
-			it.mappings("net.fabricmc:yarn:${rootProject.yarn_mappings}:v2")
-			it.mappings("dev.architectury:yarn-mappings-patch-neoforge:1.21+build.6")
-		}
-	}
-
-	tasks.withType(JavaCompile).configureEach {
-		it.options.release = 21
-		it.options.encoding = 'UTF-8'
-	}
-
-	java {
-		toolchain {
-			languageVersion = JavaLanguageVersion.of(21)
-		}
-		withSourcesJar()
-		sourceCompatibility = JavaVersion.VERSION_21
-		targetCompatibility = JavaVersion.VERSION_21
-	}
-}
-
-// Source snapshots under .ai share the owning checkout's release directory.
-def releaseRoot = rootDir.parentFile?.name == '.ai' ? rootDir.parentFile.parentFile : rootDir
-if (new File(releaseRoot, '.git').isFile()) {
-    def gitDir = providers.exec {
-        commandLine 'git', 'rev-parse', '--path-format=absolute', '--git-common-dir'
-    }.standardOutput.asText.get().trim()
-    releaseRoot = file(gitDir).parentFile
-}
-def releaseName = "${archives_base_name}-${mod_version}-mc${minecraft_version}-neoforge.jar"
-def releaseJar = new File(releaseRoot, "build/libs/${releaseName}")
-def remapped = project(':neoforge').layout.buildDirectory.file("libs/${releaseName}")
-
-// Track one output file, never a shared directory that another loader also writes to.
-def collectReleaseJars = tasks.register('collectReleaseJars') {
-    dependsOn ':neoforge:remapJar'
-    inputs.file(remapped)
-    outputs.file(releaseJar)
-    doLast {
-        copy {
-            from remapped
-            into releaseJar.parentFile
-        }
-    }
-}
-project(':neoforge').tasks.named('build') {
-    dependsOn collectReleaseJars
-}
+assemble.dependsOn collectReleaseJars
+check.dependsOn ':fabric:check'

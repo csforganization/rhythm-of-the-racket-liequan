@@ -1,23 +1,20 @@
 package io.github.hiroaaaa.ballsports.mahjong.client;
 
-import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity;
-import net.minecraft.client.render.Frustum;
-import net.minecraft.client.render.entity.EntityRenderer;
-import net.minecraft.client.render.entity.EntityRendererFactory;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.renderer.culling.Frustum;
+import net.minecraft.client.renderer.entity.EntityRenderer;
+import net.minecraft.client.renderer.entity.EntityRendererProvider;
+import net.minecraft.client.renderer.entity.state.EntityRenderState;
 
 /**
  * 麻将隐形座位实体的空渲染器（避免客户端缺少 EntityRenderer 报错）。
  */
-public class MahjongSeatRenderer extends EntityRenderer<MahjongSeatEntity> {
+public class MahjongSeatRenderer extends EntityRenderer<MahjongSeatEntity, EntityRenderState> {
 
-    private static final Identifier DUMMY = BallSportsMod.id("textures/mahjong/mahjong_tiles_atlas.png");
-
-    public MahjongSeatRenderer(EntityRendererFactory.Context ctx) {
+    public MahjongSeatRenderer(EntityRendererProvider.Context ctx) {
         super(ctx);
         this.shadowRadius = 0.0F;
-        this.shadowOpacity = 0.0F;
+        this.shadowStrength = 0.0F;
     }
 
     @Override
@@ -26,7 +23,7 @@ public class MahjongSeatRenderer extends EntityRenderer<MahjongSeatEntity> {
     }
 
     @Override
-    public Identifier getTexture(MahjongSeatEntity entity) {
-        return DUMMY;
+    public EntityRenderState createRenderState() {
+        return new EntityRenderState();
     }
 }

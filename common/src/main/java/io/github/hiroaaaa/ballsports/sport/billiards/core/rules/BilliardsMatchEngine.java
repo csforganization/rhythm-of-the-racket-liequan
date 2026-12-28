@@ -91,6 +91,16 @@ public final class BilliardsMatchEngine {
 		final int scoreBBefore;
 		final int maxPointsBefore;
 
+		public boolean wasOnEight() { return wasOnEightBefore; }
+		public BallId lowestBefore() { return nineLowestBefore; }
+
+		public List<BallState> copySnookerBalls() {
+			if (snookerBallsBefore == null) return Collections.emptyList();
+			List<BallState> result = new ArrayList<BallState>(snookerBallsBefore.size());
+			for (BallState ball : snookerBallsBefore) result.add(ball.copy());
+			return result;
+		}
+
 		PreShotSnapshot(boolean wasOnEightBefore,
 						BallId nineLowestBefore,
 						SnookerTargetPhase snookerPhaseBefore,
@@ -534,6 +544,19 @@ public final class BilliardsMatchEngine {
 				&& g != BallGroup.OPEN
 				&& this.eightBall.remainingGroupBalls(g) == 0;
 		return new PreShotSnapshot(onEight, null, SnookerTargetPhase.RED, 0, this.eightBall.currentShooter());
+	}
+
+	/** Turns, scores and targets are unchanged until settlement. Only the balls move during a shot. */
+	public PreShotSnapshot resumeShot(boolean onEight, BallId lowest, List<BallState> before) {
+		if (this.snooker == null) {
+			return new PreShotSnapshot(onEight, lowest, SnookerTargetPhase.RED, 0, currentTeam());
+		}
+		if (before == null || before.size() != BallId.TOTAL_COUNT) return null;
+		SnookerRuleEngine initial = new SnookerRuleEngine(dims, before, currentTeam(), phase(),
+				snookerTargetPhase(), snookerClearanceIndex(), teamAScore(), teamBScore());
+		return new PreShotSnapshot(false, null, snookerTargetPhase(), snookerClearanceIndex(), currentTeam(),
+				initial.balls(), phase(), turnTracker.teamASubIndex(), turnTracker.teamBSubIndex(), false,
+				teamAScore(), teamBScore(), initial.maxPointsRemaining(snookerTargetPhase(), snookerClearanceIndex()));
 	}
 
 	public ShotOutcome evaluateShotTrace(BilliardsPhysics.ShotTrace trace, PreShotSnapshot snap) {

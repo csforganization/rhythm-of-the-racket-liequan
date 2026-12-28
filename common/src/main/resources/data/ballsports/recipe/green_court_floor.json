@@ -6,12 +6,8 @@
 		"CCC"
 	],
 	"key": {
-		"C": {
-			"item": "minecraft:green_concrete"
-		},
-		"G": {
-			"item": "minecraft:glowstone_dust"
-		}
+		"C": "minecraft:green_concrete",
+		"G": "minecraft:glowstone_dust"
 	},
 	"result": {
 		"id": "ballsports:green_court_floor",

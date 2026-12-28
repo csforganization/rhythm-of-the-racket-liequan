@@ -18,9 +18,7 @@ public final class MaidMixinPlugin implements IMixinConfigPlugin {
 
 	@Override
 	public void onLoad(String mixinPackage) {
-		ClassLoader cl = MaidMixinPlugin.class.getClassLoader();
-		this.tlmPresent = cl != null
-				&& cl.getResource("com/github/tartaricacid/touhoulittlemaid/TouhouLittleMaid.class") != null;
+		this.tlmPresent = net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("touhoulittlemaid-liequan");
 	}
 
 	@Override
@@ -30,7 +28,8 @@ public final class MaidMixinPlugin implements IMixinConfigPlugin {
 
 	@Override
 	public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
-		return this.tlmPresent;
+		return tlmPresent && (!mixinClassName.contains(".Showcase")
+				|| net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("openysm_showcase_client"));
 	}
 
 	@Override

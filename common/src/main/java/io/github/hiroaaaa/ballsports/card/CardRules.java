@@ -1,7 +1,8 @@
 package io.github.hiroaaaa.ballsports.card;
 
 import io.github.hiroaaaa.ballsports.compat.maid.MaidPingPongDifficulty;
-import net.minecraft.nbt.NbtCompound;
+import io.github.hiroaaaa.ballsports.core.config.BallSportsServerConfig;
+import net.minecraft.nbt.CompoundTag;
 import static io.github.hiroaaaa.ballsports.card.CardRules.Rule.*;
 
 public final class CardRules {
@@ -98,6 +99,10 @@ public final class CardRules {
         values[Game.UNO.ordinal()][Rule.JUMP_IN.ordinal()] = 1;
         values[Game.UNO.ordinal()][Rule.DRAW_PLAY.ordinal()] = 1;
         values[Game.UNO.ordinal()][Rule.BLUFF_FOUR.ordinal()] = 1;
+        if (!BallSportsServerConfig.isGameEnabled(game.name())) {
+            game = firstEnabledGame();
+            seats = clampSeats(game, seats);
+        }
     }
 
     public Game game() { return game; }
@@ -117,6 +122,7 @@ public final class CardRules {
     public boolean canSwitch(boolean playing,boolean locked) { return !playing && !locked; }
 
     boolean selectGame(Game target) {
+        if (target == null || !BallSportsServerConfig.isGameEnabled(target.name())) return false;
         int clamped = clampSeats(target, seats);
         if (target == game && clamped == seats) return false;
         game = target;
@@ -135,7 +141,14 @@ public final class CardRules {
         else if (action==SOUNDS) sounds=!sounds;
         else if (action==VOICES) voices=!voices;
         else if (action == 0) {
-            game = Game.values()[(game.ordinal() + 1) % Game.values().length];
+            Game[] games = Game.values();
+            for (int offset = 1; offset <= games.length; offset++) {
+                Game candidate = games[(game.ordinal() + offset) % games.length];
+                if (BallSportsServerConfig.isGameEnabled(candidate.name())) {
+                    game = candidate;
+                    break;
+                }
+            }
             if (!game.accepts(seats)) seats = game.min;
         } else if (action == 1 || action == 2) {
             do {
@@ -152,7 +165,7 @@ public final class CardRules {
         else if (action == 7) multiplier = multiplier == 8 ? 1 : multiplier * 2;
     }
 
-    void write(NbtCompound tag) {
+    void write(CompoundTag tag) {
         tag.putString("maidPlaySpeed",speed.name());
         tag.putString("maidDifficulty",maidDifficulty.name());
         tag.putBoolean("spectatorView",spectators);
@@ -166,26 +179,34 @@ public final class CardRules {
         for (Game g : Game.values()) tag.putIntArray(g.name(), values[g.ordinal()].clone());
     }
 
-    void read(NbtCompound tag) {
-        try { speed=MaidPlaySpeed.valueOf(tag.getString("maidPlaySpeed")); }
+    void read(CompoundTag tag) {
+        try { speed=MaidPlaySpeed.valueOf(tag.getStringOr("maidPlaySpeed", "")); }
         catch (IllegalArgumentException invalid) { speed=MaidPlaySpeed.NORMAL; }
-        try { maidDifficulty=MaidPingPongDifficulty.valueOf(tag.getString("maidDifficulty")); }
+        try { maidDifficulty=MaidPingPongDifficulty.valueOf(tag.getStringOr("maidDifficulty", "")); }
         catch (IllegalArgumentException invalid) { maidDifficulty=MaidPingPongDifficulty.NORMAL; }
-        spectators=tag.getBoolean("spectatorView");
-        sounds=!tag.contains("cardSounds") || tag.getBoolean("cardSounds");
-        voices=!tag.contains("cardVoices") || tag.getBoolean("cardVoices");
-        try { game = Game.valueOf(tag.getString("game")); }
+        spectators=tag.getBooleanOr("spectatorView", false);
+        sounds=!tag.contains("cardSounds") || tag.getBooleanOr("cardSounds", false);
+        voices=!tag.contains("cardVoices") || tag.getBooleanOr("cardVoices", false);
+        try { game = Game.valueOf(tag.getStringOr("game", "")); }
         catch (IllegalArgumentException invalid) { game = Game.UNO; }
-        seats = tag.getInt("toSeatCount");
+        // The saved layout and seats belong to this game even if new rounds are disabled.
+        seats = tag.getIntOr("toSeatCount", 0);
         if (!game.accepts(seats)) seats = game.min;
-        wagering = tag.getBoolean("wagering");
-        multiplier = Integer.highestOneBit(Math.max(1, Math.min(8, tag.getInt("multiplier"))));
+        wagering = tag.getBooleanOr("wagering", false);
+        multiplier = Integer.highestOneBit(Math.max(1, Math.min(8, tag.getIntOr("multiplier", 0))));
         for (Game g : Game.values()) {
-            int[] data = tag.getIntArray(g.name());
+            int[] data = tag.getIntArray(g.name()).orElseGet(() -> new int[0]);
             for (Rule r : g.options) {
                 int i = r.ordinal();
                 values[g.ordinal()][i] = i < data.length ? Math.max(0, Math.min(r.max, data[i])) : values[g.ordinal()][i];
             }
         }
+    }
+
+    private static Game firstEnabledGame() {
+        for (Game candidate : Game.values()) {
+            if (BallSportsServerConfig.isGameEnabled(candidate.name())) return candidate;
+        }
+        return Game.UNO;
     }
 }

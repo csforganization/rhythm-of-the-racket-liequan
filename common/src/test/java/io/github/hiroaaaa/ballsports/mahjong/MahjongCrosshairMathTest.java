@@ -1,5 +1,6 @@
 package io.github.hiroaaaa.ballsports.mahjong;
 
+import io.github.hiroaaaa.ballsports.core.util.TableTopDownMath;
 import io.github.hiroaaaa.ballsports.mahjong.core.model.MeldType;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableLayout;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableLayout.MeldGroup;
@@ -14,6 +15,36 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 验证 4 个座位方位旋转逆变换、13+1 立牌与摸入牌槽位拾取、以及中央骰盘命中均严格准确。
  */
 class MahjongCrosshairMathTest {
+
+    @Test
+    void overheadHandCentersAndFacesStaySelectableUnderLowCeilings() {
+        float tilt = MahjongTableLayout.OVERHEAD_HAND_TILT_DEG;
+        double sin = Math.sin(Math.toRadians(tilt)), cos = Math.cos(Math.toRadians(tilt));
+        double backEdge = MahjongTableLayout.HAND_CENTER_Z
+                + (MahjongTableLayout.TILE_H * sin - MahjongTableLayout.TILE_D * cos) * .5;
+        assertTrue(backEdge > MahjongTableLayout.WALL_SLOT_OUTER_Z);
+        for (int seat = 0; seat < 4; seat++) {
+            for (double roof : new double[] {2, 3, Double.POSITIVE_INFINITY}) {
+                for (int orbit : new int[] {0, 45, -45, 90, 180}) {
+                    TableTopDownMath.Pose pose = TableTopDownMath.computeTopDownPose(0, MahjongTableLayout.FELT_TOP_Y, 0,
+                            180 - 90 * seat + orbit, TableTopDownMath.MAHJONG_DESIRED_HEIGHT, roof,
+                            TableTopDownMath.DEFAULT_CEILING_MARGIN, TableTopDownMath.MAHJONG_BASE_PITCH, .16, 0, 0, true);
+                    for (int i = 0; i <= 13; i++) {
+                        float x = i == 13 ? MahjongTableLayout.drawnTileCenterX(13, true)
+                                : MahjongTableLayout.closedTileCenterX(i, 13, true);
+                        for (double d : new double[] {0, MahjongTableLayout.TILE_D * .5}) {
+                            double[] target = seatLocalToWorld(0, 0, 0, seat, x,
+                                    MahjongTableLayout.HAND_CENTER_Y - d * sin, MahjongTableLayout.HAND_CENTER_Z + d * cos);
+                            MahjongTableLayout.RaycastHit hit = MahjongTableLayout.raycastTableTarget(0, 0, 0, seat,
+                                    pose.x, pose.y, pose.z, target[0] - pose.x, target[1] - pose.y, target[2] - pose.z,
+                                    13, true, 0, true, tilt);
+                            assertEquals(i, hit.getHandIndex(), "seat " + seat + ", roof " + roof + ", orbit " + orbit);
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     @Test
     void testClosedAndDrawnTilePickingAcrossAllFourSeats() {

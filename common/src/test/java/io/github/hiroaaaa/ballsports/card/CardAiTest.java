@@ -1,8 +1,8 @@
 package io.github.hiroaaaa.ballsports.card;
 
 import java.util.*;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.core.BlockPos;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -64,7 +64,7 @@ class CardAiTest {
     @Test void persistentSeatsAcrossReloadMorphAndRebind() {
         CardBindings state=new CardBindings();
         UUID owner=UUID.randomUUID();
-        BlockPos pos=new BlockPos(-10,76,500),other=pos.add(8,0,0);
+        BlockPos pos=new BlockPos(-10,76,500),other=pos.offset(8,0,0);
         UUID[] seats=new UUID[8],saved=new UUID[8];
         for (int i=0;i<8;i++) {
             saved[i]=UUID.randomUUID();
@@ -72,7 +72,7 @@ class CardAiTest {
             assertTrue(state.bind(pos,i,saved[i],owner));
         }
         assertFalse(state.bind(pos,1,saved[0],owner));
-        state=CardBindings.read(state.writeNbt(new NbtCompound(),null),null);
+        state=CardBindings.read(state.save());
         assertTrue(state.refresh(pos,seats,8));
         assertArrayEquals(saved,seats);
         assertTrue(state.refresh(pos,seats,6));
@@ -99,7 +99,7 @@ class CardAiTest {
         CardBindings state=new CardBindings();
         UUID maid=UUID.randomUUID();
         UUID[] mirror=new UUID[8];
-        state.bind(BlockPos.ORIGIN,0,maid,UUID.randomUUID());
+        state.bind(BlockPos.ZERO,0,maid,UUID.randomUUID());
         CardLayout.Approach brain=new CardLayout.Approach();
         for (int tick=0;tick<239;tick++) assertFalse(brain.needsRecovery(3));
         brain.reset();
@@ -111,7 +111,7 @@ class CardAiTest {
             while (!game.done()) {
                 brain.reset();
                 Arrays.fill(mirror,null);
-                state.refresh(BlockPos.ORIGIN,mirror,2);
+                state.refresh(BlockPos.ZERO,mirror,2);
                 assertEquals(maid,mirror[0]);
                 game.timeout();
             }
@@ -119,9 +119,9 @@ class CardAiTest {
             loss|=game.net[0]<0;
         }
         assertTrue(win && loss);
-        for (int tick=0;tick<100000;tick++) assertFalse(state.refresh(BlockPos.ORIGIN,mirror,2));
-        state.remove(BlockPos.ORIGIN,maid);
-        state.refresh(BlockPos.ORIGIN,mirror,2);
+        for (int tick=0;tick<100000;tick++) assertFalse(state.refresh(BlockPos.ZERO,mirror,2));
+        state.remove(BlockPos.ZERO,maid);
+        state.refresh(BlockPos.ZERO,mirror,2);
         assertNull(mirror[0]);
     }
 

@@ -22,8 +22,8 @@ import io.github.hiroaaaa.ballsports.mahjong.network.MahjongClientView;
 import io.github.hiroaaaa.ballsports.mahjong.network.S2CMahjongTableSyncPacket;
 import io.github.hiroaaaa.ballsports.mahjong.world.TableAnimState;
 import io.netty.buffer.Unpooled;
-import net.minecraft.network.PacketByteBuf;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.core.BlockPos;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
@@ -472,7 +472,7 @@ class MahjongScoreMultiplierAndMcrRonTest {
             new WageringItemEntry("minecraft:emerald", 100000)
         );
         MahjongClientView view = buildView(game, 0, debts);
-        PacketByteBuf buf = new PacketByteBuf(Unpooled.buffer());
+        FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
         new S2CMahjongTableSyncPacket(view, false).write(buf);
         MahjongClientView decoded = S2CMahjongTableSyncPacket.read(buf).getView();
 

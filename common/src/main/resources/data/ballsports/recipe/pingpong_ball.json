@@ -1,12 +1,8 @@
 {
 	"type": "minecraft:crafting_shapeless",
 	"ingredients": [
-		{
-			"item": "minecraft:slime_ball"
-		},
-		{
-			"item": "minecraft:white_dye"
-		}
+		"minecraft:slime_ball",
+		"minecraft:white_dye"
 	],
 	"result": {
 		"id": "ballsports:pingpong_ball",

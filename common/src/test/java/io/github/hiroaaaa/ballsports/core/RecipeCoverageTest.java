@@ -70,22 +70,6 @@ public class RecipeCoverageTest {
             "xiangqi_table_part"
     ));
 
-    /** Newly covered recipes that must each ship with a matching unlock advancement. */
-    private static final List<String> REQUIRED_UNLOCK_ADVANCEMENT_RECIPES = Arrays.asList(
-            "baseball",
-            "baseball_bat",
-            "baseball_glove",
-            "pitching_machine",
-            "home_run_board",
-            "baseball_cage",
-            "volleyball",
-            "volleyball_court",
-            "beach_volleyball_court",
-            "volleyball_hall",
-            "card_table",
-            "card_parlor"
-    );
-
     private static Path resolveModulePath(String relative) {
         Path p = Paths.get(relative);
         if (Files.exists(p)) {
@@ -132,13 +116,11 @@ public class RecipeCoverageTest {
     }
 
     private static String ingredientSignature(JsonElement ing, Set<String> items, Path itemTagDir, String context) {
-        assertTrue(ing.isJsonObject(), context + " ingredient must be JSON object");
-        JsonObject obj = ing.getAsJsonObject();
-        boolean hasItem = obj.has("item");
-        boolean hasTag = obj.has("tag");
-        assertTrue(hasItem ^ hasTag, context + " ingredient must specify exactly one of 'item' or 'tag'");
-        if (hasItem) {
-            String id = obj.get("item").getAsString();
+        assertTrue(ing.isJsonPrimitive() && ing.getAsJsonPrimitive().isString(),
+                context + " ingredient must be an item ID or a #tag");
+        String value = ing.getAsString();
+        if (!value.startsWith("#")) {
+            String id = value;
             assertTrue(NAMESPACED_ID_PATTERN.matcher(id).matches(), context + " invalid item ID: " + id);
             if (id.startsWith("ballsports:")) {
                 String path = id.substring("ballsports:".length());
@@ -146,7 +128,7 @@ public class RecipeCoverageTest {
             }
             return "item:" + id;
         }
-        String id = obj.get("tag").getAsString();
+        String id = value.substring(1);
         assertTrue(NAMESPACED_ID_PATTERN.matcher(id).matches(), context + " invalid tag ID: " + id);
         if (id.startsWith("ballsports:")) {
             String tagFile = id.substring("ballsports:".length()) + ".json";
@@ -333,11 +315,10 @@ public class RecipeCoverageTest {
 
         // Verify unlock advancements exist and reference valid recipes.
         assertTrue(Files.isDirectory(unlockAdvDir), "Missing recipe unlock advancement dir: " + unlockAdvDir);
-        List<String> requiredUnlocks = new ArrayList<String>(REQUIRED_UNLOCK_ADVANCEMENT_RECIPES);
-        if (items.contains("whac_a_mole_machine")) {
-            requiredUnlocks.addAll(Arrays.asList(
-                    "whac_a_mole_machine", "toy_hammer_red", "toy_hammer_gold", "whac_stall_builder"));
-        }
+        // The assembly recipe is dynamic and has no recipe-book display.
+        Set<String> requiredUnlocks = new HashSet<String>(recipeNames);
+        requiredUnlocks.remove("paddle_assembly");
+        assertTrue(requiredUnlocks.containsAll(Arrays.asList("pingpong_paddle_dyed", "badminton_racket_dyed")));
         for (String name : requiredUnlocks) {
             Path advFile = unlockAdvDir.resolve(name + ".json");
             assertTrue(Files.exists(advFile), "Missing recipe unlock advancement: " + advFile);
@@ -346,11 +327,18 @@ public class RecipeCoverageTest {
             JsonArray unlocked = adv.getAsJsonObject("rewards").getAsJsonArray("recipes");
             assertNotNull(unlocked, name + " missing rewards.recipes");
             assertEquals("ballsports:" + name, unlocked.get(0).getAsString(), name + " reward mismatch");
-            assertTrue(recipeNames.contains(name), name + " unlock references missing recipe");
+            JsonObject criteria = adv.getAsJsonObject("criteria");
+            assertEquals("ballsports:" + name, criteria.getAsJsonObject("has_the_recipe")
+                    .getAsJsonObject("conditions").get("recipe").getAsString(), name + " unlock trigger mismatch");
+            assertTrue(criteria.entrySet().stream().anyMatch(entry -> "minecraft:inventory_changed".equals(
+                    entry.getValue().getAsJsonObject().get("trigger").getAsString())),
+                    name + " must unlock on obtaining a material");
         }
         try (Stream<Path> advStream = Files.list(unlockAdvDir)) {
             for (Path advFile : advStream.toArray(Path[]::new)) {
                 if (!advFile.getFileName().toString().endsWith(".json")) continue;
+                assertTrue(requiredUnlocks.contains(advFile.getFileName().toString().replace(".json", "")),
+                        "Orphan recipe advancement: " + advFile);
                 JsonObject adv = readJson(advFile);
                 JsonObject criteria = adv.getAsJsonObject("criteria");
                 assertTrue(criteria != null && criteria.size() > 0, advFile + " missing criteria");
@@ -385,6 +373,22 @@ public class RecipeCoverageTest {
             assertTrue(count >= 1 && count <= 64, fileName + " result count out of range: " + count);
         }
         coveredOutputs.add(outId);
+    }
+
+    @Test
+    public void racketDyeingAndWashingUseTheSameTargets() throws IOException {
+        Path data = resolveModulePath("common/src/main/resources/data");
+        JsonArray washable = readJson(data.resolve("minecraft/tags/item/cauldron_can_remove_dye.json"))
+                .getAsJsonArray("values");
+        for (String item : Arrays.asList("pingpong_paddle", "badminton_racket")) {
+            String target = "ballsports:" + item;
+            JsonObject recipe = readJson(data.resolve("ballsports/recipe/" + item + "_dyed.json"));
+            assertEquals("minecraft:crafting_dye", recipe.get("type").getAsString());
+            assertEquals("#minecraft:dyes", recipe.get("dye").getAsString());
+            assertEquals(target, recipe.get("target").getAsString());
+            assertEquals(target, recipe.getAsJsonObject("result").get("id").getAsString());
+            assertTrue(washable.contains(new com.google.gson.JsonPrimitive(target)), target);
+        }
     }
 
     @Test

@@ -2,58 +2,58 @@ package io.github.hiroaaaa.ballsports.sport.volleyball.client;
 
 import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.sport.volleyball.VolleyballEntity;
-import net.minecraft.client.render.OverlayTexture;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.render.entity.EntityRenderer;
-import net.minecraft.client.render.entity.EntityRendererFactory;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.RotationAxis;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import io.github.hiroaaaa.ballsports.core.client.render.SportsGeometry;
+import io.github.hiroaaaa.ballsports.core.client.render.SportsEntityRenderer;
+import net.minecraft.client.renderer.entity.EntityRendererProvider;
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.resources.Identifier;
+import com.mojang.math.Axis;
 import io.github.hiroaaaa.ballsports.sport.volleyball.VolleyCourt;
 
-public class VolleyballRenderer extends EntityRenderer<VolleyballEntity> {
+public class VolleyballRenderer extends SportsEntityRenderer<VolleyballEntity> {
 
 	private static final Identifier TEXTURE = BallSportsMod.id("textures/entity/" + VolleyCourt.RULE.skin + ".png");
 	private static final float VISUAL_RADIUS = .13F;
 	private static final int LAT_RINGS = 24;
 	private static final int LON_SEGMENTS = 48;
 
-	public VolleyballRenderer(EntityRendererFactory.Context context) {
+	public VolleyballRenderer(EntityRendererProvider.Context context) {
 		super(context);
 		this.shadowRadius = 0.09F;
-		this.shadowOpacity = 0.30F;
+		this.shadowStrength = 0.30F;
 	}
 
 	@Override
-	public boolean shouldRender(VolleyballEntity entity, net.minecraft.client.render.Frustum frustum,
+	public boolean shouldRender(VolleyballEntity entity, net.minecraft.client.renderer.culling.Frustum frustum,
 								double x, double y, double z) {
 		return entity != null && entity.shouldRender(x, y, z);
 	}
 
 	@Override
-	public void render(VolleyballEntity entity, float yaw, float tickDelta, MatrixStack matrices,
-					   VertexConsumerProvider vertexConsumers, int light) {
-		matrices.push();
+	public void render(VolleyballEntity entity, float yaw, float tickDelta, PoseStack matrices,
+					   SportsGeometry vertexConsumers, int light) {
+		matrices.pushPose();
 
-		float age = entity.age + tickDelta;
+		float age = entity.tickCount + tickDelta;
 		if (entity.shot()==io.github.hiroaaaa.ballsports.sport.volleyball.core.VolleyballMatchLogic.Shot.SERVE)
-			matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(5*(float)Math.sin(age*.4)));
+			matrices.mulPose(Axis.ZP.rotationDegrees(5*(float)Math.sin(age*.4)));
 		if (io.github.hiroaaaa.ballsports.core.client.BallSportsClientSettings.volleyballGlow())
-			light = net.minecraft.client.render.LightmapTextureManager.MAX_LIGHT_COORDINATE;
-		net.minecraft.util.math.Vec3d velocity = entity.getVelocity();
-		matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float)Math.atan2(velocity.x,velocity.z)));
-		matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-entity.spin(tickDelta)));
+			light = net.minecraft.util.LightCoordsUtil.FULL_BRIGHT;
+		net.minecraft.world.phys.Vec3 velocity = entity.getDeltaMovement();
+		matrices.mulPose(Axis.YP.rotation((float)Math.atan2(velocity.x,velocity.z)));
+		matrices.mulPose(Axis.XP.rotationDegrees(-entity.spin(tickDelta)));
 		sphere(matrices,vertexConsumers,light,VISUAL_RADIUS);
-		matrices.pop();
-		super.render(entity,yaw,tickDelta,matrices,vertexConsumers,light);
+		matrices.popPose();
 	}
 
-	public static void sphere(MatrixStack matrices, VertexConsumerProvider vertexConsumers, int renderLight, float visualRadius) {
-		MatrixStack.Entry entry = matrices.peek();
-		VertexConsumer vc = vertexConsumers.getBuffer(RenderLayer.getEntityCutoutNoCull(TEXTURE));
+	public static void sphere(PoseStack matrices, SportsGeometry vertexConsumers, int renderLight, float visualRadius) {
+		vertexConsumers.mesh(matrices, RenderTypes.entityCutout(TEXTURE), (entry, vc) -> drawBall(entry, vc, renderLight, visualRadius));
+	}
 
+	private static void drawBall(PoseStack.Pose entry, VertexConsumer vc, int renderLight, float visualRadius) {
 		for (int lat = 0; lat < LAT_RINGS; lat++) {
 			double theta0 = Math.PI * lat / LAT_RINGS;
 			double theta1 = Math.PI * (lat + 1) / LAT_RINGS;
@@ -92,21 +92,15 @@ public class VolleyballRenderer extends EntityRenderer<VolleyballEntity> {
 				emitSphereVertex(vc, entry, visualRadius, nx01, ny01, nz01, u1, v0, renderLight);
 			}
 		}
-
 	}
 
-	private static void emitSphereVertex(VertexConsumer vc, MatrixStack.Entry entry, float radius,
+	private static void emitSphereVertex(VertexConsumer vc, PoseStack.Pose entry, float radius,
 										 float nx, float ny, float nz, float u, float v, int light) {
-		vc.vertex(entry, nx * radius, ny * radius, nz * radius)
-				.color(255, 255, 255, 255)
-				.texture(u, v)
-				.overlay(OverlayTexture.DEFAULT_UV)
-				.light(light)
-				.normal(entry, nx, ny, nz);
-	}
-
-	@Override
-	public Identifier getTexture(VolleyballEntity entity) {
-		return TEXTURE;
+		vc.addVertex(entry, nx * radius, ny * radius, nz * radius)
+				.setColor(255, 255, 255, 255)
+				.setUv(u, v)
+				.setOverlay(OverlayTexture.NO_OVERLAY)
+				.setLight(light)
+				.setNormal(entry, nx, ny, nz);
 	}
 }

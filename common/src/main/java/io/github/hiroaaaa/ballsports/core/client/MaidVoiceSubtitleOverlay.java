@@ -1,17 +1,16 @@
 package io.github.hiroaaaa.ballsports.core.client;
 
-import io.github.hiroaaaa.ballsports.card.client.AirClient;
+import io.github.hiroaaaa.ballsports.core.match.ParticipantNames;
 import io.github.hiroaaaa.ballsports.core.match.MaidVoiceSubtitleRouter;
 import io.github.hiroaaaa.ballsports.core.match.MaidVoiceSubtitleState;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity;
-import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiSeatEntity;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.font.TextRenderer;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.text.OrderedText;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.network.chat.Component;
+import net.minecraft.ChatFormatting;
 
 import java.util.List;
 
@@ -32,12 +31,12 @@ public final class MaidVoiceSubtitleOverlay {
 
     public static void register() {
         BallSportsServices.client().registerS2C(MaidVoiceSubtitleRouter.CHANNEL, buf -> {
-            final String speaker = buf.readString(128);
-            final String key = buf.readString(256);
-            final MinecraftClient mc = MinecraftClient.getInstance();
+            final String speaker = buf.readUtf(128);
+            final String key = buf.readUtf(256);
+            final Minecraft mc = Minecraft.getInstance();
             mc.execute(() -> {
-                if (mc.world != null) {
-                    STATE.push(++seq, speaker, key, mc.world.getTime());
+                if (mc.level != null) {
+                    STATE.push(++seq, speaker, key, mc.level.getGameTime());
                 }
             });
         });
@@ -47,41 +46,39 @@ public final class MaidVoiceSubtitleOverlay {
         STATE.clear();
     }
 
-    public static void render(DrawContext ctx, MinecraftClient mc, float tickDelta,
-                              boolean billiardsInStance, boolean holdingSportsControl,
-                              boolean volleyActive, int volleyPowerTop) {
-        if (ctx == null || mc == null || mc.world == null || mc.player == null || mc.options.hudHidden) {
+    public static void render(GuiGraphicsExtractor ctx, Minecraft mc, float tickDelta) {
+        if (ctx == null || mc == null || mc.level == null || mc.player == null || mc.gui.hud.isHidden()) {
             return;
         }
-        long now = mc.world.getTime();
+        long now = mc.level.getGameTime();
         float alpha = STATE.alpha(now, tickDelta);
         int a = Math.round(alpha * 255f);
         if (a < 8 || STATE.translationKey().isEmpty()) {
             return;
         }
-        TextRenderer tr = mc.textRenderer;
-        int sw = mc.getWindow().getScaledWidth();
-        int sh = mc.getWindow().getScaledHeight();
+        Font tr = mc.font;
+        int sw = mc.getWindow().getGuiScaledWidth();
+        int sh = mc.getWindow().getGuiScaledHeight();
 
-        Text speakerText = Text.literal(STATE.speaker()).formatted(Formatting.GOLD);
-        Text lineText = Text.translatable(STATE.translationKey()).formatted(Formatting.WHITE);
-        Text full = Text.translatable("voice.ballsports.subtitle_format", speakerText, lineText)
-                .formatted(Formatting.GOLD);
+        Component speakerText = ParticipantNames.component(STATE.speaker()).withStyle(ChatFormatting.GOLD);
+        Component lineText = Component.translatable(STATE.translationKey()).withStyle(ChatFormatting.WHITE);
+        Component full = Component.translatable("voice.ballsports.subtitle_format", speakerText, lineText)
+                .withStyle(ChatFormatting.GOLD);
 
         int maxW = Math.min(320, Math.max(120, sw - 48));
-        List<OrderedText> wrapped = tr.wrapLines(full, maxW - 18);
+        List<FormattedCharSequence> wrapped = tr.split(full, maxW - 18);
         if (wrapped.isEmpty()) {
             return;
         }
         int lineCount = Math.min(2, wrapped.size());
         int longest = 0;
         for (int i = 0; i < lineCount; i++) {
-            longest = Math.max(longest, tr.getWidth(wrapped.get(i)));
+            longest = Math.max(longest, tr.width(wrapped.get(i)));
         }
         int boxW = Math.min(maxW, Math.max(108, longest + 18));
         int boxH = 8 + lineCount * 11;
         int bx = (sw - boxW) / 2;
-        int by = resolveTopY(mc, sh, boxH, billiardsInStance, holdingSportsControl, volleyActive, volleyPowerTop);
+        int by = sh - boxH - (mc.player.getVehicle() instanceof MahjongSeatEntity ? 54 : 46);
 
         int bg = (Math.min(255, Math.round(a * 0.80f)) << 24) | SUB_BG;
         int border = (Math.min(255, Math.round(a * 0.90f)) << 24) | BORDER_GOLD;
@@ -92,37 +89,7 @@ public final class MaidVoiceSubtitleOverlay {
         ctx.fill(bx, by, bx + boxW, by + boxH, bg);
         ctx.fill(bx, by, bx + 2, by + boxH, accent);
         for (int i = 0; i < lineCount; i++) {
-            ctx.drawCenteredTextWithShadow(tr, wrapped.get(i), sw / 2 + 1, by + 4 + i * 11, textColor);
+            ctx.centeredText(tr, wrapped.get(i), sw / 2 + 1, by + 4 + i * 11, textColor);
         }
-    }
-
-    private static int resolveTopY(MinecraftClient mc, int sh, int boxH,
-                                   boolean billiardsInStance, boolean holdingSportsControl,
-                                   boolean volleyActive, int volleyPowerTop) {
-        if (AirClient.seated(mc) != null) {
-            return Math.max(54, sh - 46 - boxH);
-        }
-        if (volleyActive) {
-            return Math.max(42, volleyPowerTop - 12 - boxH);
-        }
-        if (mc.player.getVehicle() instanceof MahjongSeatEntity) {
-            return Math.max(54, sh - 54 - boxH);
-        }
-        if (mc.player.getVehicle() instanceof XiangqiSeatEntity) {
-            return Math.max(44, sh - 46 - boxH);
-        }
-        if (billiardsInStance) {
-            int baseBottom = Math.max(100, sh - 89);
-            return Math.max(44, baseBottom - 66 - boxH);
-        }
-        if (holdingSportsControl) {
-            boolean hasArmor = mc.player.getArmor() > 0;
-            int bottomAnchor = sh - (hasArmor ? 54 : 44);
-            if (BallSportsClientSettings.isShowStaminaHud() && BallSportsClientState.isMatchStaminaActive()) {
-                bottomAnchor -= 13;
-            }
-            return Math.max(42, bottomAnchor - 92 - boxH);
-        }
-        return Math.max(44, sh - 56 - boxH);
     }
 }

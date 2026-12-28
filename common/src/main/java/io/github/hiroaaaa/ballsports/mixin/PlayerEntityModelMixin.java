@@ -1,108 +1,30 @@
 package io.github.hiroaaaa.ballsports.mixin;
-import io.github.hiroaaaa.ballsports.sport.volleyball.client.VolleyClient;
 
-import io.github.hiroaaaa.ballsports.sport.baseball.client.BattingRenderer;
-import io.github.hiroaaaa.ballsports.core.client.BallSportsModelPose;
-import io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsClientAnimator;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.network.AbstractClientPlayerEntity;
-import net.minecraft.client.render.entity.model.PlayerEntityModel;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.util.Arm;
+import com.mojang.blaze3d.vertex.PoseStack;
+import io.github.hiroaaaa.ballsports.client.AvatarFrame;
+import io.github.hiroaaaa.ballsports.core.client.JointBend;
+import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.client.model.player.PlayerModel;
+import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * 把乒乓球动作写进**玩家模型骨骼**（自己与别人、第一/第三人称的玩家模型都走这里）。
- *
- * <h2>驱动方式</h2>
- * 直接在模型 {@code setAngles} 末尾叠加平滑姿态，每帧执行以下步骤：
- * <ol>
- *   <li>推进一次平滑状态（{@link BallSportsModelPose#updateAndStep}）；</li>
- *   <li>把旋转叠加到模型骨骼，并直接调 {@code IBendHelper.initBend/bend}
- *       做肘部 / 腰胯 / 膝盖的顶点弯曲（{@link BallSportsModelPose#applyToModel}）；</li>
- *   <li>把内层骨骼的变换复制到外层皮肤（袖子 / 外套 / 裤腿），保持第二层皮肤同步。</li>
- * </ol>
- *
- * <h2>为什么注入在 setAngles 的末尾</h2>
- * 原版每帧先用 {@code setAngles} 把走路摆动、手臂姿态算进 {@code ModelPart.pitch/yaw/roll}，
- * 我们在它算完之后**叠加**乒乓球动作 —— 于是「走路摆手」和「打球挥拍」能共存。
- * 用 RETURN 而不是 TAIL：这里做的是加法，TAIL 在方法提前 return 时可能命中两次，导致每帧累加。
- */
-@Mixin(value = PlayerEntityModel.class, priority = 1500)
-public class PlayerEntityModelMixin {
+/** Sleeves, jackets, hats and pant legs inherit the transform of their parent bone. */
+@Mixin(value = PlayerModel.class, priority = 1500)
+public abstract class PlayerEntityModelMixin {
+    @Inject(method = "setupAnim(Lnet/minecraft/client/renderer/entity/state/AvatarRenderState;)V", at = @At("RETURN"))
+    private void ballsports$applyPaddlePose(AvatarRenderState state, CallbackInfo ci) {
+        PlayerModel model = (PlayerModel) (Object) this;
+        AvatarFrame frame = ((AvatarFrame.Access) state).ballsports$getFrame();
+        if (frame != null) frame.apply(model);
+    }
 
-	@Unique
-	private boolean ballsports$billiardsPivotsDirty;
-
-	@Inject(method = "setAngles(Lnet/minecraft/entity/LivingEntity;FFFFF)V", at = @At("HEAD"))
-	private void ballsports$restorePlayerPivots(LivingEntity entity, float limbAngle, float limbDistance,
-												float animationProgress, float headYaw, float headPitch,
-												CallbackInfo ci) {
-		if (this.ballsports$billiardsPivotsDirty) {
-			BattingRenderer.reset((PlayerEntityModel<?>) (Object) this);
-			BilliardsClientAnimator.restoreStandingPivots((PlayerEntityModel<?>) (Object) this);
-			this.ballsports$billiardsPivotsDirty = false;
-		}
-	}
-
-	@Inject(method = "setAngles(Lnet/minecraft/entity/LivingEntity;FFFFF)V", at = @At("RETURN"))
-	private void ballsports$applyPaddlePose(LivingEntity entity, float limbAngle, float limbDistance,
-										  float animationProgress, float headYaw, float headPitch,
-										  CallbackInfo ci) {
-		if (!(entity instanceof AbstractClientPlayerEntity)) {
-			return;
-		}
-		AbstractClientPlayerEntity player = (AbstractClientPlayerEntity) entity;
-		// 计数：这是「Mixin 到底有没有跑」的唯一直接证据（日志里看不出来，/ballsports diag 里能看）
-		BallSportsModelPose.noteMixinHit();
-
-		BallSportsModelPose.PoseState st = BallSportsModelPose.stateFor(player.getUuid());
-		PlayerEntityModel<?> model = (PlayerEntityModel<?>) (Object) this;
-		float tickDelta = MinecraftClient.getInstance().getRenderTickCounter().getTickDelta(false);
-		if (VolleyClient.apply(player,model) || io.github.hiroaaaa.ballsports.card.client.RoundScreen.pose(player,model,tickDelta)
-				|| io.github.hiroaaaa.ballsports.xiangqi.client.XiangqiClientAnimator.posePlayer(player, model, tickDelta)
-				|| io.github.hiroaaaa.ballsports.whacamole.client.WhacAMoleClientAnimator.posePlayer(player, model, tickDelta)
-				|| BattingRenderer.apply(player, model, tickDelta) || BilliardsClientAnimator.tryApplyPlayerModelPose(player, model, tickDelta)) {
-			this.ballsports$billiardsPivotsDirty = true;
-			BallSportsModelPose.clearModelBendsIfNeeded(st,
-					model.rightArm, model.leftArm, model.body, model.rightLeg, model.leftLeg);
-			model.rightSleeve.copyTransform(model.rightArm);
-			model.leftSleeve.copyTransform(model.leftArm);
-			model.jacket.copyTransform(model.body);
-			model.rightPants.copyTransform(model.rightLeg);
-			model.leftPants.copyTransform(model.leftLeg);
-			model.hat.copyTransform(model.head);
-			return;
-		}
-		BallSportsModelPose.updateAndStep(st, player, tickDelta);
-		if (st.isRest()) {
-			if (BallSportsModelPose.clearModelBendsIfNeeded(st,
-					model.rightArm, model.leftArm, model.body, model.rightLeg, model.leftLeg)) {
-				model.rightSleeve.copyTransform(model.rightArm);
-				model.leftSleeve.copyTransform(model.leftArm);
-				model.jacket.copyTransform(model.body);
-				model.rightPants.copyTransform(model.rightLeg);
-				model.leftPants.copyTransform(model.leftLeg);
-			}
-			return;   // 完全回到原版姿态后就不再碰模型（空手走路保持原样，并让 Sodium 重新走快速通道）
-		}
-
-		boolean leftMain = player.getMainArm() == Arm.LEFT;
-		BallSportsModelPose.applyToModel(st,
-				model.rightArm, model.leftArm, model.body, model.head, model.hat,
-				model.rightLeg, model.leftLeg, leftMain);
-
-		// 【第二层皮肤】原版 setAngles 末尾只复制了一次外层，而我们在那之后又改了内层，
-		// 不补这一下袖子/外套/裤腿就会和内层肢体错位
-		// （bendy 已 hook copyTransform，弯曲状态也会一起拷过去）。
-		model.rightSleeve.copyTransform(model.rightArm);
-		model.leftSleeve.copyTransform(model.leftArm);
-		model.jacket.copyTransform(model.body);
-		model.rightPants.copyTransform(model.rightLeg);
-		model.leftPants.copyTransform(model.leftLeg);
-	}
+    @Inject(method = "translateToHand(Lnet/minecraft/client/renderer/entity/state/AvatarRenderState;Lnet/minecraft/world/entity/HumanoidArm;Lcom/mojang/blaze3d/vertex/PoseStack;)V",
+            at = @At("RETURN"))
+    private void ballsports$followElbow(AvatarRenderState state, HumanoidArm arm, PoseStack matrices, CallbackInfo ci) {
+        PlayerModel model = (PlayerModel) (Object) this;
+        JointBend.hand(arm == HumanoidArm.RIGHT ? model.rightArm : model.leftArm, arm, matrices);
+    }
 }

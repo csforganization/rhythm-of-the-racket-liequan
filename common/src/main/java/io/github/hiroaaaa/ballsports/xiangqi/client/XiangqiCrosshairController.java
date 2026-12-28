@@ -7,14 +7,14 @@ import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiBoardPicking;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiSelectionHelper;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiSeatEntity;
 import io.github.hiroaaaa.ballsports.xiangqi.world.XiangqiTableBlockEntity;
-import net.minecraft.block.entity.BlockEntity;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.option.KeyBinding;
-import net.minecraft.state.property.Properties;
-import net.minecraft.util.Hand;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * Free-look crosshair & overhead top-down right-click controller for seated Xiangqi play.
@@ -22,9 +22,9 @@ import net.minecraft.util.math.Vec3d;
 public final class XiangqiCrosshairController {
 
     /** M: open optional lobby/match action menu popup while seated at Xiangqi table. */
-    public static KeyBinding keyOpenMenu;
 
     private static BlockPos activeTablePos;
+    private static boolean returnToUndoMenu;
     private static final XiangqiSelectionHelper.ClickEdgeLatch RIGHT_CLICK_LATCH = new XiangqiSelectionHelper.ClickEdgeLatch();
 
     private XiangqiCrosshairController() {
@@ -32,27 +32,32 @@ public final class XiangqiCrosshairController {
 
     public static void reset() {
         activeTablePos = null;
+        returnToUndoMenu = false;
         RIGHT_CLICK_LATCH.reset();
         XiangqiClientState.clear();
     }
 
-    public static XiangqiTableBlockEntity seatedTable(MinecraftClient mc) {
-        if (mc == null || mc.world == null || mc.player == null
+    static void returnAfterChat(Minecraft mc) {
+        returnToUndoMenu = mc.gui.screen() instanceof ChatScreen;
+    }
+
+    public static XiangqiTableBlockEntity seatedTable(Minecraft mc) {
+        if (mc == null || mc.level == null || mc.player == null
                 || !(mc.player.getVehicle() instanceof XiangqiSeatEntity)) {
             return null;
         }
         BlockPos pos = ((XiangqiSeatEntity) mc.player.getVehicle()).getTablePos();
-        if (pos == null || !mc.world.isChunkLoaded(pos)) {
+        if (pos == null || !mc.level.hasChunkAt(pos)) {
             return null;
         }
-        BlockEntity be = LoadedBlocks.entity(mc.world, pos);
+        BlockEntity be = LoadedBlocks.entity(mc.level, pos);
         return (be instanceof XiangqiTableBlockEntity && !be.isRemoved())
                 ? (XiangqiTableBlockEntity) be
                 : null;
     }
 
-    public static void onClientTick(MinecraftClient mc) {
-        boolean useDown = mc != null && mc.options != null && mc.options.useKey.isPressed();
+    public static void onClientTick(Minecraft mc) {
+        boolean useDown = mc != null && mc.options != null && mc.options.keyUse.isDown();
         RIGHT_CLICK_LATCH.updateKeyState(useDown);
         XiangqiTableBlockEntity table = seatedTable(mc);
         if (table == null) {
@@ -61,49 +66,51 @@ public final class XiangqiCrosshairController {
             }
             return;
         }
-        activeTablePos = table.getPos();
+        if (returnToUndoMenu && (!(mc.gui.screen() instanceof ChatScreen)
+                || !table.getBlockPos().equals(activeTablePos) || table.undoOfferMask() == 0)) {
+            returnToUndoMenu = false;
+            if (mc.gui.screen() == null && table.getBlockPos().equals(activeTablePos)
+                    && table.undoOfferMask() != 0 && table.playing()) {
+                mc.gui.setScreen(new XiangqiRoundScreen(table));
+            }
+        }
+        activeTablePos = table.getBlockPos();
         refreshHover(mc, table, 1.0F);
-        if (mc.currentScreen == null && keyOpenMenu != null) {
-            while (keyOpenMenu.wasPressed()) {
-                mc.setScreen(new XiangqiRoundScreen(table));
+        if (mc.gui.screen() == null && TableTopDownCamera.keyOpenMenu != null) {
+            while (TableTopDownCamera.keyOpenMenu.consumeClick()) {
+                mc.gui.setScreen(new XiangqiRoundScreen(table));
             }
         }
     }
 
-    public static void refreshHover(MinecraftClient mc, XiangqiTableBlockEntity table, float tickDelta) {
+    public static void refreshHover(Minecraft mc, XiangqiTableBlockEntity table, float tickDelta) {
         if (mc == null || mc.player == null || table == null) {
             return;
         }
-        if (mc.currentScreen != null || !table.playing() || !table.board().isOngoing()) {
-            XiangqiClientState.setHover(table.getPos(), -1, -1);
+        if (mc.gui.screen() instanceof XiangqiRoundScreen && table.playing()) return;
+        if (mc.gui.screen() != null || !table.playing() || !table.board().isOngoing()) {
+            XiangqiClientState.setHover(table.getBlockPos(), -1, -1);
             return;
         }
-        Vec3d origin;
-        Vec3d dir;
-        if (TableTopDownCamera.isTopDownOrBlending()) {
-            origin = TableTopDownCamera.getActiveAimOrigin(mc, tickDelta);
-            dir = TableTopDownCamera.getActiveAimDirection(mc, tickDelta);
-        } else {
-            origin = mc.player.getCameraPosVec(tickDelta);
-            dir = mc.player.getRotationVec(tickDelta);
-        }
-        Direction facing = table.getCachedState().contains(Properties.HORIZONTAL_FACING)
-                ? table.getCachedState().get(Properties.HORIZONTAL_FACING)
+        aim(mc, table, TableTopDownCamera.getActiveAimDirection(mc, tickDelta), tickDelta);
+    }
+
+    static boolean aim(Minecraft mc, XiangqiTableBlockEntity table, Vec3 dir, float tickDelta) {
+        Vec3 origin = TableTopDownCamera.getActiveAimOrigin(mc, tickDelta);
+        Direction facing = table.getBlockState().hasProperty(BlockStateProperties.HORIZONTAL_FACING)
+                ? table.getBlockState().getValue(BlockStateProperties.HORIZONTAL_FACING)
                 : Direction.SOUTH;
-        BlockPos p = table.getPos();
-        int[] cell = XiangqiBoardPicking.pickCellFromRay(
+        BlockPos p = table.getBlockPos();
+        int[] cell = XiangqiBoardPicking.pickCellFromRay(table.board(),
                 origin.x, origin.y, origin.z,
                 dir.x, dir.y, dir.z,
                 p.getX(), p.getY(), p.getZ(), facing);
-        if (cell != null) {
-            XiangqiClientState.setHover(p, cell[0], cell[1]);
-        } else {
-            XiangqiClientState.setHover(p, -1, -1);
-        }
+        XiangqiClientState.setHover(p, cell == null ? -1 : cell[0], cell == null ? -1 : cell[1]);
+        return cell != null;
     }
 
-    public static boolean tryConsumeRightClick(MinecraftClient mc) {
-        if (mc == null || mc.player == null || mc.currentScreen != null) {
+    public static boolean tryConsumeRightClick(Minecraft mc) {
+        if (mc == null || mc.player == null || mc.gui.screen() != null) {
             return false;
         }
         XiangqiTableBlockEntity table = seatedTable(mc);
@@ -113,17 +120,23 @@ public final class XiangqiCrosshairController {
         if (!RIGHT_CLICK_LATCH.tryConsumePress()) {
             return true;
         }
-        if (mc.player.isSneaking() && mc.player.getMainHandStack().isEmpty()) {
-            mc.setScreen(new XiangqiSettingsScreen(table));
+        if (mc.player.isShiftKeyDown() && mc.player.getMainHandItem().isEmpty()) {
+            mc.gui.setScreen(new XiangqiSettingsScreen(table));
             return true;
         }
         if (!table.playing()) {
-            mc.setScreen(new XiangqiRoundScreen(table));
+            mc.gui.setScreen(new XiangqiRoundScreen(table));
             return true;
         }
         refreshHover(mc, table, 1.0F);
-        int seat = table.seatOf(mc.player.getUuid());
-        BlockPos p = table.getPos();
+        playHovered(mc, table);
+        return true;
+    }
+
+    static void playHovered(Minecraft mc, XiangqiTableBlockEntity table) {
+        if (mc.player == null || seatedTable(mc) != table || !table.playing()) return;
+        int seat = table.seatOf(mc.player.getUUID());
+        BlockPos p = table.getBlockPos();
         int hovCol = XiangqiClientState.hoveredCol(p);
         int hovRow = XiangqiClientState.hoveredRow(p);
         int selCol = table.selectedSeat() == seat ? table.selectedCol() : -1;
@@ -133,19 +146,18 @@ public final class XiangqiCrosshairController {
                 table.board(), seat, selCol, selRow, hovCol, hovRow);
         if (d.kind == XiangqiSelectionHelper.ClickKind.SELECT) {
             sendAction(table, XiangqiTableBlockEntity.ACT_SELECT, d.fromCol, d.fromRow, 0, 0);
-            mc.player.swingHand(Hand.MAIN_HAND);
+            mc.player.swing(InteractionHand.MAIN_HAND);
         } else if (d.kind == XiangqiSelectionHelper.ClickKind.DESELECT) {
             sendAction(table, XiangqiTableBlockEntity.ACT_SELECT, -1, -1, 0, 0);
         } else if (d.kind == XiangqiSelectionHelper.ClickKind.MOVE) {
             sendAction(table, XiangqiTableBlockEntity.ACT_MOVE, d.fromCol, d.fromRow, d.toCol, d.toRow);
-            mc.player.swingHand(Hand.MAIN_HAND);
+            mc.player.swing(InteractionHand.MAIN_HAND);
         }
-        return true;
     }
 
     private static void sendAction(XiangqiTableBlockEntity table, int action, int a, int b, int c, int d) {
         int rev = table.revision();
-        BlockPos pos = table.getPos();
+        BlockPos pos = table.getBlockPos();
         BallSportsServices.PLATFORM.sendToServer(XiangqiTableBlockEntity.ACTION, buf -> {
             buf.writeBlockPos(pos);
             buf.writeInt(rev);

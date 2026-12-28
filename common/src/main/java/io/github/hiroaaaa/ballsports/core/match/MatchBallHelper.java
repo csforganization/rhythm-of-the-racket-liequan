@@ -1,24 +1,25 @@
 package io.github.hiroaaaa.ballsports.core.match;
 
+import net.minecraft.core.UUIDUtil;
 import io.github.hiroaaaa.ballsports.core.registry.ModItems;
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.component.type.NbtComponent;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.ItemEntity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.entity.player.PlayerInventory;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.nbt.NbtElement;
-import net.minecraft.nbt.NbtHelper;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.World;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.world.item.component.CustomData;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.nbt.NbtUtils;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.network.chat.Component;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.Level;
 
 import java.util.List;
 import java.util.UUID;
@@ -39,59 +40,59 @@ public final class MatchBallHelper {
 	}
 
 	public static boolean isBallItem(ItemStack stack) {
-		return !stack.isEmpty() && (stack.isOf(ModItems.VOLLEYBALL) || stack.isOf(ModItems.SHUTTLECOCK) || stack.isOf(ModItems.PINGPONG_BALL));
+		return !stack.isEmpty() && (stack.is(ModItems.VOLLEYBALL) || stack.is(ModItems.SHUTTLECOCK) || stack.is(ModItems.PINGPONG_BALL));
 	}
 
 	public static boolean isMatchBall(ItemStack stack) {
 		if (!isBallItem(stack)) {
 			return false;
 		}
-		NbtComponent comp = stack.get(DataComponentTypes.CUSTOM_DATA);
+		CustomData comp = stack.get(DataComponents.CUSTOM_DATA);
 		if (comp == null || comp.isEmpty()) {
 			return false;
 		}
-		return comp.copyNbt().getBoolean(TAG_MATCH_BALL);
+		return comp.copyTag().getBooleanOr(TAG_MATCH_BALL, false);
 	}
 
 	public static BlockPos getBoardPos(ItemStack stack) {
 		if (!isMatchBall(stack)) {
 			return null;
 		}
-		NbtComponent comp = stack.get(DataComponentTypes.CUSTOM_DATA);
+		CustomData comp = stack.get(DataComponents.CUSTOM_DATA);
 		if (comp == null || comp.isEmpty()) {
 			return null;
 		}
-		NbtCompound nbt = comp.copyNbt();
-		if (nbt.contains(TAG_MATCH_POS, NbtElement.LONG_TYPE)) {
-			return BlockPos.fromLong(nbt.getLong(TAG_MATCH_POS));
+		CompoundTag nbt = comp.copyTag();
+		if (nbt.getLong(TAG_MATCH_POS).isPresent()) {
+			return BlockPos.of(nbt.getLongOr(TAG_MATCH_POS, 0L));
 		}
-		return NbtHelper.toBlockPos(nbt, TAG_MATCH_POS).orElse(null);
+		return nbt.read(TAG_MATCH_POS, BlockPos.CODEC).orElse(null);
 	}
 
 	public static UUID getSessionUuid(ItemStack stack) {
 		if (!isMatchBall(stack)) {
 			return null;
 		}
-		NbtComponent comp = stack.get(DataComponentTypes.CUSTOM_DATA);
+		CustomData comp = stack.get(DataComponents.CUSTOM_DATA);
 		if (comp == null || comp.isEmpty()) {
 			return null;
 		}
-		NbtCompound nbt = comp.copyNbt();
-		if (!nbt.containsUuid(TAG_MATCH_SESSION)) {
+		CompoundTag nbt = comp.copyTag();
+		if (!nbt.read(TAG_MATCH_SESSION, UUIDUtil.CODEC).isPresent()) {
 			return null;
 		}
-		return nbt.getUuid(TAG_MATCH_SESSION);
+		return nbt.read(TAG_MATCH_SESSION, UUIDUtil.CODEC).orElse(null);
 	}
 
 	public static ItemStack createMatchBall(Item item, int count, BlockPos boardPos, UUID sessionUuid) {
 		ItemStack stack = new ItemStack(item, Math.max(1, count));
-		NbtComponent.set(DataComponentTypes.CUSTOM_DATA, stack, nbt -> {
+		CustomData.update(DataComponents.CUSTOM_DATA, stack, nbt -> {
 			nbt.putBoolean(TAG_MATCH_BALL, true);
 			if (boardPos != null) {
 				nbt.putLong(TAG_MATCH_POS, boardPos.asLong());
 			}
 			if (sessionUuid != null) {
-				nbt.putUuid(TAG_MATCH_SESSION, sessionUuid);
+				nbt.store(TAG_MATCH_SESSION, UUIDUtil.CODEC, sessionUuid);
 			}
 		});
 		return stack;
@@ -116,17 +117,17 @@ public final class MatchBallHelper {
 		return true;
 	}
 
-	public static void appendMatchBallTooltip(ItemStack stack, List<Text> tooltip) {
+	public static void appendMatchBallTooltip(ItemStack stack, java.util.function.Consumer<Component> tooltip) {
 		if (tooltip != null && isMatchBall(stack)) {
-			tooltip.add(Text.translatable("tooltip.ballsports.match_ball").formatted(Formatting.GOLD));
+			tooltip.accept(Component.translatable("tooltip.ballsports.match_ball").withStyle(ChatFormatting.GOLD));
 		}
 	}
 
 	/**
 	 * 校验物品栏/指针上的比赛专用球是否仍归属于一场已加载且处于进行中/间歇状态的同场次有效比赛。
 	 */
-	public static boolean isValidHeldMatchBall(World world, Entity holder, ItemStack stack) {
-		if (!(world instanceof ServerWorld) || !isMatchBall(stack) || !(holder instanceof LivingEntity)) {
+	public static boolean isValidHeldMatchBall(Level world, Entity holder, ItemStack stack) {
+		if (!(world instanceof ServerLevel) || !isMatchBall(stack) || !(holder instanceof LivingEntity)) {
 			return false;
 		}
 		LivingEntity living = (LivingEntity) holder;
@@ -139,21 +140,21 @@ public final class MatchBallHelper {
 			return false;
 		}
 		ScoreboardBlockEntity board = ScoreboardMatchRegistry.getLoadedActiveBoard(world, boardPos, sessionUuid);
-		if (board == null || !board.isParticipant(living.getUuid())) {
+		if (board == null || !board.isParticipant(living.getUUID())) {
 			return false;
 		}
-		if (board.isVolley()) return stack.isOf(ModItems.VOLLEYBALL) && living.getUuid().equals(board.getCurrentServerUuid());
+		if (board.isVolley()) return stack.is(ModItems.VOLLEYBALL) && living.getUUID().equals(board.getCurrentServerUuid());
 		if (board.isBadmintonMode()) {
-			return stack.isOf(ModItems.SHUTTLECOCK);
+			return stack.is(ModItems.SHUTTLECOCK);
 		}
-		return stack.isOf(ModItems.PINGPONG_BALL);
+		return stack.is(ModItems.PINGPONG_BALL);
 	}
 
 	/**
 	 * 校验并即时销毁持有者手中失效的比赛专用球（绝对忽略普通球）。
 	 */
-	public static void tickValidateHeldStack(ItemStack stack, World world, Entity entity) {
-		if (world == null || world.isClient || !isMatchBall(stack)) {
+	public static void tickValidateHeldStack(ItemStack stack, Level world, Entity entity) {
+		if (world == null || world.isClientSide() || !isMatchBall(stack)) {
 			return;
 		}
 		if (!isValidHeldMatchBall(world, entity, stack)) {
@@ -161,26 +162,26 @@ public final class MatchBallHelper {
 		}
 	}
 
-	public static int countPlayerMatchBalls(PlayerEntity player, BlockPos boardPos, UUID sessionUuid) {
+	public static int countPlayerMatchBalls(Player player, BlockPos boardPos, UUID sessionUuid) {
 		if (player == null) {
 			return 0;
 		}
 		int total = 0;
-		PlayerInventory inv = player.getInventory();
-		for (int i = 0; i < inv.size(); i++) {
-			ItemStack s = inv.getStack(i);
+		Inventory inv = player.getInventory();
+		for (int i = 0; i < inv.getContainerSize(); i++) {
+			ItemStack s = inv.getItem(i);
 			if (matchesSession(s, boardPos, sessionUuid)) {
 				total += s.getCount();
 			}
 		}
-		if (player.currentScreenHandler != null) {
-			ItemStack cursor = player.currentScreenHandler.getCursorStack();
+		if (player.containerMenu != null) {
+			ItemStack cursor = player.containerMenu.getCarried();
 			if (matchesSession(cursor, boardPos, sessionUuid)) {
 				total += cursor.getCount();
 			}
 		}
-		if (player.playerScreenHandler != null && player.playerScreenHandler != player.currentScreenHandler) {
-			ItemStack cursor = player.playerScreenHandler.getCursorStack();
+		if (player.inventoryMenu != null && player.inventoryMenu != player.containerMenu) {
+			ItemStack cursor = player.inventoryMenu.getCarried();
 			if (matchesSession(cursor, boardPos, sessionUuid)) {
 				total += cursor.getCount();
 			}
@@ -194,7 +195,7 @@ public final class MatchBallHelper {
 	 * @param maxKeep 允许保留的最大同场有效球数（非本场回收传 0；维持单球发球上限传 1）
 	 * @return 清除掉的总颗数
 	 */
-	public static int reclaimPlayerMatchBalls(ServerPlayerEntity player,
+	public static int reclaimPlayerMatchBalls(ServerPlayer player,
 											  BlockPos filterBoardPos, UUID filterSessionUuid,
 											  boolean removeOnlyInvalid, int maxKeep) {
 		if (player == null) {
@@ -204,10 +205,10 @@ public final class MatchBallHelper {
 		int kept = 0;
 		boolean changed = false;
 
-		PlayerInventory inv = player.getInventory();
-		for (int i = 0; i < inv.size(); i++) {
-			ItemStack s = inv.getStack(i);
-			if (!shouldCleanStack(player.getWorld(), player, s, filterBoardPos, filterSessionUuid, removeOnlyInvalid)) {
+		Inventory inv = player.getInventory();
+		for (int i = 0; i < inv.getContainerSize(); i++) {
+			ItemStack s = inv.getItem(i);
+			if (!shouldCleanStack(player.level(), player, s, filterBoardPos, filterSessionUuid, removeOnlyInvalid)) {
 				continue;
 			}
 			if (maxKeep > 0 && kept < maxKeep) {
@@ -220,14 +221,14 @@ public final class MatchBallHelper {
 				kept += allow;
 			} else {
 				removed += s.getCount();
-				inv.setStack(i, ItemStack.EMPTY);
+				inv.setItem(i, ItemStack.EMPTY);
 				changed = true;
 			}
 		}
 
-		if (player.currentScreenHandler != null) {
-			ItemStack cursor = player.currentScreenHandler.getCursorStack();
-			if (shouldCleanStack(player.getWorld(), player, cursor, filterBoardPos, filterSessionUuid, removeOnlyInvalid)) {
+		if (player.containerMenu != null) {
+			ItemStack cursor = player.containerMenu.getCarried();
+			if (shouldCleanStack(player.level(), player, cursor, filterBoardPos, filterSessionUuid, removeOnlyInvalid)) {
 				if (maxKeep > 0 && kept < maxKeep) {
 					int allow = Math.min(maxKeep - kept, cursor.getCount());
 					if (cursor.getCount() > allow) {
@@ -238,33 +239,33 @@ public final class MatchBallHelper {
 					kept += allow;
 				} else {
 					removed += cursor.getCount();
-					player.currentScreenHandler.setCursorStack(ItemStack.EMPTY);
+					player.containerMenu.setCarried(ItemStack.EMPTY);
 					changed = true;
 				}
 			}
 		}
 
-		if (player.playerScreenHandler != null && player.playerScreenHandler != player.currentScreenHandler) {
-			ItemStack cursor = player.playerScreenHandler.getCursorStack();
-			if (shouldCleanStack(player.getWorld(), player, cursor, filterBoardPos, filterSessionUuid, removeOnlyInvalid)) {
+		if (player.inventoryMenu != null && player.inventoryMenu != player.containerMenu) {
+			ItemStack cursor = player.inventoryMenu.getCarried();
+			if (shouldCleanStack(player.level(), player, cursor, filterBoardPos, filterSessionUuid, removeOnlyInvalid)) {
 				removed += cursor.getCount();
-				player.playerScreenHandler.setCursorStack(ItemStack.EMPTY);
+				player.inventoryMenu.setCarried(ItemStack.EMPTY);
 				changed = true;
 			}
 		}
 
 		if (changed) {
-			inv.markDirty();
-			player.playerScreenHandler.sendContentUpdates();
-			if (player.currentScreenHandler != null) {
-				player.currentScreenHandler.sendContentUpdates();
-				player.currentScreenHandler.syncState();
+			inv.setChanged();
+			player.inventoryMenu.broadcastChanges();
+			if (player.containerMenu != null) {
+				player.containerMenu.broadcastChanges();
+				player.containerMenu.sendAllDataToRemote();
 			}
 		}
 		return removed;
 	}
 
-	private static boolean shouldCleanStack(World world, Entity holder, ItemStack stack,
+	private static boolean shouldCleanStack(Level world, Entity holder, ItemStack stack,
 											BlockPos filterBoardPos, UUID filterSessionUuid,
 											boolean removeOnlyInvalid) {
 		if (!isMatchBall(stack)) {
@@ -280,25 +281,25 @@ public final class MatchBallHelper {
 				|| !isValidHeldMatchBall(world, holder, stack);
 	}
 
-	public static boolean givePlayerMatchBall(ServerPlayerEntity player, ItemStack matchBall) {
+	public static boolean givePlayerMatchBall(ServerPlayer player, ItemStack matchBall) {
 		if (player == null || matchBall.isEmpty()) {
 			return false;
 		}
-		boolean volley = matchBall.isOf(ModItems.VOLLEYBALL);
-		if (volley ? player.getMainHandStack().isEmpty() : player.getOffHandStack().isEmpty()) {
-			player.setStackInHand(volley ? net.minecraft.util.Hand.MAIN_HAND : net.minecraft.util.Hand.OFF_HAND, matchBall);
-			player.getInventory().markDirty();
-			if (player.currentScreenHandler != null) {
-				player.currentScreenHandler.sendContentUpdates();
+		boolean volley = matchBall.is(ModItems.VOLLEYBALL);
+		if (volley ? player.getMainHandItem().isEmpty() : player.getOffhandItem().isEmpty()) {
+			player.setItemInHand(volley ? net.minecraft.world.InteractionHand.MAIN_HAND : net.minecraft.world.InteractionHand.OFF_HAND, matchBall);
+			player.getInventory().setChanged();
+			if (player.containerMenu != null) {
+				player.containerMenu.broadcastChanges();
 			}
 			return true;
 		}
-		if (volley && player.getInventory().getEmptySlot()<0) return false;
-		boolean inserted = volley ? player.getInventory().insertStack(matchBall) : player.giveItemStack(matchBall);
+		if (volley && player.getInventory().getFreeSlot()<0) return false;
+		boolean inserted = volley ? player.getInventory().add(matchBall) : player.addItem(matchBall);
 		if (inserted) {
-			player.getInventory().markDirty();
-			if (player.currentScreenHandler != null) {
-				player.currentScreenHandler.sendContentUpdates();
+			player.getInventory().setChanged();
+			if (player.containerMenu != null) {
+				player.containerMenu.broadcastChanges();
 			}
 		}
 		return inserted;
@@ -309,9 +310,9 @@ public final class MatchBallHelper {
 		if (itemEntity == null) {
 			return false;
 		}
-		ItemStack stack = itemEntity.getStack();
+		ItemStack stack = itemEntity.getItem();
 		if (isMatchBall(stack)) {
-			itemEntity.setStack(ItemStack.EMPTY);
+			itemEntity.setItem(ItemStack.EMPTY);
 			itemEntity.discard();
 			return true;
 		}

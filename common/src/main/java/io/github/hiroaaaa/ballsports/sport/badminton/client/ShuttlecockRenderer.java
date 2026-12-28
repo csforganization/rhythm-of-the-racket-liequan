@@ -2,55 +2,55 @@ package io.github.hiroaaaa.ballsports.sport.badminton.client;
 
 import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.sport.badminton.entity.ShuttlecockEntity;
-import net.minecraft.client.render.LightmapTextureManager;
-import net.minecraft.client.render.OverlayTexture;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.render.entity.EntityRenderer;
-import net.minecraft.client.render.entity.EntityRendererFactory;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.RotationAxis;
+import net.minecraft.util.LightCoordsUtil;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import io.github.hiroaaaa.ballsports.core.client.render.SportsGeometry;
+import io.github.hiroaaaa.ballsports.core.client.render.SportsEntityRenderer;
+import net.minecraft.client.renderer.entity.EntityRendererProvider;
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.Mth;
+import com.mojang.math.Axis;
 
 /**
  * 羽毛球 3D 实体渲染器：
  * - 前段软木球头半球（始终面向飞行速度方向）；
  * - 后段 12 片羽毛张开的镂空锥形裙摆，清晰呈现羽毛球飞行翻转姿态。
  */
-public class ShuttlecockRenderer extends EntityRenderer<ShuttlecockEntity> {
+public class ShuttlecockRenderer extends SportsEntityRenderer<ShuttlecockEntity> {
 
 	private static final Identifier TEXTURE = BallSportsMod.id("textures/entity/shuttlecock.png");
 	private static final int FEATHER_SEGMENTS = 12;
 	private static final java.util.Map<ShuttlecockEntity, float[]> LAST_VALID_ANGLES =
 			java.util.Collections.synchronizedMap(new java.util.WeakHashMap<ShuttlecockEntity, float[]>());
 
-	public ShuttlecockRenderer(EntityRendererFactory.Context context) {
+	public ShuttlecockRenderer(EntityRendererProvider.Context context) {
 		super(context);
 		this.shadowRadius = 0.11F;
-		this.shadowOpacity = 0.25F;
+		this.shadowStrength = 0.25F;
 	}
 
 	@Override
-	public boolean shouldRender(ShuttlecockEntity entity, net.minecraft.client.render.Frustum frustum,
+	public boolean shouldRender(ShuttlecockEntity entity, net.minecraft.client.renderer.culling.Frustum frustum,
 								double x, double y, double z) {
 		return entity != null && entity.shouldRender(x, y, z);
 	}
 
 	@Override
-	public void render(ShuttlecockEntity entity, float yaw, float tickDelta, MatrixStack matrices,
-					   VertexConsumerProvider vertexConsumers, int light) {
-		matrices.push();
+	public void render(ShuttlecockEntity entity, float yaw, float tickDelta, PoseStack matrices,
+					   SportsGeometry vertexConsumers, int light) {
+		matrices.pushPose();
 		matrices.translate(0.0, 0.12, 0.0);
 
-		float rawPrevYaw = Float.isFinite(entity.prevYaw) ? entity.prevYaw : entity.getYaw();
-		float rawCurYaw = Float.isFinite(entity.getYaw()) ? entity.getYaw() : rawPrevYaw;
-		float rawPrevPitch = Float.isFinite(entity.prevPitch) ? entity.prevPitch : entity.getPitch();
-		float rawCurPitch = Float.isFinite(entity.getPitch()) ? entity.getPitch() : rawPrevPitch;
+		float rawPrevYaw = Float.isFinite(entity.yRotO) ? entity.yRotO : entity.getYRot();
+		float rawCurYaw = Float.isFinite(entity.getYRot()) ? entity.getYRot() : rawPrevYaw;
+		float rawPrevPitch = Float.isFinite(entity.xRotO) ? entity.xRotO : entity.getXRot();
+		float rawCurPitch = Float.isFinite(entity.getXRot()) ? entity.getXRot() : rawPrevPitch;
 
-		float lerpYaw = MathHelper.lerpAngleDegrees(tickDelta, rawPrevYaw, rawCurYaw);
-		float lerpPitch = MathHelper.lerp(tickDelta, rawPrevPitch, rawCurPitch);
+		float lerpYaw = Mth.rotLerp(tickDelta, rawPrevYaw, rawCurYaw);
+		float lerpPitch = Mth.lerp(tickDelta, rawPrevPitch, rawCurPitch);
 		float[] cached = LAST_VALID_ANGLES.get(entity);
 		if (!Float.isFinite(lerpYaw) || !Float.isFinite(lerpPitch)) {
 			if (cached != null) {
@@ -68,12 +68,12 @@ public class ShuttlecockRenderer extends EntityRenderer<ShuttlecockEntity> {
 				cached[1] = lerpPitch;
 			}
 		}
-		matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-lerpYaw));
-		matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(MathHelper.clamp(lerpPitch, -89.5F, 89.5F)));
+		matrices.mulPose(Axis.YP.rotationDegrees(-lerpYaw));
+		matrices.mulPose(Axis.XP.rotationDegrees(Mth.clamp(lerpPitch, -89.5F, 89.5F)));
 
-		MatrixStack.Entry entry = matrices.peek();
-		VertexConsumer vc = vertexConsumers.getBuffer(RenderLayer.getEntityCutoutNoCull(TEXTURE));
-		int fullBright = LightmapTextureManager.MAX_LIGHT_COORDINATE;
+		PoseStack.Pose entry = matrices.last();
+		VertexConsumer vc = vertexConsumers.getBuffer(RenderTypes.entityCutout(TEXTURE));
+		int fullBright = LightCoordsUtil.FULL_BRIGHT;
 
 		// 1. 软木球头（z = +0.02 .. +0.10 指向飞行方向，强制满亮度绘制确保高远与阴影处清晰可见）
 		float corkR = 0.048F;
@@ -123,11 +123,10 @@ public class ShuttlecockRenderer extends EntityRenderer<ShuttlecockEntity> {
 					0.55F, 0.05F, 0.95F, 0.95F, fullBright);
 		}
 
-		matrices.pop();
-		super.render(entity, yaw, tickDelta, matrices, vertexConsumers, light);
+		matrices.popPose();
 	}
 
-	private static void emitQuad(VertexConsumer vc, MatrixStack.Entry entry,
+	private static void emitQuad(VertexConsumer vc, PoseStack.Pose entry,
 								 float x0, float y0, float z0,
 								 float x1, float y1, float z1,
 								 float x2, float y2, float z2,
@@ -149,14 +148,9 @@ public class ShuttlecockRenderer extends EntityRenderer<ShuttlecockEntity> {
 			ny = 1.0F;
 			nz = 0.0F;
 		}
-		vc.vertex(entry, x0, y0, z0).color(255, 255, 255, 255).texture(u0, v0).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, nx, ny, nz);
-		vc.vertex(entry, x1, y1, z1).color(255, 255, 255, 255).texture(u1, v0).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, nx, ny, nz);
-		vc.vertex(entry, x2, y2, z2).color(255, 255, 255, 255).texture(u1, v1).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, nx, ny, nz);
-		vc.vertex(entry, x3, y3, z3).color(255, 255, 255, 255).texture(u0, v1).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, nx, ny, nz);
-	}
-
-	@Override
-	public Identifier getTexture(ShuttlecockEntity entity) {
-		return TEXTURE;
+		vc.addVertex(entry, x0, y0, z0).setColor(255, 255, 255, 255).setUv(u0, v0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(entry, nx, ny, nz);
+		vc.addVertex(entry, x1, y1, z1).setColor(255, 255, 255, 255).setUv(u1, v0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(entry, nx, ny, nz);
+		vc.addVertex(entry, x2, y2, z2).setColor(255, 255, 255, 255).setUv(u1, v1).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(entry, nx, ny, nz);
+		vc.addVertex(entry, x3, y3, z3).setColor(255, 255, 255, 255).setUv(u0, v1).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(entry, nx, ny, nz);
 	}
 }

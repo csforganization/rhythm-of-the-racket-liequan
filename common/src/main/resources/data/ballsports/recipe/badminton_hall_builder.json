@@ -6,18 +6,10 @@
 		"GGG"
 	],
 	"key": {
-		"G": {
-			"item": "minecraft:glowstone"
-		},
-		"D": {
-			"item": "minecraft:diamond_block"
-		},
-		"T": {
-			"item": "ballsports:badminton_court"
-		},
-		"B": {
-			"item": "ballsports:scoreboard"
-		}
+		"G": "minecraft:glowstone",
+		"D": "minecraft:diamond_block",
+		"T": "ballsports:badminton_court",
+		"B": "ballsports:scoreboard"
 	},
 	"result": {
 		"id": "ballsports:badminton_hall_builder",

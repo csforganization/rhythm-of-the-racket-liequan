@@ -10,15 +10,15 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
-import net.minecraft.block.BlockState;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.world.ClientWorld;
-import net.minecraft.particle.DustParticleEffect;
-import net.minecraft.particle.ParticleEffect;
-import net.minecraft.particle.ParticleTypes;
-import net.minecraft.state.property.Properties;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.particles.DustParticleOptions;
+import net.minecraft.core.particles.ParticleOptions;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import org.joml.Vector3f;
 
 /**
@@ -28,11 +28,11 @@ import org.joml.Vector3f;
 public final class XiangqiVfxPlayer {
 
     private static final double MAX_DISTANCE_SQ = 48.0D * 48.0D;
-    private static final DustParticleEffect DUST_GOLD = dust(0xFFD86B, 0.72F);
-    private static final DustParticleEffect DUST_WOOD = dust(0xD9A25B, 0.65F);
-    private static final DustParticleEffect DUST_AMBER = dust(0xFF832E, 0.78F);
-    private static final DustParticleEffect DUST_CRIMSON = dust(0xE0362E, 0.76F);
-    private static final DustParticleEffect DUST_VIOLET = dust(0xC86BFF, 0.78F);
+    private static final DustParticleOptions DUST_GOLD = dust(0xFFD86B, 0.72F);
+    private static final DustParticleOptions DUST_WOOD = dust(0xD9A25B, 0.65F);
+    private static final DustParticleOptions DUST_AMBER = dust(0xFF832E, 0.78F);
+    private static final DustParticleOptions DUST_CRIMSON = dust(0xE0362E, 0.76F);
+    private static final DustParticleOptions DUST_VIOLET = dust(0xC86BFF, 0.78F);
 
     private static final class Timeline {
         final XiangqiVfx.Event event;
@@ -50,8 +50,8 @@ public final class XiangqiVfxPlayer {
     private XiangqiVfxPlayer() {
     }
 
-    private static DustParticleEffect dust(int rgb, float scale) {
-        return new DustParticleEffect(new Vector3f(
+    private static DustParticleOptions dust(int rgb, float scale) {
+        return new DustParticleOptions(net.minecraft.util.ARGB.colorFromFloat(1.0F,
                 ((rgb >> 16) & 0xFF) / 255.0F,
                 ((rgb >> 8) & 0xFF) / 255.0F,
                 (rgb & 0xFF) / 255.0F), scale);
@@ -65,11 +65,11 @@ public final class XiangqiVfxPlayer {
         if (pos == null || event == null || event.preset == null) {
             return;
         }
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc == null || mc.world == null || mc.player == null) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.level == null || mc.player == null) {
             return;
         }
-        if (mc.player.squaredDistanceTo(pos.getX() + 0.5D, pos.getY() + 0.5D, pos.getZ() + 0.5D) > MAX_DISTANCE_SQ) {
+        if (mc.player.distanceToSqr(pos.getX() + 0.5D, pos.getY() + 0.5D, pos.getZ() + 0.5D) > MAX_DISTANCE_SQ) {
             return;
         }
         List<Timeline> list = ACTIVE.get(pos);
@@ -83,17 +83,17 @@ public final class XiangqiVfxPlayer {
         list.add(new Timeline(event));
     }
 
-    public static void onClientTick(MinecraftClient mc) {
-        if (mc == null || mc.world == null || mc.player == null || mc.isPaused() || ACTIVE.isEmpty()) {
+    public static void onClientTick(Minecraft mc) {
+        if (mc == null || mc.level == null || mc.player == null || mc.isPaused() || ACTIVE.isEmpty()) {
             return;
         }
-        ClientWorld world = mc.world;
+        ClientLevel world = mc.level;
         Iterator<Map.Entry<BlockPos, List<Timeline>>> it = ACTIVE.entrySet().iterator();
         while (it.hasNext()) {
             Map.Entry<BlockPos, List<Timeline>> entry = it.next();
             BlockPos pos = entry.getKey();
-            if (mc.player.squaredDistanceTo(pos.getX() + 0.5D, pos.getY() + 0.5D, pos.getZ() + 0.5D) > MAX_DISTANCE_SQ
-                    || !world.isChunkLoaded(pos)
+            if (mc.player.distanceToSqr(pos.getX() + 0.5D, pos.getY() + 0.5D, pos.getZ() + 0.5D) > MAX_DISTANCE_SQ
+                    || !world.hasChunkAt(pos)
                     || !(LoadedBlocks.stateOrAir(world, pos).getBlock() instanceof XiangqiTableBlock)) {
                 it.remove();
                 continue;
@@ -118,11 +118,11 @@ public final class XiangqiVfxPlayer {
         }
     }
 
-    private static void tickTimeline(ClientWorld world, BlockPos pos, Timeline tl) {
+    private static void tickTimeline(ClientLevel world, BlockPos pos, Timeline tl) {
         XiangqiVfx.Event ev = tl.event;
         int t = tl.elapsed;
         BlockState state = LoadedBlocks.stateOrAir(world, pos);
-        Direction facing = state.contains(Properties.HORIZONTAL_FACING) ? state.get(Properties.HORIZONTAL_FACING) : Direction.SOUTH;
+        Direction facing = state.hasProperty(BlockStateProperties.HORIZONTAL_FACING) ? state.getValue(BlockStateProperties.HORIZONTAL_FACING) : Direction.SOUTH;
 
         double[] dst = XiangqiVfx.boardCellWorldPos(pos.getX(), pos.getY(), pos.getZ(), facing,
                 Math.max(0, Math.min(8, ev.toCol)), Math.max(0, Math.min(9, ev.toRow)));
@@ -182,8 +182,8 @@ public final class XiangqiVfxPlayer {
         }
     }
 
-    private static void ring(ClientWorld world, Timeline tl, double cx, double cy, double cz,
-                             double r, int points, ParticleEffect effect, double upSpeed) {
+    private static void ring(ClientLevel world, Timeline tl, double cx, double cy, double cz,
+                             double r, int points, ParticleOptions effect, double upSpeed) {
         for (int i = 0; i < points; i++) {
             double ang = (Math.PI * 2.0D * i) / points;
             if (!spawn(world, tl, effect, cx + Math.cos(ang) * r, cy, cz + Math.sin(ang) * r,
@@ -193,8 +193,8 @@ public final class XiangqiVfxPlayer {
         }
     }
 
-    private static void burst(ClientWorld world, Timeline tl, double cx, double cy, double cz,
-                              int count, ParticleEffect effect, double speed) {
+    private static void burst(ClientLevel world, Timeline tl, double cx, double cy, double cz,
+                              int count, ParticleOptions effect, double speed) {
         for (int i = 0; i < count; i++) {
             double vx = (RANDOM.nextDouble() - 0.5D) * speed;
             double vy = 0.02D + RANDOM.nextDouble() * speed;
@@ -205,7 +205,7 @@ public final class XiangqiVfxPlayer {
         }
     }
 
-    private static boolean spawn(ClientWorld world, Timeline tl, ParticleEffect effect,
+    private static boolean spawn(ClientLevel world, Timeline tl, ParticleOptions effect,
                                  double x, double y, double z, double vx, double vy, double vz) {
         if (tl.emitted >= tl.event.preset.particleBudget) {
             return false;

@@ -130,11 +130,11 @@ public class MaidNewGamesVoiceTest {
         // Verify allowSilent overload stays distinct from virtualAi silencing.
         assertFalse(MaidNewVoice.emit(null, null, MaidNewVoice.SPIRIT_CAST, tracker, true, true, true));
         assertFalse(MaidNewVoice.emit(null, null, MaidNewVoice.SPIRIT_CAST, tracker, false, false, true));
-        assertTrue(MaidNewVoice.isWhitelistedSound(net.minecraft.util.Identifier.of("ballsports", "spirit.voice.spirit_cast")));
-        assertTrue(MaidNewVoice.isWhitelistedSound(net.minecraft.util.Identifier.of("ballsports", "volley.voice.volley_serve_1")));
-        assertTrue(MaidNewVoice.isWhitelistedSound(net.minecraft.util.Identifier.of("ballsports", "party.voice.party_star")));
-        assertTrue(MaidNewVoice.isWhitelistedSound(net.minecraft.util.Identifier.of("ballsports", "mono.voice.mono_buy")));
-        assertTrue(MaidNewVoice.isWhitelistedSound(net.minecraft.util.Identifier.of("ballsports", "air.voice.air_takeoff")));
-        assertFalse(MaidNewVoice.isWhitelistedSound(net.minecraft.util.Identifier.of("ballsports", "maid.win")));
+        assertTrue(MaidNewVoice.isWhitelistedSound(net.minecraft.resources.Identifier.fromNamespaceAndPath("ballsports", "spirit.voice.spirit_cast")));
+        assertTrue(MaidNewVoice.isWhitelistedSound(net.minecraft.resources.Identifier.fromNamespaceAndPath("ballsports", "volley.voice.volley_serve_1")));
+        assertTrue(MaidNewVoice.isWhitelistedSound(net.minecraft.resources.Identifier.fromNamespaceAndPath("ballsports", "party.voice.party_star")));
+        assertTrue(MaidNewVoice.isWhitelistedSound(net.minecraft.resources.Identifier.fromNamespaceAndPath("ballsports", "mono.voice.mono_buy")));
+        assertTrue(MaidNewVoice.isWhitelistedSound(net.minecraft.resources.Identifier.fromNamespaceAndPath("ballsports", "air.voice.air_takeoff")));
+        assertFalse(MaidNewVoice.isWhitelistedSound(net.minecraft.resources.Identifier.fromNamespaceAndPath("ballsports", "maid.win")));
     }
 }

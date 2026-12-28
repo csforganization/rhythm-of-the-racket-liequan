@@ -1,11 +1,11 @@
 package io.github.hiroaaaa.ballsports.core.util;
 
 import io.github.hiroaaaa.ballsports.BallSportsMod;
-import net.minecraft.advancement.AdvancementEntry;
-import net.minecraft.advancement.AdvancementProgress;
+import net.minecraft.advancements.AdvancementHolder;
+import net.minecraft.advancements.AdvancementProgress;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.util.Identifier;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.resources.Identifier;
 
 import java.util.Arrays;
 import java.util.Collection;
@@ -53,16 +53,16 @@ public final class BallSportsAdvancements {
 		return Collections.unmodifiableList(Arrays.asList(ids));
 	}
 
-	public static void grant(ServerPlayerEntity player, String idPath) {
+	public static void grant(ServerPlayer player, String idPath) {
 		if (player == null || idPath == null || idPath.isEmpty()) {
 			return;
 		}
-		MinecraftServer server = player.getServer();
+		MinecraftServer server = player.level().getServer();
 		if (server == null) {
 			return;
 		}
 		Identifier id = BallSportsMod.id(idPath);
-		AdvancementEntry advancement = server.getAdvancementLoader().get(id);
+		AdvancementHolder advancement = server.getAdvancements().get(id);
 		if (advancement == null) {
 			return;
 		}
@@ -76,34 +76,34 @@ public final class BallSportsAdvancements {
 		}
 	}
 
-	private static void grantSingle(ServerPlayerEntity player, MinecraftServer server, String idPath) {
-		AdvancementEntry advancement = server.getAdvancementLoader().get(BallSportsMod.id(idPath));
+	private static void grantSingle(ServerPlayer player, MinecraftServer server, String idPath) {
+		AdvancementHolder advancement = server.getAdvancements().get(BallSportsMod.id(idPath));
 		if (advancement != null) {
 			grantAdvancement(player, advancement);
 		}
 	}
 
-	private static void grantAdvancement(ServerPlayerEntity player, AdvancementEntry advancement) {
-		AdvancementProgress progress = player.getAdvancementTracker().getProgress(advancement);
+	private static void grantAdvancement(ServerPlayer player, AdvancementHolder advancement) {
+		AdvancementProgress progress = player.getAdvancements().getOrStartProgress(advancement);
 		if (progress.isDone()) {
 			return;
 		}
-		for (String criterion : progress.getUnobtainedCriteria()) {
-			player.getAdvancementTracker().grantCriterion(advancement, criterion);
+		for (String criterion : progress.getRemainingCriteria()) {
+			player.getAdvancements().award(advancement, criterion);
 		}
 	}
 
-	private static void checkAndGrantAllRounder(ServerPlayerEntity player, MinecraftServer server) {
-		AdvancementEntry allRounder = server.getAdvancementLoader().get(BallSportsMod.id(ALL_ROUNDER_ID));
-		if (allRounder == null || player.getAdvancementTracker().getProgress(allRounder).isDone()) {
+	private static void checkAndGrantAllRounder(ServerPlayer player, MinecraftServer server) {
+		AdvancementHolder allRounder = server.getAdvancements().get(BallSportsMod.id(ALL_ROUNDER_ID));
+		if (allRounder == null || player.getAdvancements().getOrStartProgress(allRounder).isDone()) {
 			return;
 		}
 		Set<String> completed = new HashSet<String>();
 		for (List<String> ids : MODE_FAMILIES.values()) {
 			for (int i = 0; i < ids.size(); i++) {
 				String advId = ids.get(i);
-				AdvancementEntry entry = server.getAdvancementLoader().get(BallSportsMod.id(advId));
-				if (entry != null && player.getAdvancementTracker().getProgress(entry).isDone()) {
+				AdvancementHolder entry = server.getAdvancements().get(BallSportsMod.id(advId));
+				if (entry != null && player.getAdvancements().getOrStartProgress(entry).isDone()) {
 					completed.add(advId);
 				}
 			}

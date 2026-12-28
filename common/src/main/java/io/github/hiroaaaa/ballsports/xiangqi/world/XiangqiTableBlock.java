@@ -1,124 +1,125 @@
 package io.github.hiroaaaa.ballsports.xiangqi.world;
 
+import net.minecraft.server.level.ServerLevel;
 import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import com.mojang.serialization.MapCodec;
 import io.github.hiroaaaa.ballsports.core.registry.ModBlocks;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockRenderType;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.BlockWithEntity;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.ShapeContext;
-import net.minecraft.block.entity.BlockEntity;
-import net.minecraft.block.entity.BlockEntityTicker;
-import net.minecraft.block.entity.BlockEntityType;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.ItemPlacementContext;
-import net.minecraft.item.ItemStack;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.state.StateManager;
-import net.minecraft.state.property.Properties;
-import net.minecraft.util.ActionResult;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
-import net.minecraft.world.BlockView;
-import net.minecraft.world.World;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.RenderShape;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.BaseEntityBlock;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntityTicker;
+import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
 
 /**
  * 3x3 multi-block Chinese Chess table center block with walnut wood pedestal,
  * embedded yellow wooden board, and two opposing rideable seats.
  */
-public class XiangqiTableBlock extends BlockWithEntity {
+public class XiangqiTableBlock extends BaseEntityBlock {
 
-    public static final MapCodec<XiangqiTableBlock> CODEC = createCodec(XiangqiTableBlock::new);
-    public static final VoxelShape TABLE_SHAPE = VoxelShapes.union(
-            Block.createCuboidShape(3.0, 0.0, 3.0, 13.0, 6.40, 13.0),
-            Block.createCuboidShape(0.0, 6.40, 0.0, 16.0, 8.32, 16.0)
+    public static final MapCodec<XiangqiTableBlock> CODEC = simpleCodec(XiangqiTableBlock::new);
+    public static final VoxelShape TABLE_SHAPE = Shapes.or(
+            Block.box(3.0, 0.0, 3.0, 13.0, 6.40, 13.0),
+            Block.box(0.0, 6.40, 0.0, 16.0, 8.32, 16.0)
     );
     private static final ThreadLocal<Boolean> CLEARING = ThreadLocal.withInitial(() -> Boolean.FALSE);
 
-    public XiangqiTableBlock(Settings settings) {
+    public XiangqiTableBlock(Properties settings) {
         super(settings);
-        this.setDefaultState(this.stateManager.getDefaultState().with(Properties.HORIZONTAL_FACING, Direction.NORTH));
+        this.registerDefaultState(this.stateDefinition.any().setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH));
     }
 
     @Override
-    protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
-        builder.add(Properties.HORIZONTAL_FACING);
+    protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
+        builder.add(BlockStateProperties.HORIZONTAL_FACING);
     }
 
     @Override
-    protected MapCodec<? extends BlockWithEntity> getCodec() {
+    protected MapCodec<? extends BaseEntityBlock> codec() {
         return CODEC;
     }
 
     @Override
-    public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
+    public VoxelShape getShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
         return TABLE_SHAPE;
     }
 
     @Override
-    public VoxelShape getCollisionShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
+    public VoxelShape getCollisionShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
         return TABLE_SHAPE;
     }
 
     @Override
-    public BlockRenderType getRenderType(BlockState state) {
-        return BlockRenderType.INVISIBLE;
+    public RenderShape getRenderShape(BlockState state) {
+        return RenderShape.INVISIBLE;
     }
 
     @Override
-    public BlockState getPlacementState(ItemPlacementContext ctx) {
-        World world = ctx.getWorld();
-        BlockPos center = ctx.getBlockPos();
+    public BlockState getStateForPlacement(BlockPlaceContext ctx) {
+        Level world = ctx.getLevel();
+        BlockPos center = ctx.getClickedPos();
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
-                BlockPos p = center.add(dx, 0, dz);
-                if (!world.isChunkLoaded(p)) return null;
-                if (!world.isInBuildLimit(p) || !world.getWorldBorder().contains(p) || !world.getBlockState(p).isReplaceable()) {
+                BlockPos p = center.offset(dx, 0, dz);
+                if (!world.hasChunkAt(p)) return null;
+                if (!world.isInWorldBounds(p) || !world.getWorldBorder().isWithinBounds(p) || !world.getBlockState(p).canBeReplaced()) {
                     return null;
                 }
             }
         }
-        return this.getDefaultState().with(Properties.HORIZONTAL_FACING, ctx.getHorizontalPlayerFacing());
+        return this.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, ctx.getHorizontalDirection());
     }
 
     @Override
-    public void onPlaced(World world, BlockPos pos, BlockState state, LivingEntity placer, ItemStack itemStack) {
-        super.onPlaced(world, pos, state, placer, itemStack);
-        if (!world.isClient) {
+    public void setPlacedBy(Level world, BlockPos pos, BlockState state, LivingEntity placer, ItemStack itemStack) {
+        super.setPlacedBy(world, pos, state, placer, itemStack);
+        if (!world.isClientSide()) {
             placeParts(world, pos);
         }
     }
 
-    public static void placeParts(World world, BlockPos pos) {
+    public static void placeParts(Level world, BlockPos pos) {
         Block partBlock = ModBlocks.XIANGQI_TABLE_PART;
         if (partBlock == null) {
             return;
         }
-        if (!world.isChunkLoaded(pos)) return;
+        if (!world.hasChunkAt(pos)) return;
         BlockState centerState = world.getBlockState(pos);
-        Direction facing = centerState.contains(Properties.HORIZONTAL_FACING)
-                ? centerState.get(Properties.HORIZONTAL_FACING) : Direction.SOUTH;
+        Direction facing = centerState.hasProperty(BlockStateProperties.HORIZONTAL_FACING)
+                ? centerState.getValue(BlockStateProperties.HORIZONTAL_FACING) : Direction.SOUTH;
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
                 if (dx == 0 && dz == 0) {
                     continue;
                 }
-                BlockPos p = pos.add(dx, 0, dz);
-                if (!world.isChunkLoaded(p) || !world.getBlockState(p).isReplaceable()) {
+                BlockPos p = pos.offset(dx, 0, dz);
+                if (!world.hasChunkAt(p) || !world.getBlockState(p).canBeReplaced()) {
                     continue;
                 }
-                BlockState partState = partBlock.getDefaultState()
-                        .with(XiangqiTablePartBlock.DX, dx + 1)
-                        .with(XiangqiTablePartBlock.DZ, dz + 1)
-                        .with(XiangqiTablePartBlock.FACING, facing);
-                world.setBlockState(p, partState, Block.NOTIFY_LISTENERS | Block.FORCE_STATE);
+                BlockState partState = partBlock.defaultBlockState()
+                        .setValue(XiangqiTablePartBlock.DX, dx + 1)
+                        .setValue(XiangqiTablePartBlock.DZ, dz + 1)
+                        .setValue(XiangqiTablePartBlock.FACING, facing);
+                world.setBlock(p, partState, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
             }
         }
     }
@@ -127,112 +128,106 @@ public class XiangqiTableBlock extends BlockWithEntity {
      * Re-stamps the table facing onto every footprint part, repairing saves written before the
      * part state carried FACING (default SOUTH). Runs on the main thread.
      */
-    public static void syncPartFacings(World world, BlockPos pos, BlockState centerState) {
+    public static void syncPartFacings(Level world, BlockPos pos, BlockState centerState) {
         if (centerState == null || !(centerState.getBlock() instanceof XiangqiTableBlock)) {
             return;
         }
-        Direction facing = centerState.contains(Properties.HORIZONTAL_FACING)
-                ? centerState.get(Properties.HORIZONTAL_FACING) : Direction.SOUTH;
+        Direction facing = centerState.hasProperty(BlockStateProperties.HORIZONTAL_FACING)
+                ? centerState.getValue(BlockStateProperties.HORIZONTAL_FACING) : Direction.SOUTH;
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
                 if (dx == 0 && dz == 0) {
                     continue;
                 }
-                BlockPos p = pos.add(dx, 0, dz);
-                if (!world.isChunkLoaded(p)) {
+                BlockPos p = pos.offset(dx, 0, dz);
+                if (!world.hasChunkAt(p)) {
                     continue;
                 }
                 BlockState part = world.getBlockState(p);
                 if (!(part.getBlock() instanceof XiangqiTablePartBlock)) {
                     continue;
                 }
-                if (part.get(XiangqiTablePartBlock.FACING) == facing) {
+                if (part.getValue(XiangqiTablePartBlock.FACING) == facing) {
                     continue;
                 }
-                world.setBlockState(p, part.with(XiangqiTablePartBlock.FACING, facing), Block.NOTIFY_LISTENERS | Block.FORCE_STATE);
+                world.setBlock(p, part.setValue(XiangqiTablePartBlock.FACING, facing), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
             }
         }
     }
 
     @Override
-    protected ActionResult onUse(BlockState state, World world, BlockPos pos, PlayerEntity player, BlockHitResult hit) {
-        return handleInteraction(world, pos, player, hit.getPos(), -1);
+    protected InteractionResult useWithoutItem(BlockState state, Level world, BlockPos pos, Player player, BlockHitResult hit) {
+        return handleInteraction(world, pos, player, hit.getLocation(), -1);
     }
 
-    public static ActionResult handleInteraction(World world, BlockPos centerPos, PlayerEntity player, Vec3d hitPos) {
+    public static InteractionResult handleInteraction(Level world, BlockPos centerPos, Player player, Vec3 hitPos) {
         return handleInteraction(world, centerPos, player, hitPos, -1);
     }
 
-    public static ActionResult handleInteraction(World world,
+    public static InteractionResult handleInteraction(Level world,
                                                BlockPos centerPos,
-                                               PlayerEntity player,
-                                               Vec3d hitPos,
+                                               Player player,
+                                               Vec3 hitPos,
                                                int clickedSeat) {
         if (world == null || player == null) {
-            return ActionResult.PASS;
+            return InteractionResult.PASS;
         }
-        BlockEntity be = world.isChunkLoaded(centerPos) ? world.getBlockEntity(centerPos) : null;
+        BlockEntity be = world.hasChunkAt(centerPos) ? world.getBlockEntity(centerPos) : null;
         if (!(be instanceof XiangqiTableBlockEntity)) {
-            return ActionResult.PASS;
+            return InteractionResult.PASS;
         }
         XiangqiTableBlockEntity table = (XiangqiTableBlockEntity) be;
-        if (player.isSneaking() && player.getMainHandStack().isEmpty()) {
-            if (world.isClient && XiangqiTableBlockEntity.openSettings != null) {
+        if (player.isShiftKeyDown() && player.getMainHandItem().isEmpty()) {
+            if (world.isClientSide() && XiangqiTableBlockEntity.openSettings != null) {
                 XiangqiTableBlockEntity.openSettings.accept(table);
             }
-            return ActionResult.SUCCESS;
+            return InteractionResult.SUCCESS;
         }
-        if (table.seatOf(player.getUuid()) < 0 && table.allMaids()) {
-            if (world.isClient && XiangqiTableBlockEntity.openGame != null) {
+        if (table.seatOf(player.getUUID()) < 0 && table.allMaids()) {
+            if (world.isClientSide() && XiangqiTableBlockEntity.openGame != null) {
                 XiangqiTableBlockEntity.openGame.accept(table);
             }
-            return ActionResult.SUCCESS;
+            return InteractionResult.SUCCESS;
         }
-        if (!world.isClient && player instanceof ServerPlayerEntity) {
-            table.join((ServerPlayerEntity) player, hitPos, clickedSeat);
+        if (!world.isClientSide() && player instanceof ServerPlayer) {
+            table.join((ServerPlayer) player, hitPos, clickedSeat);
         }
-        return ActionResult.SUCCESS;
+        return InteractionResult.SUCCESS;
     }
 
     @Override
-    public void onStateReplaced(BlockState state, World world, BlockPos pos, BlockState newState, boolean moved) {
-        if (!world.isClient && !state.isOf(newState.getBlock())) {
-            BlockEntity be = LoadedBlocks.entity(world, pos);
-            if (be instanceof XiangqiTableBlockEntity) {
-                ((XiangqiTableBlockEntity) be).broken();
-            }
-            clearSurroundingParts(world, pos);
-        }
-        super.onStateReplaced(state, world, pos, newState, moved);
+    public void affectNeighborsAfterRemoval(BlockState state, ServerLevel world, BlockPos pos, boolean moved) {
+        clearSurroundingParts(world, pos);
+        super.affectNeighborsAfterRemoval(state, world, pos, moved);
     }
 
     static boolean isClearing() {
         return Boolean.TRUE.equals(CLEARING.get());
     }
 
-    static void clearEntireTableFromPart(World world, BlockPos centerPos, BlockPos brokenPartPos, boolean dropItem) {
-        if (world.isClient || isClearing() || !world.isChunkLoaded(centerPos) || !world.getBlockState(centerPos).isOf(ModBlocks.XIANGQI_TABLE)) {
+    static void clearEntireTableFromPart(Level world, BlockPos centerPos, BlockPos brokenPartPos, boolean dropItem) {
+        if (world.isClientSide() || isClearing() || !world.hasChunkAt(centerPos) || !world.getBlockState(centerPos).is(ModBlocks.XIANGQI_TABLE)) {
             return;
         }
         CLEARING.set(Boolean.TRUE);
         try {
-            if (!world.setBlockState(centerPos, Blocks.AIR.getDefaultState(), Block.NOTIFY_ALL | Block.SKIP_DROPS)) {
+            if (!world.setBlock(centerPos, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL | Block.UPDATE_SUPPRESS_DROPS)) {
                 return;
             }
             if (dropItem && ModBlocks.XIANGQI_TABLE_ITEM != null) {
-                Block.dropStack(world, centerPos, new ItemStack(ModBlocks.XIANGQI_TABLE_ITEM));
+                Block.popResource(world, centerPos, new ItemStack(ModBlocks.XIANGQI_TABLE_ITEM));
             }
             for (int dx = -1; dx <= 1; dx++) {
                 for (int dz = -1; dz <= 1; dz++) {
-                    BlockPos p = centerPos.add(dx, 0, dz);
-                    if (!world.isChunkLoaded(p)) continue;
+                    BlockPos p = centerPos.offset(dx, 0, dz);
+                    if (!world.hasChunkAt(p)) continue;
                     if (p.equals(brokenPartPos)) {
                         continue;
                     }
                     BlockState st = world.getBlockState(p);
-                    if (st.isOf(ModBlocks.XIANGQI_TABLE_PART)
+                    if (st.is(ModBlocks.XIANGQI_TABLE_PART)
                             && XiangqiTablePartBlock.centerPosOf(p, st).equals(centerPos)) {
-                        world.setBlockState(p, Blocks.AIR.getDefaultState(), Block.NOTIFY_ALL | Block.SKIP_DROPS);
+                        world.setBlock(p, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL | Block.UPDATE_SUPPRESS_DROPS);
                     }
                 }
             }
@@ -241,8 +236,8 @@ public class XiangqiTableBlock extends BlockWithEntity {
         }
     }
 
-    private static void clearSurroundingParts(World world, BlockPos centerPos) {
-        if (world.isClient || isClearing()) {
+    private static void clearSurroundingParts(Level world, BlockPos centerPos) {
+        if (world.isClientSide() || isClearing()) {
             return;
         }
         CLEARING.set(Boolean.TRUE);
@@ -252,12 +247,12 @@ public class XiangqiTableBlock extends BlockWithEntity {
                     if (dx == 0 && dz == 0) {
                         continue;
                     }
-                    BlockPos p = centerPos.add(dx, 0, dz);
-                    if (!world.isChunkLoaded(p)) continue;
+                    BlockPos p = centerPos.offset(dx, 0, dz);
+                    if (!world.hasChunkAt(p)) continue;
                     BlockState part = world.getBlockState(p);
-                    if (part.isOf(ModBlocks.XIANGQI_TABLE_PART)
+                    if (part.is(ModBlocks.XIANGQI_TABLE_PART)
                             && XiangqiTablePartBlock.centerPosOf(p, part).equals(centerPos)) {
-                        world.setBlockState(p, Blocks.AIR.getDefaultState(), Block.NOTIFY_ALL | Block.SKIP_DROPS);
+                        world.setBlock(p, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL | Block.UPDATE_SUPPRESS_DROPS);
                     }
                 }
             }
@@ -267,15 +262,15 @@ public class XiangqiTableBlock extends BlockWithEntity {
     }
 
     @Override
-    public BlockEntity createBlockEntity(BlockPos pos, BlockState state) {
+    public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
         return new XiangqiTableBlockEntity(pos, state);
     }
 
     @Override
-    public <T extends BlockEntity> BlockEntityTicker<T> getTicker(World world, BlockState state, BlockEntityType<T> type) {
-        if (world.isClient) {
+    public <T extends BlockEntity> BlockEntityTicker<T> getTicker(Level world, BlockState state, BlockEntityType<T> type) {
+        if (world.isClientSide()) {
             return null;
         }
-        return validateTicker(type, ModBlocks.XIANGQI_TABLE_BLOCK_ENTITY, XiangqiTableBlockEntity::serverTick);
+        return createTickerHelper(type, ModBlocks.XIANGQI_TABLE_BLOCK_ENTITY, XiangqiTableBlockEntity::serverTick);
     }
 }

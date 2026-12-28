@@ -1,10 +1,10 @@
 package io.github.hiroaaaa.ballsports.core.server;
 
-import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
+import io.github.hiroaaaa.ballsports.core.net.ModNetworking;
 import io.github.hiroaaaa.ballsports.core.util.PlayerHand;
 import io.github.hiroaaaa.ballsports.core.util.StrokeType;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.server.level.ServerPlayer;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -21,8 +21,26 @@ import java.util.UUID;
  */
 public final class PaddlePoseTracker {
 
+	public static final int FULL_CHARGE_TICKS = 16;
+
 	/** 一个玩家的持拍状态 */
 	public static final class State {
+		/** The sign encodes primary/secondary attack. Time is visual only. */
+		private int chargeButton;
+		private long chargeStart;
+
+		public boolean setCharge(int button, long tick) {
+			int next = Integer.signum(button);
+			if (next == chargeButton) return false;
+			chargeButton = next;
+			chargeStart = tick;
+			return true;
+		}
+
+		public int chargeAt(long tick) {
+			return chargeButton * (int) Math.max(1, Math.min(FULL_CHARGE_TICKS, tick - chargeStart + 1));
+		}
+
 		public PlayerHand hand = PlayerHand.FOREHAND;
 		public float tilt;
 		public float sideTilt;
@@ -97,8 +115,8 @@ public final class PaddlePoseTracker {
 	}
 
 	/** 取玩家状态，没有就建一个默认的（默认正手、拍面平整）。 */
-	public static State get(ServerPlayerEntity player) {
-		return STATES.computeIfAbsent(player.getUuid(), key -> new State());
+	public static State get(ServerPlayer player) {
+		return STATES.computeIfAbsent(player.getUUID(), key -> new State());
 	}
 
 	public static State get(UUID uuid) {
@@ -115,16 +133,7 @@ public final class PaddlePoseTracker {
 	 *
 	 * @param includeSelf true 时也发给玩家本人（重连/刚进服务器时用来对齐初始状态）
 	 */
-	public static void broadcast(MinecraftServer server, ServerPlayerEntity player, boolean includeSelf) {
-		State state = get(player);
-		for (ServerPlayerEntity receiver : BallSportsServices.PLATFORM.trackingPlayers(player)) {
-			if (!includeSelf && receiver == player) {
-				continue;
-			}
-			io.github.hiroaaaa.ballsports.core.net.ModNetworking.sendPaddlePose(receiver, player, state);
-		}
-		if (includeSelf) {
-			io.github.hiroaaaa.ballsports.core.net.ModNetworking.sendPaddlePose(player, player, state);
-		}
+	public static void broadcast(MinecraftServer server, ServerPlayer player, boolean includeSelf) {
+		ModNetworking.broadcastPaddlePose(player, get(player), includeSelf);
 	}
 }

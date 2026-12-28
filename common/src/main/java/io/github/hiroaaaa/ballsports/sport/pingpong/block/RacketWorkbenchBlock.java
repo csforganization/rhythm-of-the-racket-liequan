@@ -3,24 +3,24 @@ package io.github.hiroaaaa.ballsports.sport.pingpong.block;
 import com.mojang.serialization.MapCodec;
 import io.github.hiroaaaa.ballsports.core.platform.BallSportsServices;
 import io.github.hiroaaaa.ballsports.sport.pingpong.equipment.RacketWorkbenchScreenHandler;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.ItemPlacementContext;
-import net.minecraft.screen.ScreenHandlerContext;
-import net.minecraft.screen.SimpleNamedScreenHandlerFactory;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.state.StateManager;
-import net.minecraft.state.property.DirectionProperty;
-import net.minecraft.state.property.Properties;
-import net.minecraft.text.Text;
-import net.minecraft.util.ActionResult;
-import net.minecraft.util.BlockMirror;
-import net.minecraft.util.BlockRotation;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.world.World;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.inventory.ContainerLevelAccess;
+import net.minecraft.world.SimpleMenuProvider;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.EnumProperty;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.level.Level;
 
 /**
  * Racket Workbench block for assembling blades and rubbers into dual-sided custom paddles
@@ -28,53 +28,53 @@ import net.minecraft.world.World;
  */
 public class RacketWorkbenchBlock extends Block {
 
-	public static final MapCodec<RacketWorkbenchBlock> CODEC = createCodec(RacketWorkbenchBlock::new);
-	public static final DirectionProperty FACING = Properties.HORIZONTAL_FACING;
-	private static final Text TITLE = Text.translatable("container.ballsports.racket_workbench");
+	public static final MapCodec<RacketWorkbenchBlock> CODEC = simpleCodec(RacketWorkbenchBlock::new);
+	public static final EnumProperty<Direction> FACING = BlockStateProperties.HORIZONTAL_FACING;
+	private static final Component TITLE = Component.translatable("container.ballsports.racket_workbench");
 
-	public RacketWorkbenchBlock(Settings settings) {
+	public RacketWorkbenchBlock(Properties settings) {
 		super(settings);
-		this.setDefaultState(this.stateManager.getDefaultState().with(FACING, Direction.NORTH));
+		this.registerDefaultState(this.stateDefinition.any().setValue(FACING, Direction.NORTH));
 	}
 
 	@Override
-	protected MapCodec<? extends Block> getCodec() {
+	protected MapCodec<? extends Block> codec() {
 		return CODEC;
 	}
 
 	@Override
-	protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
+	protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
 		builder.add(FACING);
 	}
 
 	@Override
-	public BlockState getPlacementState(ItemPlacementContext ctx) {
-		return this.getDefaultState().with(FACING, ctx.getHorizontalPlayerFacing().getOpposite());
+	public BlockState getStateForPlacement(BlockPlaceContext ctx) {
+		return this.defaultBlockState().setValue(FACING, ctx.getHorizontalDirection().getOpposite());
 	}
 
 	@Override
-	public BlockState rotate(BlockState state, BlockRotation rotation) {
-		return state.with(FACING, rotation.rotate(state.get(FACING)));
+	public BlockState rotate(BlockState state, Rotation rotation) {
+		return state.setValue(FACING, rotation.rotate(state.getValue(FACING)));
 	}
 
 	@Override
-	public BlockState mirror(BlockState state, BlockMirror mirror) {
-		return state.rotate(mirror.getRotation(state.get(FACING)));
+	public BlockState mirror(BlockState state, Mirror mirror) {
+		return state.rotate(mirror.getRotation(state.getValue(FACING)));
 	}
 
 	@Override
-	protected ActionResult onUse(BlockState state, World world, BlockPos pos, PlayerEntity player,
+	protected InteractionResult useWithoutItem(BlockState state, Level world, BlockPos pos, Player player,
 								 BlockHitResult hit) {
-		if (!world.isClient && player instanceof ServerPlayerEntity) {
-			ServerPlayerEntity serverPlayer = (ServerPlayerEntity) player;
+		if (!world.isClientSide() && player instanceof ServerPlayer) {
+			ServerPlayer serverPlayer = (ServerPlayer) player;
 			BallSportsServices.PLATFORM.openExtendedScreen(
 					serverPlayer,
-					new SimpleNamedScreenHandlerFactory(
+					new SimpleMenuProvider(
 							(syncId, inv, p) -> new RacketWorkbenchScreenHandler(
-									syncId, inv, ScreenHandlerContext.create(world, pos)),
+									syncId, inv, ContainerLevelAccess.create(world, pos)),
 							TITLE),
 					buf -> buf.writeBlockPos(pos));
 		}
-		return ActionResult.success(world.isClient);
+		return InteractionResult.SUCCESS;
 	}
 }

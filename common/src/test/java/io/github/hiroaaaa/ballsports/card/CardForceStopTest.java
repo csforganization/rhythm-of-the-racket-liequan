@@ -2,7 +2,7 @@ package io.github.hiroaaaa.ballsports.card;
 
 import io.github.hiroaaaa.ballsports.core.util.TableSeatPicker;
 import java.util.*;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.core.BlockPos;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -53,18 +53,18 @@ class CardForceStopTest {
                 seats.recordJoin(id);
                 if (wager) assertTrue(vault.deposit(id, 12, n));
             } else {
-                assertTrue(bindings.bind(BlockPos.ORIGIN, i, id, actor));
+                assertTrue(bindings.bind(BlockPos.ZERO, i, id, actor));
                 bound.add(id);
             }
         }
-        bindings.refresh(BlockPos.ORIGIN, maids, n);
+        bindings.refresh(BlockPos.ZERO, maids, n);
         seats.reconcile(owners, n, 0);
         assertEquals(humans == 0, CardSeats.isFullAllMaids(rules, owners, maids));
         assertTrue(vault.start(wager ? humans : 0));
         assertNotNull(CardRound.create(rules, new Random(17), 0, stacks));
         assertTrue(seats.canStop(actor, spectator ? -1 : 0, vault.playing(), owners, n, spectator && humans > 0));
         Map<UUID,Integer> expected = vault.snapshot();
-        seats.releaseAll(owners, maids, bindings, BlockPos.ORIGIN,
+        seats.releaseAll(owners, maids, bindings, BlockPos.ZERO,
                 i -> assertTrue(riding.remove(owners[i] == null ? maids[i] : owners[i])),
                 id -> assertTrue(bound.remove(id)));
         assertEquals(expected, vault.interrupt(bindings, 10, owners));
@@ -73,7 +73,7 @@ class CardForceStopTest {
         assertFalse(vault.locked());
         assertNull(seats.host());
         assertTrue(riding.isEmpty() && bound.isEmpty());
-        assertFalse(bindings.refresh(BlockPos.ORIGIN, maids, n));
+        assertFalse(bindings.refresh(BlockPos.ZERO, maids, n));
         assertEquals(n, CardSeats.countEmptySeats(owners, maids, n));
         assertFalse(CardSeats.isFullAllMaids(rules, owners, maids));
         boolean[] occupied = new boolean[n];

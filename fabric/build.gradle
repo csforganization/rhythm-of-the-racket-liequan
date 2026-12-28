@@ -1,0 +1,98 @@
+plugins {
+    id 'net.fabricmc.fabric-loom' version '1.17.21'
+}
+group = rootProject.group
+version = rootProject.version
+base.archivesName = project.archives_base_name
+
+repositories {
+    mavenCentral()
+    maven {
+        url = uri('https://api.modrinth.com/maven')
+        content { includeModule('maven.modrinth', 'modmenu') }
+    }
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(25)
+
+sourceSets {
+    main {
+        java.srcDirs += [rootProject.file('common/src/main/java'), rootProject.file('compat-maid/src/main/java')]
+        resources.srcDir rootProject.file('common/src/main/resources')
+    }
+    test {
+        java.srcDir rootProject.file('common/src/test/java')
+        resources.srcDir rootProject.file('common/src/test/resources')
+    }
+}
+
+// Compile against an external build of the optional add-on. Never include it in our jar.
+def maidPath = providers.gradleProperty('maidJar').orElse(providers.environmentVariable('MAID_JAR'))
+def maidLibs = rootProject.file(providers.gradleProperty('maidDir').orElse(
+    providers.environmentVariable('MAID_DIR')).getOrElse('../../dsh工作区/TouhouLittleMaid-liequan') + '/fabric-port/build/libs')
+def maid = maidPath.present ? rootProject.file(maidPath.get()) : fileTree(maidLibs) {
+    include "TouhouLittleMaid-liequan-*+mc${minecraft_version}.jar"
+}.files.max { a,b -> a.lastModified() <=> b.lastModified() }
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+    compileOnly 'com.google.code.findbugs:jsr305:3.0.2'
+    compileOnly('maven.modrinth:modmenu:20.0.0') { transitive = false }
+    if (maid != null) compileOnly files(maid)
+    testImplementation "org.junit.jupiter:junit-jupiter:5.11.4"
+    testRuntimeOnly "org.junit.platform:junit-platform-launcher:1.11.4"
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 25
+    options.compilerArgs += ['-Xmaxerrs', '10000']
+}
+compileJava.doFirst {
+    if (maid == null || !maid.isFile()) {
+        throw new GradleException("Specify -PmaidJar=/path/to/TouhouLittleMaid-liequan-...+mc26.2.jar")
+    }
+    logger.lifecycle("Optional Maid API: ${maid.name}")
+}
+
+processResources {
+    def props = [mod_id: project.mod_id, mod_name: project.mod_name, version: project.version,
+                 minecraft_version: project.minecraft_version,
+                 loader_version: project.loader_version, fabric_api_version: project.fabric_version.tokenize('+').first()]
+    inputs.properties(props)
+    filesMatching('fabric.mod.json') { expand(props) }
+}
+jar {
+    destinationDirectory = rootProject.layout.buildDirectory.dir('libs')
+    archiveFileName = "${project.archives_base_name}-${project.version}-mc${project.minecraft_version}-fabric.jar"
+    from(rootProject.file('LICENSE')) { rename { 'LICENSE_ballsports' } }
+    from(rootProject.file('CREDITS.md'))
+}
+
+// The shared rules and resources are testable without the local, compile-only Maid API.
+sourceSets {
+    sharedTest {
+        java.srcDirs = [rootProject.file('common/src/main/java'), rootProject.file('common/src/test/java')]
+        resources.srcDirs = [rootProject.file('common/src/main/resources'), rootProject.file('common/src/test/resources')]
+        compileClasspath = configurations.testCompileClasspath
+        runtimeClasspath = output + configurations.testRuntimeClasspath
+    }
+}
+tasks.register('sharedTest', Test) {
+    group = 'verification'
+    description = 'Run common tests without building the Fabric adapter or optional Maid integration.'
+    testClassesDirs = sourceSets.sharedTest.output.classesDirs
+    classpath = sourceSets.sharedTest.runtimeClasspath
+}
+
+tasks.withType(Test).configureEach {
+    useJUnitPlatform()
+    workingDir rootProject.file('common')
+    maxHeapSize = '1G'
+    testLogging {
+        events 'failed', 'skipped'
+        exceptionFormat = 'full'
+    }
+}

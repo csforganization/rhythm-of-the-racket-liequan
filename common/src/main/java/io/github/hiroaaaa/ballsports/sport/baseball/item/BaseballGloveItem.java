@@ -1,9 +1,9 @@
 package io.github.hiroaaaa.ballsports.sport.baseball.item;
 
-import net.minecraft.item.Item;
+import net.minecraft.world.item.Item;
 
 public final class BaseballGloveItem extends Item {
-	public BaseballGloveItem() {
-		super(new Settings().maxCount(1));
+	public BaseballGloveItem(Properties properties) {
+		super(properties.stacksTo(1));
 	}
 }

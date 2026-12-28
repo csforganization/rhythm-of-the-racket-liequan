@@ -3,12 +3,12 @@ package io.github.hiroaaaa.ballsports.sport.billiards.client;
 import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlockEntity;
 import io.github.hiroaaaa.ballsports.sport.billiards.network.BilliardsNetwork;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.widget.ButtonWidget;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.network.chat.Component;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
 
 /**
  * Lightweight two-option overlay allowing the incoming player after a Snooker
@@ -20,19 +20,19 @@ public class SnookerMissDecisionScreen extends Screen {
 	private final int penaltyPoints;
 
 	public SnookerMissDecisionScreen(BlockPos tablePos, int expectedShotSequence, int penaltyPoints) {
-		super(Text.translatable("gui.ballsports.billiards.miss.title"));
+		super(Component.translatable("gui.ballsports.billiards.miss.title"));
 		this.tablePos = tablePos;
 		this.expectedShotSequence = expectedShotSequence;
 		this.penaltyPoints = penaltyPoints;
 	}
 
 	@Override
-	public boolean shouldPause() {
+	public boolean isPauseScreen() {
 		return false;
 	}
 
 	@Override
-	public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
+	public void extractBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
 		// Keep the 3D snooker table completely visible behind the decision bar.
 	}
 
@@ -40,54 +40,54 @@ public class SnookerMissDecisionScreen extends Screen {
 	protected void init() {
 		int cx = this.width / 2;
 		int y = Math.max(54, this.height - 104);
-		addDrawableChild(ButtonWidget.builder(
-				Text.translatable("gui.ballsports.billiards.miss.replay"),
+		addRenderableWidget(Button.builder(
+				Component.translatable("gui.ballsports.billiards.miss.replay"),
 				btn -> sendAndClose(true))
-				.dimensions(cx - 144, y + 26, 138, 22)
+				.bounds(cx - 144, y + 26, 138, 22)
 				.build());
-		addDrawableChild(ButtonWidget.builder(
-				Text.translatable("gui.ballsports.billiards.miss.play"),
+		addRenderableWidget(Button.builder(
+				Component.translatable("gui.ballsports.billiards.miss.play"),
 				btn -> sendAndClose(false))
-				.dimensions(cx + 6, y + 26, 138, 22)
+				.bounds(cx + 6, y + 26, 138, 22)
 				.build());
 	}
 
 	private void sendAndClose(boolean replay) {
 		BilliardsNetwork.sendSnookerMissDecision(this.tablePos, replay, this.expectedShotSequence);
-		if (this.client != null) {
-			this.client.setScreen(null);
+		if (this.minecraft != null) {
+			this.minecraft.gui.setScreen(null);
 		}
 	}
 
 	@Override
 	public void tick() {
 		super.tick();
-		if (this.client == null || this.client.world == null || this.client.player == null) {
+		if (this.minecraft == null || this.minecraft.level == null || this.minecraft.player == null) {
 			return;
 		}
-		if (!(LoadedBlocks.entity(this.client.world, this.tablePos) instanceof BilliardsTableBlockEntity)) {
-			this.client.setScreen(null);
+		if (!(LoadedBlocks.entity(this.minecraft.level, this.tablePos) instanceof BilliardsTableBlockEntity)) {
+			this.minecraft.gui.setScreen(null);
 			return;
 		}
-		BilliardsTableBlockEntity table = (BilliardsTableBlockEntity) LoadedBlocks.entity(this.client.world, this.tablePos);
+		BilliardsTableBlockEntity table = (BilliardsTableBlockEntity) LoadedBlocks.entity(this.minecraft.level, this.tablePos);
 		if (!table.getMatchEngine().isSnookerMissDecisionPending()
 				|| table.getShotSequence() != this.expectedShotSequence
-				|| !table.canHumanPlay(this.client.player.getUuid())) {
-			this.client.setScreen(null);
+				|| !table.canHumanPlay(this.minecraft.player.getUUID())) {
+			this.minecraft.gui.setScreen(null);
 		}
 	}
 
 	@Override
-	public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+	public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
 		int cx = this.width / 2;
 		int y = Math.max(54, this.height - 104);
 		int boxW = 308;
 		context.fill(cx - boxW / 2, y, cx + boxW / 2, y + 58, 0xCC111924);
-		context.drawBorder(cx - boxW / 2, y, boxW, 58, 0xFFE0B85A);
-		context.drawCenteredTextWithShadow(
-				this.textRenderer,
-				Text.translatable("gui.ballsports.billiards.miss.title", this.penaltyPoints).formatted(Formatting.GOLD, Formatting.BOLD),
+		context.outline(cx - boxW / 2, y, boxW, 58, 0xFFE0B85A);
+		context.centeredText(
+				this.font,
+				Component.translatable("gui.ballsports.billiards.miss.title", this.penaltyPoints).withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD),
 				cx, y + 8, 0xFFFFFFFF);
-		super.render(context, mouseX, mouseY, delta);
+		super.extractRenderState(context, mouseX, mouseY, delta);
 	}
 }

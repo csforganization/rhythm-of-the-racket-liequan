@@ -22,9 +22,9 @@ import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.EightBallRuleEng
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.EightBallRuleEngine.ShotOutcome;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.SnookerRuleEngine;
 import io.github.hiroaaaa.ballsports.sport.billiards.core.rules.SnookerRuleEngine.SnookerTargetPhase;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -138,7 +138,7 @@ class SnookerRegressionTest {
 				double[] dSpot = BilliardsAiSolver.chooseFreeBallPlacementForMode(
 						SNOOKER, ballInHand.balls(), ballInHand.legalTargetBalls(), false, ballInHand.isFreeBallInD());
 				assertNotNull(dSpot);
-				Vec3d worldSpot = BilliardsTableCoords.localToWorld(center, facing, dSpot[0], dSpot[1], SNOOKER);
+				Vec3 worldSpot = BilliardsTableCoords.localToWorld(center, facing, dSpot[0], dSpot[1], SNOOKER);
 				double[] roundTrip = BilliardsTableCoords.worldToLocal(center, facing, worldSpot.x, worldSpot.z);
 				assertTrue(ballInHand.isLegalCueBallPlacement(roundTrip[0], roundTrip[1]),
 						"D-zone spot must stay valid after roundtrip for facing " + facing);

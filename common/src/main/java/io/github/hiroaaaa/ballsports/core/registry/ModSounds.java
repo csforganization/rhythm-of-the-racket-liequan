@@ -4,7 +4,7 @@ import io.github.hiroaaaa.ballsports.card.CardVoice;
 import io.github.hiroaaaa.ballsports.core.match.MaidNewVoice;
 import io.github.hiroaaaa.ballsports.core.match.MaidVoiceRules;
 import io.github.hiroaaaa.ballsports.xiangqi.core.XiangqiVoice;
-import net.minecraft.sound.SoundEvent;
+import net.minecraft.sounds.SoundEvent;
 
 import java.util.Collections;
 import java.util.EnumMap;
@@ -152,12 +152,12 @@ public final class ModSounds {
 	}
 
 	private static void regSound(String path, Consumer<SoundEvent> setter) {
-		Registrar.soundEvent(path, () -> SoundEvent.of(Registrar.id(path)), setter);
+		Registrar.soundEvent(path, () -> SoundEvent.createVariableRangeEvent(Registrar.id(path)), setter);
 	}
 
 	private static void regVoice(String slot, Consumer<SoundEvent> setter) {
 		String path = "mahjong.voice." + slot;
-		Registrar.soundEvent(path, () -> SoundEvent.of(Registrar.id(path)), sound -> {
+		Registrar.soundEvent(path, () -> SoundEvent.createVariableRangeEvent(Registrar.id(path)), sound -> {
 			setter.accept(sound);
 			VOICE_BY_SLOT.put(slot, sound);
 		});

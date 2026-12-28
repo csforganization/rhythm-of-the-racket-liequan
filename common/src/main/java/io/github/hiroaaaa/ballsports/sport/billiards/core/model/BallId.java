@@ -27,6 +27,7 @@ public enum BallId {
 	SNOOKER_PINK(20),
 	SNOOKER_BLACK(21);
 
+	private static final BallId[] BY_NUMBER = values();
 	public static final int TOTAL_COUNT = 22;
 	public static final BallId[] SNOOKER_COLOR_ORDER = new BallId[]{
 			SNOOKER_YELLOW, SNOOKER_GREEN, SNOOKER_BROWN, SNOOKER_BLUE, SNOOKER_PINK, SNOOKER_BLACK
@@ -77,10 +78,9 @@ public enum BallId {
 	}
 
 	public static BallId byNumber(int number) {
-		BallId[] all = values();
-		if (number < 0 || number >= all.length) {
+		if (number < 0 || number >= BY_NUMBER.length) {
 			throw new IllegalArgumentException("Invalid ball number: " + number);
 		}
-		return all[number];
+		return BY_NUMBER[number];
 	}
 }

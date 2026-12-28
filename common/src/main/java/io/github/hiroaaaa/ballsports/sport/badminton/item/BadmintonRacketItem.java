@@ -1,10 +1,10 @@
 package io.github.hiroaaaa.ballsports.sport.badminton.item;
 
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.component.type.DyedColorComponent;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.world.item.component.DyedItemColor;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 
 /**
  * 羽毛球拍（玩家与女仆共用）：
@@ -16,17 +16,17 @@ public class BadmintonRacketItem extends Item {
 
 	public static final int DEFAULT_COLOR = 0x0EA5E9;
 
-	public BadmintonRacketItem(Settings settings) {
+	public BadmintonRacketItem(Properties settings) {
 		super(settings);
 	}
 
 	public int getColor(ItemStack stack) {
-		DyedColorComponent dyed = stack.get(DataComponentTypes.DYED_COLOR);
+		DyedItemColor dyed = stack.get(DataComponents.DYED_COLOR);
 		return dyed != null ? dyed.rgb() : DEFAULT_COLOR;
 	}
 
 	public void setColor(ItemStack stack, int rgb) {
-		stack.set(DataComponentTypes.DYED_COLOR, new DyedColorComponent(rgb & 0xFFFFFF, true));
+		stack.set(DataComponents.DYED_COLOR, new DyedItemColor(rgb & 0xFFFFFF));
 	}
 
 	public static ItemStack dyedStack(int rgb) {
@@ -45,14 +45,14 @@ public class BadmintonRacketItem extends Item {
 		if (entity == null) {
 			return false;
 		}
-		return entity.getMainHandStack().getItem() instanceof BadmintonRacketItem
-				|| entity.getOffHandStack().getItem() instanceof BadmintonRacketItem;
+		return entity.getMainHandItem().getItem() instanceof BadmintonRacketItem
+				|| entity.getOffhandItem().getItem() instanceof BadmintonRacketItem;
 	}
 
 	public static boolean isHoldingAnyRacket(LivingEntity entity) {
 		if (entity == null) {
 			return false;
 		}
-		return isAnyRacket(entity.getMainHandStack()) || isAnyRacket(entity.getOffHandStack());
+		return isAnyRacket(entity.getMainHandItem()) || isAnyRacket(entity.getOffhandItem());
 	}
 }

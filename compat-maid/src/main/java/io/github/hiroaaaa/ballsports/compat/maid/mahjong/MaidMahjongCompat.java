@@ -1,5 +1,7 @@
 package io.github.hiroaaaa.ballsports.compat.maid.mahjong;
 
+import io.github.hiroaaaa.ballsports.core.match.ParticipantNames;
+import io.github.hiroaaaa.ballsports.compat.maid.MaidSportsMovement;
 import com.github.tartaricacid.touhoulittlemaid.api.event.MaidPlaySoundEvent;
 import com.github.tartaricacid.touhoulittlemaid.entity.chatbubble.implement.TextChatBubbleData;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
@@ -7,16 +9,14 @@ import io.github.hiroaaaa.ballsports.BallSportsMod;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongMaidBridge;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongSeatEntity;
 import io.github.hiroaaaa.ballsports.mahjong.world.MahjongTableLayout;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.particle.ParticleEffect;
-import net.minecraft.particle.ParticleTypes;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.text.Text;
-import net.minecraft.util.Hand;
-import net.minecraft.util.math.BlockPos;
-import net.neoforged.bus.api.EventPriority;
-import net.neoforged.neoforge.common.NeoForge;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.core.particles.ParticleOptions;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.core.BlockPos;
 
 import java.util.Map;
 import java.util.UUID;
@@ -74,7 +74,7 @@ public final class MaidMahjongCompat implements MahjongMaidBridge {
     }
 
     @Override
-    public boolean canInviteMaid(Entity entity, PlayerEntity requester) {
+    public boolean canInviteMaid(Entity entity, Player requester) {
         return isAvailable() && handler.canInvite(entity, requester);
     }
 
@@ -154,10 +154,10 @@ public final class MaidMahjongCompat implements MahjongMaidBridge {
                 return;
             }
             audioHookRegistered = true;
-            NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, false, MaidPlaySoundEvent.class, event -> {
+            MaidPlaySoundEvent.CALLBACK.register(cn.sh1rocu.touhoulittlemaid.TouhouLittleMaidFabric.HIGHEST, event -> {
                 EntityMaid maid = event.getMaid();
                 if (maid != null
-                    && Boolean.TRUE.equals(mutedMaids.get(maid.getUuid()))
+                    && Boolean.TRUE.equals(mutedMaids.get(maid.getUUID()))
                     && maid.getVehicle() instanceof MahjongSeatEntity) {
                     event.setCanceled(true);
                 }
@@ -168,25 +168,25 @@ public final class MaidMahjongCompat implements MahjongMaidBridge {
             return entity instanceof EntityMaid;
         }
 
-        boolean canInvite(Entity entity, PlayerEntity requester) {
+        boolean canInvite(Entity entity, Player requester) {
             if (!(entity instanceof EntityMaid)) {
                 return false;
             }
             EntityMaid maid = (EntityMaid) entity;
-            if (!maid.isAlive() || !maid.isTamed() || maid.hasVehicle()) {
+            if (!maid.isAlive() || !maid.isTame() || maid.isPassenger()) {
                 return false;
             }
             if (requester == null) {
                 return true;
             }
-            return maid.getOwnerUuid() != null && maid.getOwnerUuid().equals(requester.getUuid());
+            return MaidSportsMovement.ownerId(maid) != null && MaidSportsMovement.ownerId(maid).equals(requester.getUUID());
         }
 
         String displayName(Entity entity) {
             if (entity == null) {
                 return "";
             }
-            return entity.getDisplayName().getString();
+            return ParticipantNames.snapshot(entity);
         }
 
         boolean isBoundAtTable(Entity entity, BlockPos tablePos) {
@@ -194,7 +194,7 @@ public final class MaidMahjongCompat implements MahjongMaidBridge {
                 return false;
             }
             EntityMaid maid = (EntityMaid) entity;
-            if (!savedStates.containsKey(maid.getUuid())) {
+            if (!savedStates.containsKey(maid.getUUID())) {
                 return false;
             }
             if (!(maid.getVehicle() instanceof MahjongSeatEntity)) {
@@ -208,15 +208,15 @@ public final class MaidMahjongCompat implements MahjongMaidBridge {
                 return;
             }
             EntityMaid maid = (EntityMaid) entity;
-            boolean alreadySaved = savedStates.containsKey(maid.getUuid());
-            savedStates.putIfAbsent(maid.getUuid(),
+            boolean alreadySaved = savedStates.containsKey(maid.getUUID());
+            savedStates.putIfAbsent(maid.getUUID(),
                 new SavedMaidState(maid.isMaidInSittingPose(), maid.isSilent(), seat));
             maid.getNavigation().stop();
             maid.setInSittingPose(false);
             float yaw = MahjongSeatEntity.seatFacingYaw(seat);
-            maid.setYaw(yaw);
-            maid.setHeadYaw(yaw);
-            maid.bodyYaw = yaw;
+            maid.setYRot(yaw);
+            maid.setYHeadRot(yaw);
+            maid.yBodyRot = yaw;
             if (!alreadySaved) {
                 triggerReaction(maid, MahjongMaidEvent.SIT, "chatbubble.ballsports.mahjong.maid.sit");
             }
@@ -227,7 +227,7 @@ public final class MaidMahjongCompat implements MahjongMaidBridge {
                 return;
             }
             EntityMaid maid = (EntityMaid) entity;
-            UUID id = maid.getUuid();
+            UUID id = maid.getUUID();
             if (muted) {
                 savedStates.putIfAbsent(id,
                     new SavedMaidState(maid.isMaidInSittingPose(), maid.isSilent(), 0));
@@ -245,7 +245,7 @@ public final class MaidMahjongCompat implements MahjongMaidBridge {
                 return;
             }
             EntityMaid maid = (EntityMaid) entity;
-            UUID id = maid.getUuid();
+            UUID id = maid.getUUID();
             SavedMaidState prev = savedStates.remove(id);
             mutedMaids.remove(id);
             lastBubbleTimeMs.remove(id);
@@ -264,7 +264,7 @@ public final class MaidMahjongCompat implements MahjongMaidBridge {
                 return;
             }
             EntityMaid maid = (EntityMaid) entity;
-            maid.setVelocity(net.minecraft.util.math.Vec3d.ZERO);
+            maid.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
             maid.fallDistance = 0.0F;
             onDismounted(maid);
         }
@@ -276,9 +276,9 @@ public final class MaidMahjongCompat implements MahjongMaidBridge {
             EntityMaid maid = (EntityMaid) entity;
             if (maid.getVehicle() instanceof MahjongSeatEntity) {
                 float yaw = MahjongSeatEntity.seatFacingYaw(((MahjongSeatEntity) maid.getVehicle()).getSeatIndex());
-                maid.setYaw(yaw);
-                maid.setHeadYaw(yaw);
-                maid.bodyYaw = yaw;
+                maid.setYRot(yaw);
+                maid.setYHeadRot(yaw);
+                maid.yBodyRot = yaw;
             }
 
             if (event == MahjongMaidEvent.DRAW || event == MahjongMaidEvent.DISCARD
@@ -287,14 +287,14 @@ public final class MaidMahjongCompat implements MahjongMaidBridge {
                 || event == MahjongMaidEvent.HU) {
                 // 清空上一帧极短未过半的挥手冷却（例如高 AI 倍速下摸牌与出牌仅间隔 2~3 ticks），确保动作包稳定下发全追踪客户端
                 if (event != MahjongMaidEvent.DRAW) {
-                    maid.handSwinging = false;
-                    maid.handSwingTicks = 0;
+                    maid.swinging = false;
+                    maid.swingTime = 0;
                 }
-                maid.swingHand(Hand.MAIN_HAND, true);
+                maid.swing(InteractionHand.MAIN_HAND, true);
             }
 
-            if (maid.getWorld() instanceof ServerWorld) {
-                ServerWorld sw = (ServerWorld) maid.getWorld();
+            if (maid.level() instanceof ServerLevel) {
+                ServerLevel sw = (ServerLevel) maid.level();
                 if (event == MahjongMaidEvent.HU) {
                     spawnMaidParticles(sw, maid, ParticleTypes.HEART, 10, 0.35);
                     spawnMaidParticles(sw, maid, ParticleTypes.HAPPY_VILLAGER, 8, 0.40);
@@ -322,18 +322,18 @@ public final class MaidMahjongCompat implements MahjongMaidBridge {
             }
         }
 
-        private static void spawnMaidParticles(ServerWorld sw, EntityMaid maid, ParticleEffect type, int count, double spread) {
-            sw.spawnParticles(type, maid.getX(), maid.getEyeY() + 0.22, maid.getZ(), count, spread, 0.20, spread, 0.02);
+        private static void spawnMaidParticles(ServerLevel sw, EntityMaid maid, ParticleOptions type, int count, double spread) {
+            sw.sendParticles(type, maid.getX(), maid.getEyeY() + 0.22, maid.getZ(), count, spread, 0.20, spread, 0.02);
         }
 
         private void pushBubble(EntityMaid maid, String translationKey, boolean type2, boolean bypassCooldown) {
             long now = System.currentTimeMillis();
-            Long prev = lastBubbleTimeMs.get(maid.getUuid());
+            Long prev = lastBubbleTimeMs.get(maid.getUUID());
             if (!bypassCooldown && prev != null && (now - prev.longValue()) < 1600L) {
                 return;
             }
-            lastBubbleTimeMs.put(maid.getUuid(), Long.valueOf(now));
-            Text msg = Text.translatable(translationKey);
+            lastBubbleTimeMs.put(maid.getUUID(), Long.valueOf(now));
+            Component msg = Component.translatable(translationKey);
             TextChatBubbleData data = type2 ? TextChatBubbleData.type2(msg) : TextChatBubbleData.type1(msg);
             maid.getChatBubbleManager().addChatBubble(data);
         }

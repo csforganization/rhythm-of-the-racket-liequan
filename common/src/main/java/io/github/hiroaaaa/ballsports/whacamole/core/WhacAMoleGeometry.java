@@ -11,6 +11,17 @@ public final class WhacAMoleGeometry {
     public static final double[] HOLE_LOCAL_Z = {3.6 / 16.0, 7.25 / 16.0, 10.9 / 16.0};
     public static final double HOLE_PICK_RADIUS = 0.145;
     public static final double HOLE_RING_RADIUS = 0.112;
+    public static final float BODY_HEIGHT = 0.23F;
+    public static final float BODY_RADIUS = 0.088F;
+
+    public static float bottom(WhacHoleState hole, float extension) {
+        return (float) DECK_Y + (hole.stage == WhacHoleState.Stage.BONKED ? 0.005F
+                : Math.max(-BODY_HEIGHT * 0.72F, (extension - 0.85F) * BODY_HEIGHT * 0.92F));
+    }
+
+    public static float bodyHeight(float extension) {
+        return BODY_HEIGHT * Math.min(1.0F, extension * 1.15F);
+    }
 
     private WhacAMoleGeometry() {
     }

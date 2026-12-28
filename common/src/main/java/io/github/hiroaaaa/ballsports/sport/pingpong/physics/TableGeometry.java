@@ -2,6 +2,7 @@ package io.github.hiroaaaa.ballsports.sport.pingpong.physics;
 
 
 import io.github.hiroaaaa.ballsports.core.util.LoadedArea;
+import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.core.util.PlayerHand;
 import io.github.hiroaaaa.ballsports.core.util.StrokeType;
 import io.github.hiroaaaa.ballsports.sport.pingpong.block.GiantPingPongTableBlock;
@@ -10,16 +11,16 @@ import io.github.hiroaaaa.ballsports.sport.pingpong.block.PingPongTableBlock;
 import io.github.hiroaaaa.ballsports.sport.pingpong.entity.PingPongBallEntity;
 import io.github.hiroaaaa.ballsports.sport.pingpong.physics.PingPongContact;
 import io.github.hiroaaaa.ballsports.sport.pingpong.physics.PingPongPhysics;
-import net.minecraft.block.BlockState;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.util.Arm;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.World;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.util.Mth;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.level.Level;
 
-import net.minecraft.util.math.random.Random;
+import net.minecraft.util.RandomSource;
 
 import java.util.Collections;
 import java.util.List;
@@ -66,14 +67,14 @@ public final class TableGeometry {
 	public static final class TableSpec {
 		public final boolean isGiant;
 		public final BlockPos anchor;
-		public final Vec3d center;
+		public final Vec3 center;
 		public final boolean alongX;
 		public final double halfAlong;
 		public final double halfAcross;
 		public final double topY;
 		public final double netHeight;
 
-		public TableSpec(boolean isGiant, BlockPos anchor, Vec3d center, boolean alongX,
+		public TableSpec(boolean isGiant, BlockPos anchor, Vec3 center, boolean alongX,
 						 double halfAlong, double halfAcross, double topY, double netHeight) {
 			this.isGiant = isGiant;
 			this.anchor = anchor;
@@ -93,7 +94,7 @@ public final class TableGeometry {
 			return this.isGiant ? 4.15 : 1.0;
 		}
 
-		public double distanceOutside(Vec3d pos) {
+		public double distanceOutside(Vec3 pos) {
 			if (this.center == null || pos == null) {
 				return Double.MAX_VALUE;
 			}
@@ -104,8 +105,12 @@ public final class TableGeometry {
 			return Math.hypot(ox, oz);
 		}
 
+		public boolean withinReach(Vec3 pos) {
+			return distanceOutside(pos) < (isGiant ? 2.4 : IN_TABLE_DISTANCE);
+		}
+
 		/** 判定球体（含白线/台缘容差 extraMargin）是否在球台有效顶面投影范围之内。 */
-		public boolean isWithinTableSurface(Vec3d pos, double extraMargin) {
+		public boolean isWithinTableSurface(Vec3 pos, double extraMargin) {
 			if (this.center == null || pos == null) {
 				return false;
 			}
@@ -130,21 +135,21 @@ public final class TableGeometry {
 		}
 	}
 
-	private static final Map<World, ConcurrentHashMap<BlockPos, TableSpec>> GIANT_TABLES =
-			Collections.synchronizedMap(new WeakHashMap<World, ConcurrentHashMap<BlockPos, TableSpec>>());
+	private static final Map<Level, ConcurrentHashMap<BlockPos, TableSpec>> GIANT_TABLES =
+			Collections.synchronizedMap(new WeakHashMap<Level, ConcurrentHashMap<BlockPos, TableSpec>>());
 
-	public static TableSpec standardSpec(BlockPos anchor, Vec3d center, boolean alongX) {
+	public static TableSpec standardSpec(BlockPos anchor, Vec3 center, boolean alongX) {
 		return new TableSpec(false, anchor, center, alongX,
 				TABLE_HALF_ALONG, TABLE_HALF_ACROSS, PingPongTableBlock.TOP_Y, PingPongTableBlock.NET_HEIGHT);
 	}
 
-	public static TableSpec giantSpec(BlockPos corePos, Vec3d center, boolean alongX) {
+	public static TableSpec giantSpec(BlockPos corePos, Vec3 center, boolean alongX) {
 		return new TableSpec(true, corePos, center, alongX,
 				GiantPingPongTableBlock.LENGTH * 0.5, GiantPingPongTableBlock.WIDTH * 0.5,
 				GiantPingPongTableBlock.TOP_Y, GiantPingPongTableBlock.NET_HEIGHT);
 	}
 
-	public static void registerGiantTable(World world, TableSpec spec) {
+	public static void registerGiantTable(Level world, TableSpec spec) {
 		if (world == null || spec == null || spec.anchor == null) {
 			return;
 		}
@@ -158,10 +163,10 @@ public final class TableGeometry {
 				}
 			}
 		}
-		map.put(spec.anchor.toImmutable(), spec);
+		map.put(spec.anchor.immutable(), spec);
 	}
 
-	public static void unregisterGiantTable(World world, BlockPos corePos) {
+	public static void unregisterGiantTable(Level world, BlockPos corePos) {
 		if (world == null || corePos == null) {
 			return;
 		}
@@ -171,19 +176,23 @@ public final class TableGeometry {
 		}
 	}
 
+	public static void pruneClientGiantTables(Level world) {
+		LoadedBlocks.pruneClientAnchors(world, GIANT_TABLES.get(world), ModBlocks.GIANT_PINGPONG_CORE);
+	}
+
 	public static void clearClientGiantTables() {
 		synchronized (GIANT_TABLES) {
-			java.util.Iterator<Map.Entry<World, ConcurrentHashMap<BlockPos, TableSpec>>> it = GIANT_TABLES.entrySet().iterator();
+			java.util.Iterator<Map.Entry<Level, ConcurrentHashMap<BlockPos, TableSpec>>> it = GIANT_TABLES.entrySet().iterator();
 			while (it.hasNext()) {
-				World w = it.next().getKey();
-				if (w == null || w.isClient) {
+				Level w = it.next().getKey();
+				if (w == null || w.isClientSide()) {
 					it.remove();
 				}
 			}
 		}
 	}
 
-	public static TableSpec findGiantTableContaining(World world, BlockPos pos) {
+	public static TableSpec findGiantTableContaining(Level world, BlockPos pos) {
 		if (world == null || pos == null) {
 			return null;
 		}
@@ -199,7 +208,7 @@ public final class TableGeometry {
 		return null;
 	}
 
-	public static TableSpec findGiantTableNear(World world, Vec3d from, double maxEdgeDist) {
+	public static TableSpec findGiantTableNear(Level world, Vec3 from, double maxEdgeDist) {
 		if (world == null || from == null) {
 			return null;
 		}
@@ -223,17 +232,17 @@ public final class TableGeometry {
 	}
 
 	/** 查找最近的球台完整规格（自动兼容 3×5 标准台与 19×31 巨型台）。 */
-	public static TableSpec findTableSpec(World world, Vec3d from) {
+	public static TableSpec findTableSpec(Level world, Vec3 from) {
 		if (world == null || from == null) {
 			return null;
 		}
 		TableSpec giant = findGiantTableNear(world, from, 42.0);
 		BlockPos stdAnchor = findStandardTable(world, from);
-		if (stdAnchor == null || !world.isChunkLoaded(stdAnchor)) {
+		if (stdAnchor == null || !world.hasChunkAt(stdAnchor)) {
 			return giant;
 		}
 		BlockState stdState = world.getBlockState(stdAnchor);
-		boolean stdAlongX = !stdState.isOf(ModBlocks.PINGPONG_TABLE) || stdState.get(PingPongTableBlock.ALONG_X);
+		boolean stdAlongX = !stdState.is(ModBlocks.PINGPONG_TABLE) || stdState.getValue(PingPongTableBlock.ALONG_X);
 		TableSpec stdSpec = standardSpec(stdAnchor, PingPongTableBlock.tableCenter(stdAnchor, stdState), stdAlongX);
 		if (giant == null) {
 			return stdSpec;
@@ -241,20 +250,20 @@ public final class TableGeometry {
 		return giant.distanceOutside(from) <= stdSpec.distanceOutside(from) ? giant : stdSpec;
 	}
 
-	public static boolean isAlongX(World world, BlockPos anchor) {
+	public static boolean isAlongX(Level world, BlockPos anchor) {
 		if (world == null || anchor == null) {
 			return true;
 		}
-		if (!world.isChunkLoaded(anchor)) return true;
+		if (!world.hasChunkAt(anchor)) return true;
 		BlockState state = world.getBlockState(anchor);
-		if (state.isOf(ModBlocks.PINGPONG_TABLE)) {
-			return state.get(PingPongTableBlock.ALONG_X);
+		if (state.is(ModBlocks.PINGPONG_TABLE)) {
+			return state.getValue(PingPongTableBlock.ALONG_X);
 		}
 		if (GiantPingPongTableBlock.isGiantTablePart(state)) {
-			return state.get(GiantPingPongTableBlock.ALONG_X);
+			return state.getValue(GiantPingPongTableBlock.ALONG_X);
 		}
-		if (state.isOf(ModBlocks.GIANT_PINGPONG_NET)) {
-			return state.get(io.github.hiroaaaa.ballsports.sport.pingpong.block.GiantPingPongNetBlock.ALONG_X);
+		if (state.is(ModBlocks.GIANT_PINGPONG_NET)) {
+			return state.getValue(io.github.hiroaaaa.ballsports.sport.pingpong.block.GiantPingPongNetBlock.ALONG_X);
 		}
 		return true;
 	}
@@ -264,40 +273,40 @@ public final class TableGeometry {
 	 * 供相对出球方向、自动正反手、自动倾角求解与击球判定共用。
 	 */
 	public static final class SpatialContext {
-		public final Vec3d playerPos;
-		public final Vec3d playerEye;
-		public final Vec3d playerLook;
+		public final Vec3 playerPos;
+		public final Vec3 playerEye;
+		public final Vec3 playerLook;
 		public final boolean hasTable;
-		public final Vec3d tableCenter;
+		public final Vec3 tableCenter;
 		public final boolean tableAlongX;
-		public final Vec3d outward;
-		public final Vec3d toward;
+		public final Vec3 outward;
+		public final Vec3 toward;
 		public final boolean hasBall;
-		public final Vec3d ballPos;
-		public final Vec3d ballVelocity;
-		public final Vec3d ballSpin;
-		public final Vec3d playerToBall;
+		public final Vec3 ballPos;
+		public final Vec3 ballVelocity;
+		public final Vec3 ballSpin;
+		public final Vec3 playerToBall;
 		public final double ballDistance;
 		public final double distToNet;
 		public final double distToFarEdge;
 		public final boolean isServe;
 		public final TableSpec tableSpec;
 
-		public SpatialContext(Vec3d playerPos, Vec3d playerEye, Vec3d playerLook,
-							  boolean hasTable, Vec3d tableCenter, boolean tableAlongX,
-							  Vec3d outward, Vec3d toward,
-							  boolean hasBall, Vec3d ballPos, Vec3d ballVelocity, Vec3d ballSpin,
-							  Vec3d playerToBall, double ballDistance,
+		public SpatialContext(Vec3 playerPos, Vec3 playerEye, Vec3 playerLook,
+							  boolean hasTable, Vec3 tableCenter, boolean tableAlongX,
+							  Vec3 outward, Vec3 toward,
+							  boolean hasBall, Vec3 ballPos, Vec3 ballVelocity, Vec3 ballSpin,
+							  Vec3 playerToBall, double ballDistance,
 							  double distToNet, double distToFarEdge, boolean isServe) {
 			this(playerPos, playerEye, playerLook, hasTable, tableCenter, tableAlongX, outward, toward,
 					hasBall, ballPos, ballVelocity, ballSpin, playerToBall, ballDistance, distToNet, distToFarEdge, isServe, null);
 		}
 
-		public SpatialContext(Vec3d playerPos, Vec3d playerEye, Vec3d playerLook,
-							  boolean hasTable, Vec3d tableCenter, boolean tableAlongX,
-							  Vec3d outward, Vec3d toward,
-							  boolean hasBall, Vec3d ballPos, Vec3d ballVelocity, Vec3d ballSpin,
-							  Vec3d playerToBall, double ballDistance,
+		public SpatialContext(Vec3 playerPos, Vec3 playerEye, Vec3 playerLook,
+							  boolean hasTable, Vec3 tableCenter, boolean tableAlongX,
+							  Vec3 outward, Vec3 toward,
+							  boolean hasBall, Vec3 ballPos, Vec3 ballVelocity, Vec3 ballSpin,
+							  Vec3 playerToBall, double ballDistance,
 							  double distToNet, double distToFarEdge, boolean isServe,
 							  TableSpec tableSpec) {
 			this.playerPos = playerPos;
@@ -325,19 +334,19 @@ public final class TableGeometry {
 	}
 
 	/** 采集玩家（或女仆等生物）、球台与球的实时空间位置快照。 */
-	public static SpatialContext captureContext(World world, LivingEntity player, PingPongBallEntity explicitBall) {
-		Vec3d pPos = player != null ? player.getPos() : Vec3d.ZERO;
-		Vec3d pEye = player != null ? player.getEyePos() : Vec3d.ZERO;
-		Vec3d pLook = player != null ? player.getRotationVec(1.0F) : new Vec3d(0.0, 0.0, 1.0);
+	public static SpatialContext captureContext(Level world, LivingEntity player, PingPongBallEntity explicitBall) {
+		Vec3 pPos = player != null ? player.position() : Vec3.ZERO;
+		Vec3 pEye = player != null ? player.getEyePosition() : Vec3.ZERO;
+		Vec3 pLook = player != null ? player.getViewVector(1.0F) : new Vec3(0.0, 0.0, 1.0);
 
 		TableSpec spec = (world != null && player != null) ? findTableSpec(world, pPos) : null;
 		boolean hasTable = spec != null;
-		Vec3d tableCenter = hasTable ? spec.center : Vec3d.ZERO;
+		Vec3 tableCenter = hasTable ? spec.center : Vec3.ZERO;
 		boolean alongX = !hasTable || spec.alongX;
-		Vec3d outward = hasTable ? outwardFrom(tableCenter, pPos) : Vec3d.ZERO;
-		Vec3d toward = outward.lengthSquared() < 1.0e-8 ? horizontalLook(pLook) : outward.multiply(-1.0);
-		if (toward.lengthSquared() < 1.0e-8) {
-			toward = new Vec3d(0.0, 0.0, 1.0);
+		Vec3 outward = hasTable ? outwardFrom(tableCenter, pPos) : Vec3.ZERO;
+		Vec3 toward = outward.lengthSqr() < 1.0e-8 ? horizontalLook(pLook) : outward.scale(-1.0);
+		if (toward.lengthSqr() < 1.0e-8) {
+			toward = new Vec3(0.0, 0.0, 1.0);
 		}
 
 		PingPongBallEntity ball = explicitBall;
@@ -346,16 +355,16 @@ public final class TableGeometry {
 		}
 		boolean hasBall = ball != null && !ball.isRemoved();
 		boolean isServe = hasBall && ball.isAwaitingServe();
-		Vec3d bPos = hasBall ? ball.getBoundingBox().getCenter() : Vec3d.ZERO;
-		Vec3d bVel = hasBall ? ball.getVelocity() : Vec3d.ZERO;
-		Vec3d bSpin = hasBall ? ball.getSpin() : Vec3d.ZERO;
-		Vec3d rel = hasBall ? bPos.subtract(pPos) : Vec3d.ZERO;
+		Vec3 bPos = hasBall ? ball.getBoundingBox().getCenter() : Vec3.ZERO;
+		Vec3 bVel = hasBall ? ball.getDeltaMovement() : Vec3.ZERO;
+		Vec3 bSpin = hasBall ? ball.getSpin() : Vec3.ZERO;
+		Vec3 rel = hasBall ? bPos.subtract(pPos) : Vec3.ZERO;
 		double bDist = hasBall ? rel.length() : Double.MAX_VALUE;
 
 		double distNet = 3.00;
 		double distFar = 5.50;
 		if (hasTable) {
-			Vec3d refPos = hasBall ? bPos : pPos.add(toward.multiply(0.55));
+			Vec3 refPos = hasBall ? bPos : pPos.add(toward.scale(0.55));
 			double[] range = oppositeTableRange(spec, toward, refPos, toward);
 			distNet = range[0];
 			distFar = range[1];
@@ -366,11 +375,11 @@ public final class TableGeometry {
 	}
 
 	/** 计算从 refPos 沿指定水平出球方向到达「对面半台」球网线与对端台缘的精确距离 [distNet, distFar]。 */
-	public static double[] oppositeTableRange(SpatialContext ctx, Vec3d outgoingDir) {
+	public static double[] oppositeTableRange(SpatialContext ctx, Vec3 outgoingDir) {
 		if (ctx == null || !ctx.hasTable) {
 			return new double[]{3.00, 5.50};
 		}
-		Vec3d refPos = ctx.hasBall ? ctx.ballPos : ctx.playerPos.add(ctx.toward.multiply(0.55));
+		Vec3 refPos = ctx.hasBall ? ctx.ballPos : ctx.playerPos.add(ctx.toward.scale(0.55));
 		if (ctx.tableSpec != null) {
 			return oppositeTableRange(ctx.tableSpec, ctx.toward, refPos, outgoingDir);
 		}
@@ -378,8 +387,8 @@ public final class TableGeometry {
 	}
 
 	/** 计算从 refPos 沿指定水平出球方向到达「对面半台」球网线与对端台缘的精确距离 [distNet, distFar]。 */
-	public static double[] oppositeTableRange(TableSpec spec, Vec3d toward,
-												Vec3d refPos, Vec3d outgoingDir) {
+	public static double[] oppositeTableRange(TableSpec spec, Vec3 toward,
+												Vec3 refPos, Vec3 outgoingDir) {
 		if (spec == null) {
 			return new double[]{3.00, 5.50};
 		}
@@ -388,29 +397,29 @@ public final class TableGeometry {
 	}
 
 	/** 计算从 refPos 沿指定水平出球方向到达「对面半台」球网线与对端台缘的精确距离 [distNet, distFar]。 */
-	public static double[] oppositeTableRange(Vec3d tableCenter, boolean alongX, Vec3d toward,
-												Vec3d refPos, Vec3d outgoingDir) {
+	public static double[] oppositeTableRange(Vec3 tableCenter, boolean alongX, Vec3 toward,
+												Vec3 refPos, Vec3 outgoingDir) {
 		return oppositeTableRange(tableCenter, alongX, toward, refPos, outgoingDir,
 				TABLE_HALF_ALONG, TABLE_HALF_ACROSS, false);
 	}
 
-	private static double[] oppositeTableRange(Vec3d tableCenter, boolean alongX, Vec3d toward,
-												 Vec3d refPos, Vec3d outgoingDir,
+	private static double[] oppositeTableRange(Vec3 tableCenter, boolean alongX, Vec3 toward,
+												 Vec3 refPos, Vec3 outgoingDir,
 												 double halfAlong, double halfAcross, boolean isGiant) {
-		Vec3d uAxis = longAxisFor(alongX, toward);
-		Vec3d wAxis = uAxis.crossProduct(new Vec3d(0.0, 1.0, 0.0)).normalize();
-		Vec3d dir = horizontalLook(outgoingDir);
-		if (dir.lengthSquared() < 1.0e-8) {
+		Vec3 uAxis = longAxisFor(alongX, toward);
+		Vec3 wAxis = uAxis.cross(new Vec3(0.0, 1.0, 0.0)).normalize();
+		Vec3 dir = horizontalLook(outgoingDir);
+		if (dir.lengthSqr() < 1.0e-8) {
 			dir = uAxis;
 		}
-		Vec3d rel = refPos.subtract(tableCenter);
-		double u0 = rel.dotProduct(uAxis);
-		double w0 = rel.dotProduct(wAxis);
-		double du = Math.max(0.20, dir.dotProduct(uAxis));
-		double dw = dir.dotProduct(wAxis);
+		Vec3 rel = refPos.subtract(tableCenter);
+		double u0 = rel.dot(uAxis);
+		double w0 = rel.dot(wAxis);
+		double du = Math.max(0.20, dir.dot(uAxis));
+		double dw = dir.dot(wAxis);
 
 		double maxNet = isGiant ? 36.0 : 6.00;
-		double distNet = MathHelper.clamp(-u0 / du, 0.25, maxNet);
+		double distNet = Mth.clamp(-u0 / du, 0.25, maxNet);
 		double tEndU = (halfAlong - u0) / du;
 		double tEndW = Double.POSITIVE_INFINITY;
 		if (Math.abs(dw) > 1.0e-5) {
@@ -425,33 +434,33 @@ public final class TableGeometry {
 		return new double[]{distNet, distFar};
 	}
 
-	public static Vec3d longAxisFor(boolean alongX, Vec3d toward) {
-		Vec3d axis = alongX ? new Vec3d(1.0, 0.0, 0.0) : new Vec3d(0.0, 0.0, 1.0);
-		return axis.dotProduct(toward) >= 0.0 ? axis : axis.multiply(-1.0);
+	public static Vec3 longAxisFor(boolean alongX, Vec3 toward) {
+		Vec3 axis = alongX ? new Vec3(1.0, 0.0, 0.0) : new Vec3(0.0, 0.0, 1.0);
+		return axis.dot(toward) >= 0.0 ? axis : axis.scale(-1.0);
 	}
 
 	/** 寻找击球者身边最相关的球（优先来球与活跃移动中的球，避免地面闲置球抢占判定）。 */
-	public static PingPongBallEntity findPrimaryBall(World world, LivingEntity player, Vec3d toward) {
+	public static PingPongBallEntity findPrimaryBall(Level world, LivingEntity player, Vec3 toward) {
 		return findPrimaryBall(world, player, toward, false);
 	}
 
 	/** 寻找击球者身边最相关的球（巨型场地扩大搜索范围）。 */
-	public static PingPongBallEntity findPrimaryBall(World world, LivingEntity player, Vec3d toward, boolean giantArena) {
+	public static PingPongBallEntity findPrimaryBall(Level world, LivingEntity player, Vec3 toward, boolean giantArena) {
 		if (world == null || player == null) {
 			return null;
 		}
-		Box search = player.getBoundingBox().expand(giantArena ? 36.0 : 9.5);
+		AABB search = player.getBoundingBox().inflate(giantArena ? 36.0 : 9.5);
 		List<PingPongBallEntity> balls = LoadedArea.entities(world, PingPongBallEntity.class, search, b -> true);
 		PingPongBallEntity best = null;
 		double bestScore = Double.MAX_VALUE;
-		Vec3d eye = player.getEyePos();
+		Vec3 eye = player.getEyePosition();
 		for (PingPongBallEntity ball : balls) {
-			Vec3d rel = ball.getPos().add(0.0, PingPongPhysics.BALL_RADIUS, 0.0).subtract(eye);
-			double distSq = rel.lengthSquared();
-			double forwardDot = rel.dotProduct(toward);
-			Vec3d vel = ball.getVelocity();
-			double speedSq = vel.lengthSquared();
-			boolean approaching = vel.dotProduct(toward) < -0.025;
+			Vec3 rel = ball.position().add(0.0, PingPongPhysics.BALL_RADIUS, 0.0).subtract(eye);
+			double distSq = rel.lengthSqr();
+			double forwardDot = rel.dot(toward);
+			Vec3 vel = ball.getDeltaMovement();
+			double speedSq = vel.lengthSqr();
+			boolean approaching = vel.dot(toward) < -0.025;
 			double penalty = forwardDot < -0.6 ? 18.0 : 0.0;
 			if (ball.isAwaitingServe()) {
 				penalty -= 12.0;
@@ -472,7 +481,7 @@ public final class TableGeometry {
 	}
 
 	/** 找球台：返回最近整张球台的某块方块坐标（优先台面中心），同时支持 3×5 标准台与 O(1) 登记的 19×31 巨型台。 */
-	public static BlockPos findTable(World world, Vec3d from) {
+	public static BlockPos findTable(Level world, Vec3 from) {
 		if (world == null || from == null) {
 			return null;
 		}
@@ -481,45 +490,43 @@ public final class TableGeometry {
 	}
 
 	/** 仅在附近 10 格内扫描标准 3×5 球台方块。 */
-	public static BlockPos findStandardTable(World world, Vec3d from) {
+	public static BlockPos findStandardTable(Level world, Vec3 from) {
 		if (world == null || from == null) {
 			return null;
 		}
-		BlockPos origin = BlockPos.ofFloored(from);
-		BlockPos best = null;
-		double bestDistance = Double.MAX_VALUE;
+		BlockPos origin = BlockPos.containing(from);
+		class Nearest {
+			BlockPos anchor;
+			double distance = Double.MAX_VALUE;
 
-		for (BlockPos pos : BlockPos.iterateOutwards(origin, 10, 3, 10)) {
-			if (!world.isChunkLoaded(pos)) continue;
-			BlockState state = world.getBlockState(pos);
-			if (!state.isOf(ModBlocks.PINGPONG_TABLE)) {
-				continue;
-			}
-			Vec3d center = PingPongTableBlock.tableCenter(pos, state);
-			double distance = center.squaredDistanceTo(from);
-			if (distance < bestDistance) {
-				bestDistance = distance;
-				best = pos.toImmutable();
+			void accept(BlockPos pos, BlockState state) {
+				double d = PingPongTableBlock.tableCenter(pos, state).distanceToSqr(from);
+				if (d < distance || (d == distance && anchor != null && pos.distManhattan(origin) < anchor.distManhattan(origin))) {
+					distance = d;
+					anchor = pos;
+				}
 			}
 		}
-		return best;
+		Nearest nearest = new Nearest();
+		LoadedBlocks.visit(world, origin, 10, 3, 3, state -> state.is(ModBlocks.PINGPONG_TABLE), nearest::accept);
+		return nearest.anchor;
 	}
 
 	/** 给定球台方块，算出整张球台（3×5 或 19×31）台面的精确几何中心。 */
-	public static Vec3d centerOf(World world, BlockPos blockPos) {
+	public static Vec3 centerOf(Level world, BlockPos blockPos) {
 		if (world == null || blockPos == null) {
-			return Vec3d.ZERO;
+			return Vec3.ZERO;
 		}
-		if (!world.isChunkLoaded(blockPos)) return Vec3d.ofCenter(blockPos);
+		if (!world.hasChunkAt(blockPos)) return Vec3.atCenterOf(blockPos);
 		BlockState state = world.getBlockState(blockPos);
-		if (state.isOf(ModBlocks.PINGPONG_TABLE)) {
+		if (state.is(ModBlocks.PINGPONG_TABLE)) {
 			return PingPongTableBlock.tableCenter(blockPos, state);
 		}
-		if (state.isOf(ModBlocks.GIANT_PINGPONG_CORE)) {
-			return GiantPingPongTableBlock.centerOfTable(blockPos, state.get(GiantPingPongTableBlock.ALONG_X));
+		if (state.is(ModBlocks.GIANT_PINGPONG_CORE)) {
+			return GiantPingPongTableBlock.centerOfTable(blockPos, state.getValue(GiantPingPongTableBlock.ALONG_X));
 		}
-		if (GiantPingPongTableBlock.isGiantTablePart(state) || state.isOf(ModBlocks.GIANT_PINGPONG_NET)) {
-			BlockPos probe = state.isOf(ModBlocks.GIANT_PINGPONG_NET) ? blockPos.down() : blockPos;
+		if (GiantPingPongTableBlock.isGiantTablePart(state) || state.is(ModBlocks.GIANT_PINGPONG_NET)) {
+			BlockPos probe = state.is(ModBlocks.GIANT_PINGPONG_NET) ? blockPos.below() : blockPos;
 			TableSpec spec = findGiantTableContaining(world, probe);
 			if (spec != null) {
 				return spec.center;
@@ -529,15 +536,15 @@ public final class TableGeometry {
 	}
 
 	/** 兼容无 World 调用的几何中心。 */
-	public static Vec3d centerOf(BlockPos anchor) {
-		return new Vec3d(anchor.getX() + 0.5, anchor.getY() + PingPongTableBlock.TOP_Y, anchor.getZ() + 0.5);
+	public static Vec3 centerOf(BlockPos anchor) {
+		return new Vec3(anchor.getX() + 0.5, anchor.getY() + PingPongTableBlock.TOP_Y, anchor.getZ() + 0.5);
 	}
 
 	/** 台面中心 → 玩家的水平单位向量；玩家站在台子正中时返回 Vec3d.ZERO。 */
-	public static Vec3d outward(World world, Vec3d playerPos) {
+	public static Vec3 outward(Level world, Vec3 playerPos) {
 		BlockPos anchor = findTable(world, playerPos);
 		if (anchor == null) {
-			return Vec3d.ZERO;
+			return Vec3.ZERO;
 		}
 		return outwardFrom(centerOf(world, anchor), playerPos);
 	}
@@ -546,13 +553,13 @@ public final class TableGeometry {
 	 * 台面中心 → 玩家的水平单位向量。
 	 * 玩家正好站在台子正中（水平距离极小）时返回 ZERO，调用方应退回「按视线」的旧逻辑。
 	 */
-	public static Vec3d outwardFrom(Vec3d tableCenter, Vec3d playerPos) {
+	public static Vec3 outwardFrom(Vec3 tableCenter, Vec3 playerPos) {
 		if (tableCenter == null || playerPos == null) {
-			return Vec3d.ZERO;
+			return Vec3.ZERO;
 		}
-		Vec3d flat = new Vec3d(playerPos.x - tableCenter.x, 0.0, playerPos.z - tableCenter.z);
-		if (flat.lengthSquared() < 1.0e-4) {
-			return Vec3d.ZERO;
+		Vec3 flat = new Vec3(playerPos.x - tableCenter.x, 0.0, playerPos.z - tableCenter.z);
+		if (flat.lengthSqr() < 1.0e-4) {
+			return Vec3.ZERO;
 		}
 		return flat.normalize();
 	}
@@ -565,7 +572,7 @@ public final class TableGeometry {
 	 * @param hand     当前手型
 	 * @param eyePos   玩家眼睛位置
 	 */
-	public static Vec3d paddlePoint(Vec3d eyePos, Vec3d lookUnit, Vec3d outward, PlayerHand hand) {
+	public static Vec3 paddlePoint(Vec3 eyePos, Vec3 lookUnit, Vec3 outward, PlayerHand hand) {
 		return paddlePoint(eyePos, lookUnit, outward, hand, 0.0);
 	}
 
@@ -585,7 +592,7 @@ public final class TableGeometry {
 	 *
 	 * @param windUp 引拍进度 0~1（= 蓄力比例；0 表示没引拍，击球点在准备位置）
 	 */
-	public static Vec3d paddlePoint(Vec3d eyePos, Vec3d lookUnit, Vec3d outward, PlayerHand hand, double windUp) {
+	public static Vec3 paddlePoint(Vec3 eyePos, Vec3 lookUnit, Vec3 outward, PlayerHand hand, double windUp) {
 		return paddlePoint(eyePos, lookUnit, outward, hand, windUp, false);
 	}
 
@@ -594,17 +601,17 @@ public final class TableGeometry {
 	 *
 	 * @param inTable 是否处于台内（由 {@link #inTable(World, Vec3d)} 判定后传入）
 	 */
-	public static Vec3d paddlePoint(Vec3d eyePos, Vec3d lookUnit, Vec3d outward, PlayerHand hand, double windUp,
+	public static Vec3 paddlePoint(Vec3 eyePos, Vec3 lookUnit, Vec3 outward, PlayerHand hand, double windUp,
 									boolean inTable) {
 		// 侧向：水平垂直于「我 → 台子中心」方向的那根轴。
 		// radial 指向玩家（背离球台），取 radial 与竖直轴的叉积得到玩家的右手方向。
-		Vec3d side = outward.lengthSquared() < 1.0e-8
+		Vec3 side = outward.lengthSqr() < 1.0e-8
 				? rightOfLook(lookUnit)
-				: new Vec3d(0.0, 1.0, 0.0).crossProduct(outward).normalize();
+				: new Vec3(0.0, 1.0, 0.0).cross(outward).normalize();
 
 		double sideSign = hand == PlayerHand.FOREHAND ? 1.0 : -1.0;
 		// 没有球台时 radial 为零，退化成「拍面在视线前方」，至少不朝身后挥
-		Vec3d forward = outward.lengthSquared() < 1.0e-8 ? horizontalLook(lookUnit) : outward.multiply(-1.0);
+		Vec3 forward = outward.lengthSqr() < 1.0e-8 ? horizontalLook(lookUnit) : outward.scale(-1.0);
 
 		double p = Math.max(0.0, Math.min(1.0, windUp));
 		double backOut;
@@ -628,8 +635,8 @@ public final class TableGeometry {
 		double reach = inTable ? IN_TABLE_REACH : 0.0;
 
 		return eyePos
-				.add(forward.multiply(FORWARD - backOut + reach))
-				.add(side.multiply(sideOut))
+				.add(forward.scale(FORWARD - backOut + reach))
+				.add(side.scale(sideOut))
 				.add(0.0, drop, 0.0);
 	}
 
@@ -637,18 +644,18 @@ public final class TableGeometry {
 	public static final double IN_TABLE_REACH = 0.45;
 
 	/** 计算空间点到球上一帧飞行线段的最近点。 */
-	public static Vec3d closestPointOnSegment(Vec3d point, Vec3d segStart, Vec3d segEnd) {
-		Vec3d ab = segEnd.subtract(segStart);
-		double lenSq = ab.lengthSquared();
+	public static Vec3 closestPointOnSegment(Vec3 point, Vec3 segStart, Vec3 segEnd) {
+		Vec3 ab = segEnd.subtract(segStart);
+		double lenSq = ab.lengthSqr();
 		if (lenSq < 1.0e-8) {
 			return segEnd;
 		}
-		double t = MathHelper.clamp(point.subtract(segStart).dotProduct(ab) / lenSq, 0.0, 1.0);
-		return segStart.add(ab.multiply(t));
+		double t = Mth.clamp(point.subtract(segStart).dot(ab) / lenSq, 0.0, 1.0);
+		return segStart.add(ab.scale(t));
 	}
 
 	/** 计算空间点到球上一帧飞行线段的最近距离（防止小球高速挥拍时在帧间穿拍而过）。 */
-	public static double distToSegment(Vec3d point, Vec3d segStart, Vec3d segEnd) {
+	public static double distToSegment(Vec3 point, Vec3 segStart, Vec3 segEnd) {
 		return point.distanceTo(closestPointOnSegment(point, segStart, segEnd));
 	}
 
@@ -656,23 +663,23 @@ public final class TableGeometry {
 	 * 计算乒乓球拍挥拍的最近击球距离；若来球轨迹最近点位于玩家水平朝向之后（{@code alongForward < behindLimit}）
 	 * 返回 {@link Double#POSITIVE_INFINITY} 过滤背后盲打。
 	 */
-	public static double pingPongReachDistance(Vec3d eyePos, Vec3d faceForward,
-											   Vec3d paddlePos, Vec3d chestCenter, Vec3d waistCenter,
-											   Vec3d inTableReachPos, boolean useInTableReach,
-											   Vec3d prevBallCenter, Vec3d ballCenter,
+	public static double pingPongReachDistance(Vec3 eyePos, Vec3 faceForward,
+											   Vec3 paddlePos, Vec3 chestCenter, Vec3 waistCenter,
+											   Vec3 inTableReachPos, boolean useInTableReach,
+											   Vec3 prevBallCenter, Vec3 ballCenter,
 											   double behindLimit) {
-		Vec3d closestPaddle = closestPointOnSegment(paddlePos, prevBallCenter, ballCenter);
+		Vec3 closestPaddle = closestPointOnSegment(paddlePos, prevBallCenter, ballCenter);
 		double bestDist = paddlePos.distanceTo(closestPaddle);
-		Vec3d bestClosest = closestPaddle;
+		Vec3 bestClosest = closestPaddle;
 
-		Vec3d closestChest = closestPointOnSegment(chestCenter, prevBallCenter, ballCenter);
+		Vec3 closestChest = closestPointOnSegment(chestCenter, prevBallCenter, ballCenter);
 		double dChest = chestCenter.distanceTo(closestChest);
 		if (dChest < bestDist) {
 			bestDist = dChest;
 			bestClosest = closestChest;
 		}
 
-		Vec3d closestWaist = closestPointOnSegment(waistCenter, prevBallCenter, ballCenter);
+		Vec3 closestWaist = closestPointOnSegment(waistCenter, prevBallCenter, ballCenter);
 		double dWaist = waistCenter.distanceTo(closestWaist);
 		if (dWaist < bestDist) {
 			bestDist = dWaist;
@@ -680,7 +687,7 @@ public final class TableGeometry {
 		}
 
 		if (useInTableReach && inTableReachPos != null) {
-			Vec3d closestInTable = closestPointOnSegment(inTableReachPos, prevBallCenter, ballCenter);
+			Vec3 closestInTable = closestPointOnSegment(inTableReachPos, prevBallCenter, ballCenter);
 			double dInTable = inTableReachPos.distanceTo(closestInTable);
 			if (dInTable < bestDist) {
 				bestDist = dInTable;
@@ -707,13 +714,9 @@ public final class TableGeometry {
 	 * 台内搓球时身体要往台内前倾、手臂也要向球伸出去 —— 渲染层按这个标志改姿态，
 	 * 命中判定也据此把击球点往前送一点。
 	 */
-	public static boolean inTable(World world, Vec3d playerPos) {
+	public static boolean inTable(Level world, Vec3 playerPos) {
 		TableSpec spec = findTableSpec(world, playerPos);
-		if (spec == null) {
-			return false;
-		}
-		double limit = spec.isGiant ? 2.4 : IN_TABLE_DISTANCE;
-		return spec.distanceOutside(playerPos) < limit;
+		return spec != null && spec.withinReach(playerPos);
 	}
 
 	/**
@@ -722,22 +725,22 @@ public final class TableGeometry {
 	 *   这样「跟球视角」下即便视线锁在球上，打出去的球依然是朝对面半台的；
 	 * - 没球台：退回原来的「按视线」，保持自由练习时的手感。
 	 */
-	public static Vec3d hitDirection(Vec3d lookUnit, Vec3d outward) {
-		if (outward.lengthSquared() < 1.0e-8) {
+	public static Vec3 hitDirection(Vec3 lookUnit, Vec3 outward) {
+		if (outward.lengthSqr() < 1.0e-8) {
 			return lookUnit.normalize();
 		}
-		Vec3d toward = outward.multiply(-1.0);
-		Vec3d horizontalLook = horizontalLook(lookUnit);
+		Vec3 toward = outward.scale(-1.0);
+		Vec3 horizontalLook = horizontalLook(lookUnit);
 		// 视线本来就在球的水平方向上，混一点保证「指向哪儿打到哪儿」的手感
-		Vec3d mixed = horizontalLook.lengthSquared() < 1.0e-8
+		Vec3 mixed = horizontalLook.lengthSqr() < 1.0e-8
 				? toward
-				: toward.multiply(0.60).add(horizontalLook.multiply(0.40));
+				: toward.scale(0.60).add(horizontalLook.scale(0.40));
 		return mixed.normalize();
 	}
 
 	/** 水平朝向球台中心的单位向量；正好在台子正上方时返回 ZERO。 */
-	public static Vec3d towardTable(World world, Vec3d playerPos) {
-		return outward(world, playerPos).multiply(-1.0);
+	public static Vec3 towardTable(Level world, Vec3 playerPos) {
+		return outward(world, playerPos).scale(-1.0);
 	}
 
 	/**
@@ -745,64 +748,64 @@ public final class TableGeometry {
 	 *
 	 * <p>优先顺着「人 → 球」的相对指向并锁定对面球台目标半区，保证玩家在台前任意位置击球都能自然飞向对方球台。
 	 */
-	public static Vec3d hitDirection(SpatialContext ctx) {
+	public static Vec3 hitDirection(SpatialContext ctx) {
 		if (ctx == null) {
-			return new Vec3d(1.0, 0.0, 0.0);
+			return new Vec3(1.0, 0.0, 0.0);
 		}
 		if (!ctx.hasTable) {
 			return ctx.hasBall && ctx.playerToBall.x * ctx.playerToBall.x + ctx.playerToBall.z * ctx.playerToBall.z > 0.04
-					? horizontalLook(ctx.playerToBall).multiply(0.45).add(horizontalLook(ctx.playerLook).multiply(0.55)).normalize()
+					? horizontalLook(ctx.playerToBall).scale(0.45).add(horizontalLook(ctx.playerLook).scale(0.55)).normalize()
 					: ctx.playerLook.normalize();
 		}
-		Vec3d axis = longAxisFor(ctx.tableAlongX, ctx.toward);
+		Vec3 axis = longAxisFor(ctx.tableAlongX, ctx.toward);
 		double halfAlong = ctx.tableSpec != null ? ctx.tableSpec.halfAlong : TABLE_HALF_ALONG;
-		Vec3d oppTarget = ctx.tableCenter.add(axis.multiply(halfAlong * 0.56));
-		Vec3d toOpp = ctx.hasBall ? horizontalLook(oppTarget.subtract(ctx.ballPos)) : axis;
-		if (toOpp.lengthSquared() < 1.0e-8) {
+		Vec3 oppTarget = ctx.tableCenter.add(axis.scale(halfAlong * 0.56));
+		Vec3 toOpp = ctx.hasBall ? horizontalLook(oppTarget.subtract(ctx.ballPos)) : axis;
+		if (toOpp.lengthSqr() < 1.0e-8) {
 			toOpp = axis;
 		}
-		Vec3d relHoriz = ctx.hasBall ? horizontalLook(ctx.playerToBall) : Vec3d.ZERO;
-		Vec3d lookHoriz = horizontalLook(ctx.playerLook);
-		Vec3d blended = toOpp.multiply(0.68);
-		if (relHoriz.lengthSquared() > 1.0e-8 && relHoriz.dotProduct(axis) > -0.25) {
-			blended = blended.add(relHoriz.multiply(0.18));
+		Vec3 relHoriz = ctx.hasBall ? horizontalLook(ctx.playerToBall) : Vec3.ZERO;
+		Vec3 lookHoriz = horizontalLook(ctx.playerLook);
+		Vec3 blended = toOpp.scale(0.68);
+		if (relHoriz.lengthSqr() > 1.0e-8 && relHoriz.dot(axis) > -0.25) {
+			blended = blended.add(relHoriz.scale(0.18));
 		}
-		if (lookHoriz.lengthSquared() > 1.0e-8 && lookHoriz.dotProduct(axis) > -0.1) {
-			blended = blended.add(lookHoriz.multiply(0.14));
+		if (lookHoriz.lengthSqr() > 1.0e-8 && lookHoriz.dot(axis) > -0.1) {
+			blended = blended.add(lookHoriz.scale(0.14));
 		}
-		Vec3d flat = horizontalLook(blended);
-		if (flat.lengthSquared() < 1.0e-8 || flat.dotProduct(axis) < 0.25) {
+		Vec3 flat = horizontalLook(blended);
+		if (flat.lengthSqr() < 1.0e-8 || flat.dot(axis) < 0.25) {
 			return axis;
 		}
 		return flat;
 	}
 
 	/** 在对方半台随机选取一个合法落点（供 > 1 格宽松命中随机上台使用）。 */
-	public static Vec3d randomTableTarget(SpatialContext ctx, Random rng) {
-		Vec3d axis = ctx.hasTable ? longAxisFor(ctx.tableAlongX, ctx.toward) : horizontalLook(ctx.playerLook);
-		if (axis.lengthSquared() < 1.0e-8) {
-			axis = new Vec3d(1.0, 0.0, 0.0);
+	public static Vec3 randomTableTarget(SpatialContext ctx, RandomSource rng) {
+		Vec3 axis = ctx.hasTable ? longAxisFor(ctx.tableAlongX, ctx.toward) : horizontalLook(ctx.playerLook);
+		if (axis.lengthSqr() < 1.0e-8) {
+			axis = new Vec3(1.0, 0.0, 0.0);
 		}
-		Vec3d side = axis.crossProduct(new Vec3d(0.0, 1.0, 0.0)).normalize();
+		Vec3 side = axis.cross(new Vec3(0.0, 1.0, 0.0)).normalize();
 		if (ctx.hasTable) {
 			double halfAlong = ctx.tableSpec != null ? ctx.tableSpec.halfAlong : TABLE_HALF_ALONG;
 			double halfAcross = ctx.tableSpec != null ? ctx.tableSpec.halfAcross : TABLE_HALF_ACROSS;
 			double startAlong = ctx.tableSpec != null && ctx.tableSpec.isGiant ? halfAlong * 0.35 : 0.55;
 			double along = startAlong + rng.nextDouble() * Math.max(0.5, halfAlong - startAlong - 0.5);
 			double across = (rng.nextDouble() * 2.0 - 1.0) * Math.max(0.3, halfAcross - 0.5);
-			return ctx.tableCenter.add(axis.multiply(along)).add(side.multiply(across));
+			return ctx.tableCenter.add(axis.scale(along)).add(side.scale(across));
 		}
 		double dist = 3.2 + rng.nextDouble() * 1.4;
 		double across = (rng.nextDouble() * 2.0 - 1.0) * 0.9;
-		return ctx.playerPos.add(axis.multiply(dist)).add(side.multiply(across));
+		return ctx.playerPos.add(axis.scale(dist)).add(side.scale(across));
 	}
 
 	/** 计算点到球台外接矩形的水平距离（在球台范围内返回 0）。 */
-	public static double distanceOutsideTable(Vec3d tableCenter, boolean alongX, Vec3d pos) {
+	public static double distanceOutsideTable(Vec3 tableCenter, boolean alongX, Vec3 pos) {
 		return distanceOutsideTable(tableCenter, alongX, pos, TABLE_HALF_ALONG, TABLE_HALF_ACROSS);
 	}
 
-	public static double distanceOutsideTable(Vec3d tableCenter, boolean alongX, Vec3d pos,
+	public static double distanceOutsideTable(Vec3 tableCenter, boolean alongX, Vec3 pos,
 											  double halfAlong, double halfAcross) {
 		if (tableCenter == null || pos == null) {
 			return 0.0;
@@ -827,13 +830,13 @@ public final class TableGeometry {
 		}
 		if (ctx.tableSpec != null && ctx.tableSpec.isGiant) {
 			double outside = ctx.tableSpec.distanceOutside(ctx.playerPos);
-			return 2.15 + MathHelper.clamp((outside - 2.0) * 0.04, 0.0, 0.35);
+			return 2.15 + Mth.clamp((outside - 2.0) * 0.04, 0.0, 0.35);
 		}
 		double outside = distanceOutsideTable(ctx.tableCenter, ctx.tableAlongX, ctx.playerPos);
 		if (outside <= 1.8) {
 			return base;
 		}
-		return base + MathHelper.clamp((outside - 1.8) * 0.085, 0.0, 0.44);
+		return base + Mth.clamp((outside - 1.8) * 0.085, 0.0, 0.44);
 	}
 
 	/** 远台与巨型球台球速增益倍率（近/中台标准台恒为 1.0）。 */
@@ -843,13 +846,13 @@ public final class TableGeometry {
 		}
 		if (ctx.tableSpec != null && ctx.tableSpec.isGiant) {
 			double outside = ctx.tableSpec.distanceOutside(ctx.playerPos);
-			return 2.65 + MathHelper.clamp((outside - 2.0) * 0.045, 0.0, 0.35);
+			return 2.65 + Mth.clamp((outside - 2.0) * 0.045, 0.0, 0.35);
 		}
 		double outside = distanceOutsideTable(ctx.tableCenter, ctx.tableAlongX, ctx.playerPos);
 		if (outside <= 1.8) {
 			return 1.0;
 		}
-		return 1.0 + MathHelper.clamp((outside - 1.8) * 0.075, 0.0, 0.40);
+		return 1.0 + Mth.clamp((outside - 1.8) * 0.075, 0.0, 0.40);
 	}
 
 	/** 自动联合求解结果（包含最佳拍面前倾角、最佳变线侧偏、推荐击球力度）。 */
@@ -872,9 +875,9 @@ public final class TableGeometry {
 											 double userPower, double userTilt, double userSide,
 											 int strafeDir, boolean allowTilt, boolean allowSide,
 											 boolean allowPower, double speedMultiplier) {
-		double clampedPower = MathHelper.clamp(userPower, 0.0, 1.0);
-		double clampedTilt = MathHelper.clamp(userTilt, -1.0, 1.0);
-		double effectiveSide = allowSide ? MathHelper.clamp(strafeDir, -1.0, 1.0) : MathHelper.clamp(userSide, -1.0, 1.0);
+		double clampedPower = Mth.clamp(userPower, 0.0, 1.0);
+		double clampedTilt = Mth.clamp(userTilt, -1.0, 1.0);
+		double effectiveSide = allowSide ? Mth.clamp(strafeDir, -1.0, 1.0) : Mth.clamp(userSide, -1.0, 1.0);
 		if (ctx == null || stroke == null || ctx.isServe) {
 			return new AutoAimResult(clampedTilt, effectiveSide, clampedPower);
 		}
@@ -882,11 +885,11 @@ public final class TableGeometry {
 			return new AutoAimResult(clampedTilt, effectiveSide, clampedPower);
 		}
 
-		Vec3d baseForward = hitDirection(ctx);
-		Vec3d deflectedForward = deflectHorizontal(baseForward, effectiveSide);
+		Vec3 baseForward = hitDirection(ctx);
+		Vec3 deflectedForward = deflectHorizontal(baseForward, effectiveSide);
 		StrokeType.Basis basis = StrokeType.Basis.of(baseForward);
-		Vec3d incomingV = ctx.hasBall ? ctx.ballVelocity : new Vec3d(-0.30, -0.04, 0.0);
-		Vec3d incomingSpin = ctx.hasBall ? ctx.ballSpin : Vec3d.ZERO;
+		Vec3 incomingV = ctx.hasBall ? ctx.ballVelocity : new Vec3(-0.30, -0.04, 0.0);
+		Vec3 incomingSpin = ctx.hasBall ? ctx.ballSpin : Vec3.ZERO;
 		double tableTopY = ctx.hasTable ? ctx.tableCenter.y : PingPongTableBlock.TOP_Y;
 		double netX = ctx.distToNet;
 		double farX = ctx.distToFarEdge;
@@ -896,12 +899,12 @@ public final class TableGeometry {
 			farX = range[1];
 		}
 
-		double diffScale = MathHelper.clamp(speedMultiplier, 0.55, 1.45) * farDistanceSpeedScale(ctx);
+		double diffScale = Mth.clamp(speedMultiplier, 0.55, 1.45) * farDistanceSpeedScale(ctx);
 		double maxSpeed = effectiveMaxHitSpeed(ctx);
 		double targetFrac = (stroke.isPush() || stroke.isChop()) ? 0.44 : 0.60;
 		double targetLand = netX + (farX - netX) * targetFrac;
 		double aimPitchTerm = ctx.playerLook.y < -0.99 ? 0.0
-				: (-Math.toDegrees(Math.asin(MathHelper.clamp(ctx.playerLook.y, -1.0, 1.0))) * PingPongBallEntity.AIM_PITCH_WEIGHT);
+				: (-Math.toDegrees(Math.asin(Mth.clamp(ctx.playerLook.y, -1.0, 1.0))) * PingPongBallEntity.AIM_PITCH_WEIGHT);
 		// ctx.ballPos 为碰撞箱中心，允许低于台面的下沉来球保留真实高度以正确拉高上台
 		double ballBottomY = ctx.hasBall ? Math.max(tableTopY - 0.85, ctx.ballPos.y - 0.10) : (tableTopY + 0.23);
 		boolean giant = ctx.tableSpec != null && ctx.tableSpec.isGiant;
@@ -927,18 +930,18 @@ public final class TableGeometry {
 			for (int i = 0; i <= tiltSteps; i++) {
 				double candidateTilt = allowTilt ? (-1.0 + i * (2.0 / tiltSteps)) : clampedTilt;
 				double tiltOffset = -candidateTilt * PingPongBallEntity.PLAYER_TILT_MAX_DEGREES + aimPitchTerm;
-				Vec3d normal = stroke.worldNormal(basis, tiltOffset);
-				Vec3d swing = stroke.worldSwing(basis, stroke.isBackhand() ? -3.5 : 3.5);
+				Vec3 normal = stroke.worldNormal(basis, tiltOffset);
+				Vec3 swing = stroke.worldSwing(basis, stroke.isBackhand() ? -3.5 : 3.5);
 				PingPongContact.Result res = PingPongContact.hit(
 						incomingV, incomingSpin,
 						scale.ballRadius(), PingPongPhysics.MASS, scale.inertia(),
 						normal, swing, stroke.swingSpeed, candPower, stroke.surface);
-				double tiltSpeedScale = MathHelper.clamp(1.0 + candidateTilt * PingPongBallEntity.TILT_SPEED_COUPLING, 0.78, 1.25);
-				double speed = MathHelper.clamp(res.velocity().length() * tiltSpeedScale * diffScale,
+				double tiltSpeedScale = Mth.clamp(1.0 + candidateTilt * PingPongBallEntity.TILT_SPEED_COUPLING, 0.78, 1.25);
+				double speed = Mth.clamp(res.velocity().length() * tiltSpeedScale * diffScale,
 						minOutSpeed * (giant ? 1.0 : Math.min(1.0, diffScale)), maxSpeed);
 				double elevDeg = PingPongBallEntity.launchElevationDegrees(stroke, candidateTilt, candPower);
 				double elevRad = Math.toRadians(elevDeg);
-				Vec3d spin = PingPongBallEntity.adjustStrokeSpin(stroke, res.spin(), basis, candidateTilt, candPower);
+				Vec3 spin = PingPongBallEntity.adjustStrokeSpin(stroke, res.spin(), basis, candidateTilt, candPower);
 
 				double land = simulateLanding(ballBottomY, tableTopY, speed, elevRad, spin, deflectedForward,
 						netX, farX, netHeight, halfAlong, scale, giant, true);
@@ -974,17 +977,17 @@ public final class TableGeometry {
 				: new AutoAimResult(fallbackTilt, effectiveSide, fallbackPower);
 	}
 
-	private static Vec3d deflectHorizontal(Vec3d forward, double side) {
-		Vec3d flat = horizontalLook(forward);
-		if (flat.lengthSquared() < 1.0e-8) {
-			return new Vec3d(1.0, 0.0, 0.0);
+	private static Vec3 deflectHorizontal(Vec3 forward, double side) {
+		Vec3 flat = horizontalLook(forward);
+		if (flat.lengthSqr() < 1.0e-8) {
+			return new Vec3(1.0, 0.0, 0.0);
 		}
-		double deflectDegrees = MathHelper.clamp(side, -1.0, 1.0) * PingPongBallEntity.PLAYER_SIDE_MAX_DEGREES;
+		double deflectDegrees = Mth.clamp(side, -1.0, 1.0) * PingPongBallEntity.PLAYER_SIDE_MAX_DEGREES;
 		if (Math.abs(deflectDegrees) < 1.0e-4) {
 			return flat;
 		}
 		double rad = Math.toRadians(deflectDegrees);
-		return new Vec3d(
+		return new Vec3(
 				flat.x * Math.cos(rad) - flat.z * Math.sin(rad),
 				0.0,
 				flat.x * Math.sin(rad) + flat.z * Math.cos(rad)).normalize();
@@ -1004,16 +1007,16 @@ public final class TableGeometry {
 		return solveAutoAim(ctx, stroke, power, 0.0, 0.0, 0, true, false, false, speedMultiplier).tilt;
 	}
 
-	private static double simulateLanding(double contactY, double tableTopY, double speed, double elevRad, Vec3d spin,
-											Vec3d forward, double netX, double farX,
+	private static double simulateLanding(double contactY, double tableTopY, double speed, double elevRad, Vec3 spin,
+											Vec3 forward, double netX, double farX,
 											double netHeight, double halfAlong, PingPongPhysics.PhysicsScale scale,
 											boolean isGiant, boolean strictBounds) {
 		PingPongPhysics.PhysicsScale sc = scale != null ? scale : PingPongPhysics.PhysicsScale.STANDARD;
 		double vx = speed * Math.cos(elevRad);
 		double vy = speed * Math.sin(elevRad);
-		Vec3d flat = horizontalLook(forward);
-		Vec3d topAxis = new Vec3d(0.0, 1.0, 0.0).crossProduct(flat).normalize();
-		double backspinRate = -spin.dotProduct(topAxis);
+		Vec3 flat = horizontalLook(forward);
+		Vec3 topAxis = new Vec3(0.0, 1.0, 0.0).cross(flat).normalize();
+		double backspinRate = -spin.dot(topAxis);
 		double startX = PingPongBallEntity.PADDLE_HIT_NUDGE * Math.cos(elevRad);
 		double x = startX;
 		double y = contactY + PingPongBallEntity.PADDLE_HIT_NUDGE * Math.sin(elevRad) + PingPongBallEntity.PADDLE_HIT_LIFT;
@@ -1033,7 +1036,7 @@ public final class TableGeometry {
 			vx += mx;
 			vy += -sc.gravity() + my;
 			double spd = Math.hypot(vx, vy);
-			double drag = MathHelper.clamp(1.0 - (sc.dragLinear() + sc.dragQuadratic() * spd), 0.75, 1.0);
+			double drag = Mth.clamp(1.0 - (sc.dragLinear() + sc.dragQuadratic() * spd), 0.75, 1.0);
 			vx *= drag;
 			vy *= drag;
 			backspinRate *= sc.spinDecay();
@@ -1046,16 +1049,16 @@ public final class TableGeometry {
 				return Double.NaN;
 			}
 			if (!checkedFront && x >= netFrontX) {
-				double frac = Math.abs(x - prevX) > 1.0e-6 ? MathHelper.clamp((netFrontX - prevX) / (x - prevX), 0.0, 1.0) : 1.0;
-				double yFront = MathHelper.lerp(frac, prevY, y);
+				double frac = Math.abs(x - prevX) > 1.0e-6 ? Mth.clamp((netFrontX - prevX) / (x - prevX), 0.0, 1.0) : 1.0;
+				double yFront = Mth.lerp(frac, prevY, y);
 				if (yFront <= netTop + reqNetClear) {
 					return Double.NaN;
 				}
 				checkedFront = true;
 			}
 			if (!crossedNet && x >= netBackX) {
-				double frac = Math.abs(x - prevX) > 1.0e-6 ? MathHelper.clamp((netBackX - prevX) / (x - prevX), 0.0, 1.0) : 1.0;
-				double yBack = MathHelper.lerp(frac, prevY, y);
+				double frac = Math.abs(x - prevX) > 1.0e-6 ? Mth.clamp((netBackX - prevX) / (x - prevX), 0.0, 1.0) : 1.0;
+				double yBack = Mth.lerp(frac, prevY, y);
 				if (yBack <= netTop + reqNetClear) {
 					return Double.NaN;
 				}
@@ -1081,39 +1084,39 @@ public final class TableGeometry {
 	 * <p>当来球朝己方飞来时，按到达击球平面前的预判位置计算左右偏移（避免球还在对半台对角线时
 	 * 迟迟不换手）；己方刚击出且飞向对半台的远去球则保持当前手型直到对手回球。</p>
 	 */
-	public static PlayerHand detectAutoHand(World world, LivingEntity player, PlayerHand current) {
+	public static PlayerHand detectAutoHand(Level world, LivingEntity player, PlayerHand current) {
 		PlayerHand fallback = current != null ? current : PlayerHand.FOREHAND;
 		if (world == null || player == null) {
 			return fallback;
 		}
-		TableSpec spec = findTableSpec(world, player.getPos());
-		Vec3d toward;
+		TableSpec spec = findTableSpec(world, player.position());
+		Vec3 toward;
 		boolean giantArena = spec != null && spec.isGiant;
 		if (spec != null) {
-			Vec3d tableCenter = spec.center;
-			Vec3d outwardDir = outwardFrom(tableCenter, player.getPos());
-			Vec3d toTable = outwardDir.lengthSquared() < 1.0e-8
-					? horizontalLook(player.getRotationVec(1.0F))
-					: outwardDir.multiply(-1.0);
-			Vec3d longAxis = longAxisFor(spec.alongX, toTable);
-			Vec3d sideAxis = longAxis.crossProduct(new Vec3d(0.0, 1.0, 0.0)).normalize();
-			Vec3d relTable = player.getPos().subtract(tableCenter);
-			toward = Math.abs(relTable.dotProduct(longAxis)) >= Math.abs(relTable.dotProduct(sideAxis)) * 0.85
+			Vec3 tableCenter = spec.center;
+			Vec3 outwardDir = outwardFrom(tableCenter, player.position());
+			Vec3 toTable = outwardDir.lengthSqr() < 1.0e-8
+					? horizontalLook(player.getViewVector(1.0F))
+					: outwardDir.scale(-1.0);
+			Vec3 longAxis = longAxisFor(spec.alongX, toTable);
+			Vec3 sideAxis = longAxis.cross(new Vec3(0.0, 1.0, 0.0)).normalize();
+			Vec3 relTable = player.position().subtract(tableCenter);
+			toward = Math.abs(relTable.dot(longAxis)) >= Math.abs(relTable.dot(sideAxis)) * 0.85
 					? longAxis
 					: toTable;
 		} else {
-			toward = horizontalLook(player.getRotationVec(1.0F));
+			toward = horizontalLook(player.getViewVector(1.0F));
 		}
-		if (toward.lengthSquared() < 1.0e-8) {
+		if (toward.lengthSqr() < 1.0e-8) {
 			return fallback;
 		}
-		Vec3d right = toward.crossProduct(new Vec3d(0.0, 1.0, 0.0));
-		if (right.lengthSquared() < 1.0e-8) {
+		Vec3 right = toward.cross(new Vec3(0.0, 1.0, 0.0));
+		if (right.lengthSqr() < 1.0e-8) {
 			return fallback;
 		}
 		right = right.normalize();
-		if (player.getMainArm() == Arm.LEFT) {
-			right = right.multiply(-1.0);
+		if (player.getMainArm() == HumanoidArm.LEFT) {
+			right = right.scale(-1.0);
 		}
 
 		PingPongBallEntity best = findPrimaryBall(world, player, toward, giantArena);
@@ -1121,20 +1124,20 @@ public final class TableGeometry {
 			return fallback;
 		}
 
-		Vec3d ballPos = best.getPos();
-		Vec3d vel = best.getVelocity();
-		Vec3d hitPlane = player.getPos().add(toward.multiply(FORWARD));
-		double distToHitPlane = hitPlane.subtract(ballPos).dotProduct(toward.multiply(-1.0));
-		double approachSpeed = -vel.dotProduct(toward);
-		Vec3d refPos = ballPos;
+		Vec3 ballPos = best.position();
+		Vec3 vel = best.getDeltaMovement();
+		Vec3 hitPlane = player.position().add(toward.scale(FORWARD));
+		double distToHitPlane = hitPlane.subtract(ballPos).dot(toward.scale(-1.0));
+		double approachSpeed = -vel.dot(toward);
+		Vec3 refPos = ballPos;
 		if (approachSpeed > 0.04 && distToHitPlane > 0.0) {
-			double tAhead = MathHelper.clamp(distToHitPlane / approachSpeed, 0.0, 8.0);
+			double tAhead = Mth.clamp(distToHitPlane / approachSpeed, 0.0, 8.0);
 			refPos = ballPos.add(vel.x * tAhead, 0.0, vel.z * tAhead);
 		} else if (approachSpeed < -0.10 && distToHitPlane > 1.2) {
 			return fallback;
 		}
 
-		double lateral = refPos.subtract(player.getPos()).dotProduct(right);
+		double lateral = refPos.subtract(player.position()).dot(right);
 		final double hysteresis = 0.05;
 		if (current == PlayerHand.BACKHAND) {
 			return lateral > AUTO_HAND_SHIFT + hysteresis ? PlayerHand.FOREHAND : PlayerHand.BACKHAND;
@@ -1142,17 +1145,17 @@ public final class TableGeometry {
 		return lateral < AUTO_HAND_SHIFT - hysteresis ? PlayerHand.BACKHAND : PlayerHand.FOREHAND;
 	}
 
-	private static Vec3d horizontalLook(Vec3d look) {
-		Vec3d flat = new Vec3d(look.x, 0.0, look.z);
-		return flat.lengthSquared() < 1.0e-6 ? Vec3d.ZERO : flat.normalize();
+	private static Vec3 horizontalLook(Vec3 look) {
+		Vec3 flat = new Vec3(look.x, 0.0, look.z);
+		return flat.lengthSqr() < 1.0e-6 ? Vec3.ZERO : flat.normalize();
 	}
 
-	private static Vec3d rightOfLook(Vec3d look) {
-		Vec3d flat = horizontalLook(look);
-		if (flat == Vec3d.ZERO) {
-			return new Vec3d(1.0, 0.0, 0.0);
+	private static Vec3 rightOfLook(Vec3 look) {
+		Vec3 flat = horizontalLook(look);
+		if (flat == Vec3.ZERO) {
+			return new Vec3(1.0, 0.0, 0.0);
 		}
 		// 右方向 = 前向 × 上方向（右手系）
-		return flat.crossProduct(new Vec3d(0.0, 1.0, 0.0)).normalize();
+		return flat.cross(new Vec3(0.0, 1.0, 0.0)).normalize();
 	}
 }

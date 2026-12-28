@@ -3,7 +3,7 @@ package io.github.hiroaaaa.ballsports.core.client;
 import io.github.hiroaaaa.ballsports.core.net.ModNetworking;
 import io.github.hiroaaaa.ballsports.core.util.PlayerHand;
 import io.github.hiroaaaa.ballsports.core.util.StrokeType;
-import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.Mth;
 
 import java.util.Iterator;
 import java.util.Map;
@@ -102,7 +102,7 @@ public final class EntityAnimCache {
 		Entry entry = ENTRIES.computeIfAbsent(entityId, k -> new Entry());
 		if (swingDurationTicks > 0) {
 			StrokeType parsedStroke = StrokeType.byId(strokeId);
-			float clampedPower = MathHelper.clamp(power, 0.1F, 1.0F);
+			float clampedPower = Mth.clamp(power, 0.1F, 1.0F);
 			long durNanos = Math.max(4, swingDurationTicks) * 50_000_000L;
 			if (parsedStroke.isWindup()) {
 				boolean continuingSame = entry.windupActive && entry.windupStroke == parsedStroke && entry.windupUntilNanos >= now;
@@ -118,7 +118,7 @@ public final class EntityAnimCache {
 			} else {
 				float carriedWindup = 0.0F;
 				if (entry.windupActive && now <= entry.windupUntilNanos + 120_000_000L) {
-					float ramp = (float) MathHelper.clamp((now - entry.windupStartNanos) / 220_000_000.0, 0.0, 1.0);
+					float ramp = (float) Mth.clamp((now - entry.windupStartNanos) / 220_000_000.0, 0.0, 1.0);
 					carriedWindup = Math.max(0.45F, smoothstep(ramp));
 				}
 				entry.windupActive = false;
@@ -142,7 +142,7 @@ public final class EntityAnimCache {
 	}
 
 	private static float smoothstep(float t) {
-		float c = MathHelper.clamp(t, 0.0F, 1.0F);
+		float c = Mth.clamp(t, 0.0F, 1.0F);
 		return c * c * (3.0F - 2.0F * c);
 	}
 
@@ -204,8 +204,8 @@ public final class EntityAnimCache {
 			out.celebrateActive = true;
 			double sec = Math.max(0.0, (now - e.celebrateStartNanos) * 1.0e-9);
 			float remainSec = (float) Math.max(0.0, (e.celebrateUntilNanos - now) * 1.0e-9);
-			float fadeIn = (float) MathHelper.clamp(sec / 0.25, 0.0, 1.0);
-			float fadeOut = MathHelper.clamp(remainSec / 0.35F, 0.0F, 1.0F);
+			float fadeIn = (float) Mth.clamp(sec / 0.25, 0.0, 1.0);
+			float fadeOut = Mth.clamp(remainSec / 0.35F, 0.0F, 1.0F);
 			float blend = Math.min(fadeIn, fadeOut);
 			float wave = (float) Math.sin(sec * 7.2);
 			float bounce = (float) Math.abs(Math.sin(sec * 3.6));
@@ -236,9 +236,9 @@ public final class EntityAnimCache {
 			out.stroke = e.windupStroke;
 			out.power = e.windupPower;
 			double secW = Math.max(0.0, (now - e.windupStartNanos) * 1.0e-9);
-			float ramp = smoothstep((float) MathHelper.clamp(secW / 0.22, 0.0, 1.0));
+			float ramp = smoothstep((float) Mth.clamp(secW / 0.22, 0.0, 1.0));
 			float breath = 0.96F + 0.04F * (float) Math.sin(secW * 8.5);
-			float bw = MathHelper.clamp(ramp * breath, 0.0F, 1.0F);
+			float bw = Mth.clamp(ramp * breath, 0.0F, 1.0F);
 			out.swingEnvelope = bw;
 			out.badmintonWindup = bw;
 			out.badmintonStrike = 0.0F;
@@ -315,9 +315,9 @@ public final class EntityAnimCache {
 		}
 
 		out.swingActive = true;
-		float p = MathHelper.clamp((float) elapsedSwing / (float) e.swingDurationNanos, 0.0F, 1.0F);
+		float p = Mth.clamp((float) elapsedSwing / (float) e.swingDurationNanos, 0.0F, 1.0F);
 		out.swingProgress = p;
-		float env = MathHelper.sin(p * (float) Math.PI);
+		float env = Mth.sin(p * (float) Math.PI);
 		out.swingEnvelope = env;
 
 		// 分割相位：若刚经历提前蓄力引拍，则直接从引拍最深处无缝切入爆发前挥；否则走三段引拍->挥拍->随挥
@@ -341,7 +341,7 @@ public final class EntityAnimCache {
 			float k = (p - 0.68F) / 0.32F;
 			w = 0.0F;
 			f = 1.0F - k;
-			fo = MathHelper.sin((1.0F - k) * (float) (Math.PI * 0.5));
+			fo = Mth.sin((1.0F - k) * (float) (Math.PI * 0.5));
 		}
 
 		float pwr = 0.65F + 0.35F * e.power;
@@ -398,7 +398,7 @@ public final class EntityAnimCache {
 			out.badmintonStrike = bs;
 			if (e.stroke == StrokeType.BADMINTON_SERVE_BACKHAND) {
 				// 反手发球（Bedrock & GeckoLib 通用）：左手胸前稳持球托，右臂屈肘横架胸前，击球瞬间平推弹出
-				float offHold = MathHelper.clamp(bw * 1.25F + bs * 0.25F, 0.0F, 1.0F);
+				float offHold = Mth.clamp(bw * 1.25F + bs * 0.25F, 0.0F, 1.0F);
 				out.rightArmRotX = (-40.0F * bw - 62.0F * bs) * deg2Rad;
 				out.rightArmRotY = (-30.0F * bw + 16.0F * bs) * deg2Rad;
 				out.rightArmRotZ = (-16.0F * bw + 10.0F * bs) * deg2Rad;
@@ -411,7 +411,7 @@ public final class EntityAnimCache {
 				out.bodyRotY = 0.0F;
 			} else if (e.stroke == StrokeType.BADMINTON_SERVE_FOREHAND) {
 				// 正手发球：左手向中前侧伸展水平放球，右大臂向右后下方后摆，随即转体送肩从下往前左上方挥起
-				float offHold = MathHelper.clamp(bw * 1.25F + bs * 0.25F, 0.0F, 1.0F);
+				float offHold = Mth.clamp(bw * 1.25F + bs * 0.25F, 0.0F, 1.0F);
 				out.rightArmRotX = (44.0F * bw - 112.0F * bs) * deg2Rad;
 				out.rightArmRotY = (24.0F * bw - 20.0F * bs) * deg2Rad;
 				out.rightArmRotZ = (24.0F * bw - 10.0F * bs) * deg2Rad;

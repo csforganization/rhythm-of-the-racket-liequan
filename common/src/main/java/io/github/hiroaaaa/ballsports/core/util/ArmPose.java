@@ -1,7 +1,7 @@
 package io.github.hiroaaaa.ballsports.core.util;
 
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.util.Mth;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * 手臂姿态的**纯数学**：由「正反手 + 击球类型 + 相位进度」算出球拍相对眼睛的位置与朝向。
@@ -188,9 +188,9 @@ public final class ArmPose {
 			}
 		}
 
-		double w = MathHelper.clamp(windup, 0.0, 1.0);
-		double f = MathHelper.clamp(forward, 0.0, 1.0);
-		double fo = MathHelper.clamp(follow, 0.0, 1.0);
+		double w = Mth.clamp(windup, 0.0, 1.0);
+		double f = Mth.clamp(forward, 0.0, 1.0);
+		double fo = Mth.clamp(follow, 0.0, 1.0);
 
 		double outPitch = pitch + windupPitch * w + forwardPitch * f + followPitch * fo;
 		double outYaw = yaw + (windupArmYaw * w + forwardArmYaw * f) * handed;
@@ -207,7 +207,7 @@ public final class ArmPose {
 	 * @param angles 姿态角度
 	 * @param forehand 是否正手（决定肩在哪一侧）
 	 */
-	public static Vec3d paddleOffset(Angles angles, boolean forehand) {
+	public static Vec3 paddleOffset(Angles angles, boolean forehand) {
 		double handed = forehand ? 1.0 : -1.0;
 
 		// 手相对躯干中心：手臂与球拍沿旋转后的手臂轴延伸，再叠上躯干转体
@@ -248,21 +248,21 @@ public final class ArmPose {
 		double gameZ = -z2;
 		double gameY = -y2;
 
-		return new Vec3d(gameX, gameY, gameZ);
+		return new Vec3(gameX, gameY, gameZ);
 	}
 
 	/** 球拍中心的世界坐标：眼睛位置 + 按视线与球台朝向旋转后的偏移。 */
-	public static Vec3d paddleWorld(Vec3d eyePos, Vec3d forward, Vec3d outward, Angles angles, boolean forehand) {
-		Vec3d flat = new Vec3d(forward.x, 0.0, forward.z);
-		flat = flat.lengthSquared() < 1.0e-8 ? new Vec3d(0.0, 0.0, 1.0) : flat.normalize();
+	public static Vec3 paddleWorld(Vec3 eyePos, Vec3 forward, Vec3 outward, Angles angles, boolean forehand) {
+		Vec3 flat = new Vec3(forward.x, 0.0, forward.z);
+		flat = flat.lengthSqr() < 1.0e-8 ? new Vec3(0.0, 0.0, 1.0) : flat.normalize();
 		// 以"朝向球台"为基准方向（击球点由球台朝向与玩家站位决定，不随视角乱漂）
-		Vec3d toward = outward.lengthSquared() < 1.0e-8 ? flat : outward.multiply(-1.0);
-		Vec3d right = new Vec3d(toward.x, 0.0, toward.z).crossProduct(new Vec3d(0.0, 1.0, 0.0)).normalize();
+		Vec3 toward = outward.lengthSqr() < 1.0e-8 ? flat : outward.scale(-1.0);
+		Vec3 right = new Vec3(toward.x, 0.0, toward.z).cross(new Vec3(0.0, 1.0, 0.0)).normalize();
 
-		Vec3d offset = paddleOffset(angles, forehand);
+		Vec3 offset = paddleOffset(angles, forehand);
 		return eyePos
-				.add(toward.multiply(offset.z))    // offset.z 已取反：正值直接沿 toward 朝身前
-				.add(right.multiply(offset.x))
+				.add(toward.scale(offset.z))    // offset.z 已取反：正值直接沿 toward 朝身前
+				.add(right.scale(offset.x))
 				.add(0.0, offset.y, 0.0);
 	}
 }

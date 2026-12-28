@@ -1,27 +1,19 @@
 {
-  "type": "minecraft:crafting_shaped",
-  "category": "equipment",
-  "pattern": [
-    " P ",
-    "RLR",
-    " S "
-  ],
-  "key": {
-    "P": {
-      "item": "minecraft:oak_planks"
-    },
-    "R": {
-      "item": "minecraft:redstone_block"
-    },
-    "L": {
-      "item": "minecraft:lapis_lazuli"
-    },
-    "S": {
-      "item": "minecraft:stick"
-    }
-  },
-  "result": {
-    "id": "ballsports:blade_fan_zhendong_alc",
-    "count": 1
-  }
+	"type": "minecraft:crafting_shaped",
+	"category": "equipment",
+	"pattern": [
+		" P ",
+		"RLR",
+		" S "
+	],
+	"key": {
+		"P": "minecraft:oak_planks",
+		"R": "minecraft:redstone_block",
+		"L": "minecraft:lapis_lazuli",
+		"S": "minecraft:stick"
+	},
+	"result": {
+		"id": "ballsports:blade_fan_zhendong_alc",
+		"count": 1
+	}
 }
