@@ -5,7 +5,7 @@
 ## 开服清单
 
 1. 在客户端和专服准备 Minecraft Java 版 **26.2**、Java **25**、Fabric Loader **0.19.3** 或更高兼容版本。
-2. 两端的 `mods/` 都放入 [Fabric API](https://modrinth.com/mod/fabric-api/versions?g=26.2)（适用于 26.2 的 0.154.0 或更新兼容版本）和[方庭球韵：洌泉](https://github.com/csforganization/rhythm-of-the-racket-liequan/releases/latest)。两端使用同一份方庭球韵 JAR，1.0.6 的文件名为 `Rhythm-of-the-Racket-liequan-1.0.6-mc26.2-fabric.jar`。
+2. 两端的 `mods/` 都放入 [Fabric API](https://modrinth.com/mod/fabric-api/versions?g=26.2)（适用于 26.2 的 0.154.0 或更新兼容版本）和[方庭球韵：洌泉](https://github.com/csforganization/rhythm-of-the-racket-liequan/releases/latest)。两端使用同一份方庭球韵 JAR，1.0.7 的文件名为 `Rhythm-of-the-Racket-liequan-1.0.7-mc26.2-fabric.jar`。
 3. 启动后在两端的 `logs/latest.log` 里搜索 `ballsports-liequan`，核对版本。进服放一张桌游牌桌，空手潜行右键检查能否选玩法。可以先用电脑补位开一局，再按需加装女仆和外观。
 
 ## 可选联动

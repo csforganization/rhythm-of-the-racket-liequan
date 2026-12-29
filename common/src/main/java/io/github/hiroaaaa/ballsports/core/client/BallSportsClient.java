@@ -420,7 +420,20 @@ public final class BallSportsClient {
 		}
 	}
 
+	private static long motionTicks;
+	private static boolean motionFrozen;
+
+	/** Local presentation time for motion samples, independent of world time corrections. */
+	public static double motionTime(float partial) {
+		if (partial == 1) partial = Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(true);
+		return motionTicks + (motionFrozen ? 0.0 : (double) partial);
+	}
+
 	private static void onEndClientTick(Minecraft client) {
+		if (client.level != null && !client.isPaused()) {
+			if (!motionFrozen) motionTicks++;
+			motionFrozen = !client.level.tickRateManager().runsNormally();
+		}
 		checkRacketSelection(client);
 		Tap tap = pendingTap;
 		pendingTap = null;

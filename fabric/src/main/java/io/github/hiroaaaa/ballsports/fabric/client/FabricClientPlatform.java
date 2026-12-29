@@ -10,6 +10,7 @@ import io.github.hiroaaaa.ballsports.core.platform.ClientPlatformHelper;
 import io.github.hiroaaaa.ballsports.fabric.FabricPlatform;
 import io.github.hiroaaaa.ballsports.sport.badminton.client.BadmintonRacketBakedModel;
 import io.github.hiroaaaa.ballsports.sport.billiards.client.CueModel;
+import io.github.hiroaaaa.ballsports.sport.billiards.client.BilliardsTableRenderer;
 import io.github.hiroaaaa.ballsports.sport.pingpong.client.PaddleBakedModel;
 import io.github.hiroaaaa.ballsports.sport.volleyball.client.VolleyballItemModel;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
@@ -83,7 +84,9 @@ public final class FabricClientPlatform implements ClientPlatformHelper {
             var level = context.client().level;
             if (level != null && level.hasChunkAt(sample.pos) && level.getBlockEntity(sample.pos)
                     instanceof io.github.hiroaaaa.ballsports.sport.billiards.block.BilliardsTableBlockEntity table) {
+                BilliardsTableRenderer.captureMotion(table);
                 table.applyMotion(sample);
+                BilliardsTableRenderer.captureMotion(table);
             }
         });
         ClientPlayNetworking.registerGlobalReceiver(BallSportsRawPayload.ID, (payload, context) -> {

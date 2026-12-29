@@ -4,6 +4,7 @@ import io.github.hiroaaaa.ballsports.card.BoardHud;
 
 import io.github.hiroaaaa.ballsports.card.*;
 import io.github.hiroaaaa.ballsports.card.client.CardTableRenderer.Mesh;
+import io.github.hiroaaaa.ballsports.core.client.render.SportsGeometry;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -34,10 +35,10 @@ final class PartyRenderer {
         else if (step<-period*.5) step+=period;
         return previous.angle+step*delta;
     }
-    private static double countdown(int before,int after,double delta,boolean sameGame) {
-        if (!sameGame) return after;
-        if (before>0) return before+(after-before)*delta;
-        return after>0?max(0,after-delta):0;
+    static double countdown(int before,int after,double delta,boolean sameGame) {
+        // A newly started jump already carries its full duration at the right endpoint.
+        if (!sameGame || after>before) return after;
+        return before+(after-before)*delta;
     }
     private static void label(Mesh m,String text,double x,double y,double z,double w) {
         Font font=Minecraft.getInstance().font;
@@ -53,8 +54,9 @@ final class PartyRenderer {
         m.texture("grain");
     }
     static void render(CardTableBlockEntity t,Mesh m,float delta,StarlightParty g) {
-        double now=AirClient.boardTime(t,delta),age=g.age+(double)delta;
-        double blend=MinigameCameraPreset.blend(g,delta);
+        double now=AirClient.boardTime(t,delta);
+        PartyAnimation frame=PartyAnimation.sample(t,g,delta);
+        double blend=frame.blend(g);
         PoseStack a=m.matrices;
         a.pushPose();
         double scale=abs(1-2*blend);
@@ -62,8 +64,8 @@ final class PartyRenderer {
         a.scale((float)scale,(float)scale,(float)scale);
         m.texture("grain");
         if (scale>.001) {
-            if (blend>.5) arena(t,m,g.arena,now,delta);
-            else board(m,g,now,age,t.quick(g.turn));
+            if (blend>.5) arena(t,m,frame.after(),frame.before(),now,frame.fraction());
+            else board(m,g,now,frame,t.quick(g.turn));
         }
         a.popPose();
     }
@@ -139,7 +141,12 @@ final class PartyRenderer {
             if ((p==1 || p==17) && distance(q,star)!=left-1) q=next(p,true);
         }
     }
-    private static void board(Mesh m,StarlightParty g,double now,double age,boolean quick) {
+    // Only the printed tiles, fixed landmarks and trim can be shared between frames and tables.
+    private static final SportsGeometry[] BOARDS=new SportsGeometry[4];
+    private static SportsGeometry buildBoard(boolean chinese,boolean sprint) {
+        SportsGeometry geometry=new SportsGeometry();
+        Mesh m=new Mesh(new PoseStack(),geometry,0);
+        m.texture("grain");
         m.box(0,-.005,0,2,.008,2,INK);
         PoseStack mat=m.matrices;
         mat.pushPose();
@@ -157,7 +164,7 @@ final class PartyRenderer {
         }
         mat.popPose();
         m.box(0,.039,0,.43,.013,.38,0x563285);
-        String lang=EstateRenderer.artPath(Minecraft.getInstance().getLanguageManager().getSelected()).contains("/zh/")?"zh/":"en/";
+        String lang=chinese?"zh/":"en/";
         for (int i=0;i<36;i++) link(m,i,next(i,false));
         link(m,1,32); link(m,17,34);
         for (int i=0;i<36;i++) {
@@ -166,11 +173,24 @@ final class PartyRenderer {
             int id="BRLSCD".indexOf(type);
             m.box(x,.008,z,.218,.02,.218,TINT[id]);
             m.box(x,.028,z,.212,.005,.212,WHITE);
-            if (g.round>0 && g.limit-g.round<3 && id<2) id+=6;
+            if (sprint && id<2) id+=6;
             m.texture("party/"+lang+id);
             m.top(x,.034,z,.207,.207,0xffffff);
             m.texture("grain");
-            landmark(m,i,type,now);
+            if (i!=1 && i!=17 && type!='C') landmark(m,i,type,0);
+        }
+        return geometry;
+    }
+    private static void board(Mesh m,StarlightParty g,double now,PartyAnimation frame,boolean quick) {
+        double age=frame.age;
+        boolean chinese=EstateRenderer.artPath(Minecraft.getInstance().getLanguageManager().getSelected()).contains("/zh/");
+        boolean sprint=g.round>0 && g.limit-g.round<3;
+        int index=(chinese?1:0)+(sprint?2:0);
+        if (BOARDS[index]==null) BOARDS[index]=buildBoard(chinese,sprint);
+        m.buffers.model(m.matrices,BOARDS[index],m.light);
+        for (int i=0;i<36;i++) {
+            char type=TILES.charAt(i);
+            if (i==1 || i==17 || type=='C') landmark(m,i,type,now);
         }
         if (g.phase!=WON) label(m,net.minecraft.network.chat.Component.translatable("card.ballsports.starlight").getString(),0,.056,0,.69);
         star(m,px(g.star),.22+.026*sin(now*.15),pz(g.star),now);
@@ -189,10 +209,11 @@ final class PartyRenderer {
         for (int i=0;i<4;i++) if (g.has(i)) {
             int p=g.pos[i];
             boolean turn=i==g.turn;
-            double u=turn && g.phase==WALK?min(1,age/BoardHud.delay(6,quick)):1;
-            double x=px(g.from)+(px(p)-px(g.from))*ease(u)+(i%2*2-1)*.046;
-            double z=pz(g.from)+(pz(p)-pz(g.from))*ease(u)+(i/2*2-1)*.046;
-            double y=.036+.11*arc(u);
+            double u=turn && g.phase==WALK?min(1,age/frame.walkTicks):1;
+            double progress=u<1?frame.walkProgress(u):1;
+            double x=px(g.from)+(px(p)-px(g.from))*progress+(i%2*2-1)*.046;
+            double z=pz(g.from)+(pz(p)-pz(g.from))*progress+(i/2*2-1)*.046;
+            double y=.036+.11*arc(abs(u));
             if (g.phase==WON) {
                 x=(i-1.5)*.29; z=0;
                 y=(.3-.055*g.rank(i))*ease(age/15);
@@ -206,7 +227,7 @@ final class PartyRenderer {
                     PoseStack a=m.matrices;
                     a.pushPose();
                     a.translate(x+j*.15,.275+.1*(g.phase==DICE?arc(age/18):0),z);
-                    a.mulPose(Axis.YP.rotation(g.phase==ROLL?radians(now*.13):radians(2*PI*ease(age/14))));
+                    a.mulPose(Axis.YP.rotation(radians(frame.diceAngle())));
                     m.box(0,0,0,.15,.15,.15,0x6842bd);
                     for (int s=-1;s<=1;s+=2) {
                         m.box(s*.075,0,0,.009,.155,.16,0x88eeff);
@@ -217,7 +238,7 @@ final class PartyRenderer {
                 }
             }
             if (turn && g.phase==STAR) {
-                double v=ease(age/22);
+                double v=ease(age/BoardHud.delay(22,quick));
                 star(m,px(g.oldStar)*(1-v)+x*v,.23+.33*arc(v)-.14*v,pz(g.oldStar)*(1-v)+z*v,now);
                 for (int j=0;j<12;j++) m.box(x+.26*v*cos(j*PI/6),.15+.24*arc(v),z+.26*v*sin(j*PI/6),.018,.018,.018,GOLD);
             }
@@ -242,6 +263,7 @@ final class PartyRenderer {
         m.box(0,-.018,.026,.054,.04,.009,0xffef81);
         a.popPose();
     }
+    private static final SportsGeometry[][] FIGURES=new SportsGeometry[4][3];
     private static void figure(Mesh m,int i,double x,double y,double z,double now,boolean run,boolean hurt) {
         PoseStack a=m.matrices;
         a.pushPose();
@@ -250,24 +272,39 @@ final class PartyRenderer {
             ring(m,0,.197,0,.067,now*.19,GOLD);
             a.mulPose(Axis.ZP.rotationDegrees((float)(24+12*sin(now*.5))));
         }
+        double stride=run?.024*sin(now*.88):0;
+        for (int side=-1;side<=1;side++) {
+            if (FIGURES[i][side+1]==null) FIGURES[i][side+1]=figurePart(i,side);
+            a.pushPose();
+            a.translate(0,0,side*stride);
+            m.buffers.model(a,FIGURES[i][side+1],m.light);
+            a.popPose();
+        }
+        a.popPose();
+    }
+    private static SportsGeometry figurePart(int i,int side) {
+        SportsGeometry geometry=new SportsGeometry();
+        Mesh m=new Mesh(new PoseStack(),geometry,0);
+        m.texture("grain");
+        // A foot and the opposite arm always share the same stride.
+        if (side!=0) {
+            m.box(.017*side,0,0,.025,.044,.032,INK);
+            m.box(.017*side,0,.006,.028,.015,.04,COLORS[i]);
+            m.box(-.043*side,.069,0,.024,.022,.024,COLORS[i]);
+            m.box(-.043*side,.046,0,.021,.04,.022,0xffc69a);
+            return geometry;
+        }
         m.box(0,.086,-.024,.084,.062,.039,INK);
         m.box(0,.129,0,.085,.01,.077,WHITE);
         m.box(0,.04,.024,.014,.047,.006,WHITE);
         m.box(0,.039,0,.069,.01,.053,INK);
-        double stride=run?.024*sin(now*.88):0;
-        for (int s:new int[]{-1,1}) {
-            m.box(.017*s,0,s*stride,.025,.044,.032,INK);
-            m.box(.017*s,0,s*stride+.006,.028,.015,.04,COLORS[i]);
-            m.box(.043*s,.069,-s*stride,.024,.022,.024,COLORS[i]);
-            m.box(.043*s,.046,-s*stride,.021,.04,.022,0xffc69a);
-            m.box(.016*s,.108,.035,.009,.014,.008,INK);
-        }
+        for (int s=-1;s<=1;s+=2) m.box(.016*s,.108,.035,.009,.014,.008,INK);
         m.box(0,.035,0,.066,.053,.048,COLORS[i]);
         m.box(0,.087,0,.077,.062,.069,0xffcfab);
         m.box(0,.138,0,.088,.022,.082,COLORS[i]);
         m.box(0,.151,.04,.089,.009,.022,WHITE);
         for (int k=0;k<=i;k++) m.box((k-i*.5)*.019,.16,0,.013,.016,.018,WHITE);
-        a.popPose();
+        return geometry;
     }
     // Keep short-lived render effects local to each visible table.
     private static final java.util.Map<CardTableBlockEntity,Effects> EFFECTS=new java.util.WeakHashMap<>();
@@ -313,15 +350,27 @@ final class PartyRenderer {
     private static final int[] PAT_BG={0x252d4b,0x1d3147,0x1e382b,0x3f2122};
     private static final int[] PAT_FG={0xffd23a,0x52e6ff,0x52f280,0xff6038};
     private static final int[] RAINBOW={0xff6270,0xffb845,0xfff059,0x52f09a,0x56d8ff,0xc57aff};
+    private static final SportsGeometry[] MOTIFS=new SportsGeometry[PATTERNS.length];
     private static void pattern(Mesh m,int id,double size,double y) {
         if (id<0 || id>3) return;
-        double px=size/5.,half=size/2.;
-        m.box(0,y,0,size,.012,size,PAT_BG[id]);
+        if (MOTIFS[id]==null) MOTIFS[id]=buildPattern(id);
+        m.matrices.pushPose();
+        m.matrices.translate(0,y,0);
+        m.matrices.scale((float)size,1,(float)size);
+        m.buffers.model(m.matrices,MOTIFS[id],m.light);
+        m.matrices.popPose();
+    }
+    private static SportsGeometry buildPattern(int id) {
+        SportsGeometry geometry=new SportsGeometry();
+        Mesh m=new Mesh(new PoseStack(),geometry,0);
+        m.texture("grain");
+        m.box(0,0,0,1,.012,1,PAT_BG[id]);
         String[] rows=PATTERNS[id];
         for (int r=0;r<5;r++) for (int c=0;c<5;c++) if (rows[r].charAt(c)=='#') {
-            m.box((c+.5)*px-half,y+.012,(r+.5)*px-half,px*.92,.012,px*.92,
+            m.box((c-2)*.2,.012,(r-2)*.2,.184,.012,.184,
                     r==2 && c==2?WHITE:PAT_FG[id]);
         }
+        return geometry;
     }
     private static void beam(Mesh m,double x0,double y0,double z0,double x1,double y1,double z1,int color) {
         int segs=12;
@@ -358,10 +407,36 @@ final class PartyRenderer {
         m.box(0,.06,.0,.022,.024,.022,WHITE);
         a.popPose();
     }
-    private static void arena(CardTableBlockEntity t,Mesh m,PartyArena a,double now,float delta) {
+    private static final SportsGeometry[] DISCS=new SportsGeometry[2],LASERS=new SportsGeometry[2];
+    private static SportsGeometry buildDisc(boolean laser) {
+        SportsGeometry geometry=new SportsGeometry();
+        Mesh m=new Mesh(new PoseStack(),geometry,0);
+        m.texture("grain");
+        m.box(0,-.02,0,2,.022,2,laser?0x111524:0x191d2b);
+        int c1=laser?0x262d47:0x565e73,c2=laser?0x1f253b:0x4b5266;
+        // Adjacent sectors share an edge. Overlapping coplanar strips flicker as the camera moves.
+        double rim=.93/cos(PI/24),floor=.89/cos(PI/24);
+        for (int seg=0;seg<24;seg++) {
+            double a=(seg-.5)*PI/12,b=(seg+.5)*PI/12;
+            m.band(a,b,floor,floor,0,1,.042,.042,seg%2==0?c1:c2);
+            m.band(a,b,rim,rim,0,1-floor/rim,.002,.056,seg%3==0?GOLD:laser?0x5575a8:0x788199);
+        }
+        m.box(0,.003,0,.38,.041,.38,laser?0x333c5d:0x3f4659);
+        return geometry;
+    }
+    private static SportsGeometry buildLaser(boolean flash) {
+        SportsGeometry geometry=new SportsGeometry();
+        Mesh m=new Mesh(new PoseStack(),geometry,0);
+        m.texture("grain");
+        for (int s=0;s<18;s++) {
+            double r=(PartyArena.LASER_CENTER_R+s*21)*.002;
+            m.box(r,.085,0,.042,.036,s%3==0?.056:.042,flash?WHITE:s%2==0?0xff3666:0xff7496);
+        }
+        return geometry;
+    }
+    private static void arena(CardTableBlockEntity t,Mesh m,PartyArena a,PartyArena prev,double now,double delta) {
         int game=a.game;
-        PartyArena prev=t.previousArena;
-        boolean sameArena=prev.game==game && prev.mask==a.mask && prev.time<=a.time;
+        boolean sameArena=prev!=a;
         double turretAngle=angle(prev,a,delta,game==PartyArena.LASER?3600:360,sameArena);
         int me=Minecraft.getInstance().player!=null?t.seat(Minecraft.getInstance().player.getUUID()):-1;
         PoseStack mat=m.matrices;
@@ -438,37 +513,26 @@ final class PartyRenderer {
             }
             mat.popPose();
         } else if (game==PartyArena.HAMMER || game==PartyArena.LASER) {
-            m.box(0,-.02,0,2,.022,2,game==PartyArena.LASER?0x111524:0x191d2b);
-            // Circular stone-patterned / obsidian energy ring arena.
-            int c1=game==PartyArena.LASER?0x262d47:0x565e73,c2=game==PartyArena.LASER?0x1f253b:0x4b5266;
-            for (int seg=0;seg<24;seg++) {
-                double ang=seg*PI/12;
-                mat.pushPose();
-                mat.mulPose(Axis.YP.rotation((float)ang));
-                m.box(0,0,.45,.26,.042,.9,seg%2==0?c1:c2);
-                m.box(0,.042,.91,.26,.014,.04,seg%3==0?GOLD:game==PartyArena.LASER?0x5575a8:0x788199);
-                mat.popPose();
-            }
-            m.box(0,.003,0,.38,.041,.38,game==PartyArena.LASER?0x333c5d:0x3f4659);
+            int disc=game==PartyArena.LASER?1:0;
+            if (DISCS[disc]==null) DISCS[disc]=buildDisc(disc==1);
+            m.buffers.model(mat,DISCS[disc],m.light);
             ring(m,0,.046,0,game==PartyArena.LASER?.56:.22,now*.04,game==PartyArena.LASER?0x4f7cc4:0x7e87a1);
             if (game==PartyArena.LASER) {
                 ring(m,0,.046,0,.30,-now*.05,0x3f649c);
-                int warnCol=a.charge>0 && (a.time/2)%2==0?GOLD:0xff4472;
+                int flash=a.charge>0 && (a.time/2)%2==0?1:0;
+                int warnCol=flash==1?GOLD:0xff4472;
                 // Center rotating turret emitter.
                 m.box(0,.043,0,.18,.11,.18,0x49356e);
                 m.box(0,.155,0,.11,.08,.11,a.charge>0?GOLD:0x78e8ff);
                 ring(m,0,.075,0,PartyArena.LASER_CENTER_R*.002,now*.18*a.subRound,warnCol);
                 int beams=a.subPhase==1?2:1;
+                if (LASERS[flash]==null) LASERS[flash]=buildLaser(flash==1);
                 for (int b=0;b<beams;b++) {
                     double rad=toRadians((turretAngle+b*1800)/10.0);
-                    double bx=cos(rad),bz=sin(rad);
-                    for (int s=0;s<18;s++) {
-                        double r=(PartyArena.LASER_CENTER_R+s*21)*.002;
-                        double w=s%3==0?.056:.042;
-                        int col=a.charge>0 && (a.time/2)%2==0?WHITE:(s%2==0?0xff3666:0xff7496);
-                        m.box(bx*r,.085,bz*r,w,.036,w,col);
-                        m.box(bx*r,.092,bz*r,w*.52,.018,w*.52,WHITE);
-                    }
+                    mat.pushPose();
+                    mat.mulPose(Axis.YP.rotation(radians(-rad)));
+                    m.buffers.model(mat,LASERS[flash],m.light);
+                    mat.popPose();
                 }
                 if (a.charge>0 && a.beamTarget==1) {
                     // Preview faint dashed opposite beam before beam 2 turns on.
@@ -572,7 +636,9 @@ final class PartyRenderer {
                 }
                 // Warning laser beam toward caught racer
                 if (a.beamTimer>0 && a.beamTarget>=0 && a.beamTarget<4 && a.has(a.beamTarget)) {
-                    double bx=a.x[a.beamTarget]*.002,bz=a.z[a.beamTarget]*.002;
+                    int target=a.beamTarget;
+                    double bx=(prev.x[target]+(a.x[target]-prev.x[target])*delta)*.002;
+                    double bz=(prev.z[target]+(a.z[target]-prev.z[target])*delta)*.002;
                     beam(m,.92,.36,0,bx,.12,bz,0xff3840);
                     spray(m,bx,bz,(14-a.beamTimer+delta)/14.,0xff4a36,false);
                 }
@@ -590,7 +656,7 @@ final class PartyRenderer {
                 for (int cs=-1;cs<=1;cs+=2) for (int cd=-1;cd<=1;cd+=2)
                     m.box(bx+cs*.25,.045,bz+cd*.25,.04,.16,.04,GOLD);
                 if (a.auxTimer>0 && a.beamTarget==side) {
-                    double u=a.auxTimer/18.;
+                    double u=countdown(prev.auxTimer,a.auxTimer,delta,sameArena)/18.;
                     m.box(bx,.05,bz,.34*u,.85*u,.34*u,GOLD);
                     spray(m,bx,bz,1-u,GOLD,false);
                 }
@@ -618,10 +684,11 @@ final class PartyRenderer {
             ring(m,0,.079,0,.155+a.cool[a.boss]*.002,now*.14,a.cool[a.boss]<7?GOLD:0xb278ff);
             m.matrices.popPose();
         }
-        for (int k=0;k<a.kind.length;k++) if (a.kind[k]!=0) {
+        // Zone and crown use object slots for their markers, already drawn by the arena and carrier.
+        if (game!=PartyArena.ZONE && game!=PartyArena.CROWN) for (int k=0;k<a.kind.length;k++) if (a.kind[k]!=0) {
             double x=itemAxis(prev,a,k,delta,true,sameArena)*.002,z=itemAxis(prev,a,k,delta,false,sameArena)*.002;
             if (game==PartyArena.HAMMER) {
-                double rad=(a.oaux[k]+delta*PartyArena.HAMMER_SHOCK_SPEED)*.002;
+                double rad=(prev.kind[k]==a.kind[k]?prev.oaux[k]+(a.oaux[k]-prev.oaux[k])*delta:a.oaux[k])*.002;
                 int segs=max(16,(int)(rad*36));
                 for (int j=0;j<segs;j++) {
                     double ang=j*2*PI/segs;
@@ -633,10 +700,9 @@ final class PartyRenderer {
                 boolean tossed=a.kind[k]>10;
                 int val=tossed?a.kind[k]-10:a.kind[k];
                 int col=val==3?RAINBOW[((int)(now*.35))%RAINBOW.length]:GOLD;
-                double y=.12+(tossed?.18*arc(a.oaux[k]/(double)PartyArena.RELAY_PASS_TICKS):.02*sin(now*.2+k));
+                double pass=countdown(prev.oaux[k],a.oaux[k],delta,sameArena && prev.kind[k]==a.kind[k]);
+                double y=.12+(tossed?.18*arc(pass/PartyArena.RELAY_PASS_TICKS):.02*sin(now*.2+k));
                 miniStar(m,x,y,z,val==3?.13:.088,now,col);
-                if (tossed) for (int j=1;j<=3;j++)
-                    m.box(x-j*a.vx[k]*.0015,y-.02*j,z-j*a.vz[k]*.0015,.034-.007*j,.034-.007*j,.034-.007*j,col);
                 continue;
             }
             if (a.kind[k]<0) {
@@ -673,10 +739,6 @@ final class PartyRenderer {
                     m.box(0,-s*.23,0,s*1.04,s*.46,s*.46,WHITE);
                 }
                 mat.popPose();
-                if (game>=4) for (int j=1;j<=4;j++) {
-                    double r=.054-j*.01;
-                    m.box(x-j*a.vx[k]*.002,.088,z-j*a.vz[k]*.002,r,r,r,col);
-                }
             }
         }
         for (int i=0;i<4;i++) if (a.has(i) && (a.out[i]==0 || game==2 || game==PartyArena.REDLIGHT)) {
@@ -702,8 +764,6 @@ final class PartyRenderer {
                 if (game==PartyArena.ZONE) ring(m,x,y+.025,z,.08+(.16*(6-jump)/5.),now*.25,0x64f4ff);
                 else y+=(game==PartyArena.HAMMER || game==PartyArena.LASER?.19:.14)*arc(jump/jumpDiv);
             }
-            if ((game==5 || game==PartyArena.RELAY || game==PartyArena.CROWN) && jump>0) for (int k=1;k<=4;k++)
-                m.box(x+(prev.x[i]-a.x[i])*.002*k,y+.05,z+(prev.z[i]-a.z[i])*.002*k,.033,.063,.033,COLORS[i]);
             if (game==PartyArena.RELAY && a.boost[i]>0) ring(m,x,y+.015,z,.095,now*.25,0x63f5c8);
             figure(m,i,x,y,z,now,game==2 || (a.input[i]&15)!=0,a.stun[i]>0);
             if (game==PartyArena.CROWN && a.beamTarget==i) {

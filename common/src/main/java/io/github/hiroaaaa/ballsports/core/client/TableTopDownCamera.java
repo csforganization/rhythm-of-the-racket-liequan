@@ -4,6 +4,7 @@ import io.github.hiroaaaa.ballsports.core.util.LoadedBlocks;
 import io.github.hiroaaaa.ballsports.card.CardSeatEntity;
 import io.github.hiroaaaa.ballsports.card.client.AirClient;
 import io.github.hiroaaaa.ballsports.card.MinigameCameraPreset;
+import io.github.hiroaaaa.ballsports.card.client.PartyAnimation;
 import io.github.hiroaaaa.ballsports.aeroplane.AirBoard;
 import io.github.hiroaaaa.ballsports.card.BoardHud;
 import io.github.hiroaaaa.ballsports.card.BoardMotion;
@@ -550,7 +551,9 @@ public final class TableTopDownCamera {
         CardTableBlockEntity air=AirClient.seated(mc);
         if (air!=null) {
             AIR.step(dt);
-            float blend=(float)MinigameCameraPreset.blend(air.party,mc.getDeltaTracker().getGameTimeDeltaPartialTick(false));
+            PartyAnimation party=air.party==null?null:PartyAnimation.sample(air,air.party,
+                    mc.getDeltaTracker().getGameTimeDeltaPartialTick(false));
+            float blend=party==null?0:(float)party.blend(air.party);
             partyBlend=blend;
             if (AIR.raised<.001 && blend==0) return raisedSeat;
             Vec3 center=Vec3.atBottomCenterOf(air.getBlockPos());
@@ -584,7 +587,7 @@ public final class TableTopDownCamera {
             if (blend>0) {
                 MinigameCameraPreset p=MinigameCameraPreset.values()[air.party.arena.game];
                 float rot=(float)AirClient.rotation(air);
-                Vec3 offset=new Vec3(p.track(air.party.arena),1.09+p.height,p.distance).yRot(-rot);
+                Vec3 offset=new Vec3(party.track(p),1.09+p.height,p.distance).yRot(-rot);
                 eye=eye.lerp(center.add(offset),blend);
                 aim=Mth.rotLerp(blend,aim,(float)MinigameCameraPreset.yaw(rot));
                 pitch=Mth.lerp(blend,pitch,(float)p.pitch);

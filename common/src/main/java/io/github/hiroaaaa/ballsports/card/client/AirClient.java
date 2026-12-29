@@ -218,20 +218,22 @@ public final class AirClient {
             StarlightParty g=t.party;
             int s=t.seatOf(e.getUUID());
             if (s<0 || !g.has(s)) return null;
+            float partial=Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(false);
+            float age=(float)PartyAnimation.sample(t,g,partial).age;
             if (g.phase==StarlightParty.PLAY) {
                 EntityAnimCache.BonePose p=arms(16,false,false,false);
-                p.leftArmRotX=-1.4f+.09f*(float)Math.sin(g.age);
+                p.leftArmRotX=-1.4f+.09f*(float)Math.sin(age);
                 p.rightArmRotX=-2.8f-p.leftArmRotX;
                 return p;
             }
             if (g.phase==StarlightParty.PRIZE || g.phase==StarlightParty.WON) {
                 boolean win=g.phase==StarlightParty.WON?g.rank(s)==0:g.arena.place(s)==0;
-                return arms(g.phase==StarlightParty.WON?e.tickCount%32:g.age,!win,win,false);
+                return arms(g.phase==StarlightParty.WON?e.tickCount%32+partial:age,!win,win,false);
             }
             if (s!=g.turn) return null;
-            if (g.phase==StarlightParty.DICE) return arms(g.age*1.7f,false,false,true);
-            if (g.phase==StarlightParty.STAR) return arms(g.age*1.4f,false,true,false);
-            if (g.phase==StarlightParty.LAND && g.event<0) return arms(g.age*1.7f,true,false,false);
+            if (g.phase==StarlightParty.DICE) return arms(age*1.7f,false,false,true);
+            if (g.phase==StarlightParty.STAR) return arms(age*1.4f,false,true,false);
+            if (g.phase==StarlightParty.LAND && g.event<0) return arms(age*1.7f,true,false,false);
             return null;
         }
         if (t!=null && t.mono!=null) return estatePose(t.mono,t.seatOf(e.getUUID()),

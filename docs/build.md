@@ -16,15 +16,15 @@
 
 需要一份已构建的[车万女仆：洌泉通用 JAR](https://github.com/csforganization/TouhouLittleMaid-liequan/releases/latest)来编译联动接口。Gradle 还会从 Modrinth Maven 获取 Mod Menu 20.0.0 的编译接口。两者均为 `compileOnly`，都不会打进成品，玩家不使用这些功能时无需安装。
 
-以洌泉版 1.0.6 为例，把女仆 JAR 路径换成本机实际路径。构建和验包要传入相同的版本号。
+以洌泉版 1.0.7 为例，把女仆 JAR 路径换成本机实际路径。构建和验包要传入相同的版本号。
 
 ```bash
-./gradlew :fabric:build -Pmod_version=1.0.6 -PmaidJar="/path/to/TouhouLittleMaid-liequan-1.7.12+mc26.2.jar"
-node tools/verify_jar.js 1.0.6
+./gradlew :fabric:build -Pmod_version=1.0.7 -PmaidJar="/path/to/TouhouLittleMaid-liequan-1.7.12+mc26.2.jar"
+node tools/verify_jar.js 1.0.7
 ./gradlew --stop
 ```
 
-构建会运行测试，成品位于仓库根目录的 `build/libs/Rhythm-of-the-Racket-liequan-1.0.6-mc26.2-fabric.jar`。校验脚本检查入口、分端、资源、语言、音效和版本，输出 SHA-256。构建中断时也请运行 `./gradlew --stop`。
+构建会运行测试，成品位于仓库根目录的 `build/libs/Rhythm-of-the-Racket-liequan-1.0.7-mc26.2-fabric.jar`。校验脚本检查入口、分端、资源、语言、音效和版本，输出 SHA-256。构建中断时也请运行 `./gradlew --stop`。
 
 ### 女仆编译依赖的查找顺序
 

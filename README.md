@@ -1,6 +1,6 @@
 # <img src="common/src/main/resources/assets/ballsports/icon.png" width="36" height="36" alt=""> 方庭球韵：洌泉
 
-[![方庭球韵 1.0.6](https://img.shields.io/badge/Release-1.0.6-11675D)](https://github.com/csforganization/rhythm-of-the-racket-liequan/releases/tag/v1.0.6%2Bmc26.2) ![Minecraft 26.2](https://img.shields.io/badge/Minecraft-26.2-477A34) [![Fabric Loader 0.19.3 及以上](https://img.shields.io/badge/Fabric%20Loader-0.19.3%2B-855B24)](https://fabricmc.net/use/installer/) [![Fabric API 0.154.0 及以上](https://img.shields.io/badge/Fabric%20API-0.154.0%2B-216A82)](https://modrinth.com/mod/fabric-api/versions?g=26.2) ![Java 25](https://img.shields.io/badge/Java-25-B44C28) [![MIT 许可证](https://img.shields.io/badge/License-MIT-515A95)](LICENSE)
+[![方庭球韵 1.0.7](https://img.shields.io/badge/Release-1.0.7-11675D)](https://github.com/csforganization/rhythm-of-the-racket-liequan/releases/tag/v1.0.7%2Bmc26.2) ![Minecraft 26.2](https://img.shields.io/badge/Minecraft-26.2-477A34) [![Fabric Loader 0.19.3 及以上](https://img.shields.io/badge/Fabric%20Loader-0.19.3%2B-855B24)](https://fabricmc.net/use/installer/) [![Fabric API 0.154.0 及以上](https://img.shields.io/badge/Fabric%20API-0.154.0%2B-216A82)](https://modrinth.com/mod/fabric-api/versions?g=26.2) ![Java 25](https://img.shields.io/badge/Java-25-B44C28) [![MIT 许可证](https://img.shields.io/badge/License-MIT-515A95)](LICENSE)
 
 在基地摆一张**桌游牌桌**，今晚打斗地主，明天换成大富翁。朋友还没上线，可以让电脑补位，也可以请自己的女仆入座。凑齐四个人，就拿上球拍，去打一场羽毛球双打。
 
